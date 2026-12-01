@@ -222,8 +222,8 @@ function LibraryWorkspace({ map }: { map: boolean }) {
       </div>
       {ui.inspOpen && (
         <>
-          <Splitter side="r" onDrag={(dx) => setUi({ inspWidth: Math.max(290, Math.min(560, useStore.getState().ui.inspWidth + dx)) })} />
-          <div className="panel insp" style={{ width: ui.inspWidth }}>
+          <Splitter side="r" onDrag={(dx) => setUi({ inspWidth: Math.max(290, Math.min(Math.round(window.innerWidth * 0.75), useStore.getState().ui.inspWidth + dx)) })} />
+          <div className={'panel insp' + (ui.inspWidth > 620 ? ' wide' : '')} style={{ width: Math.min(ui.inspWidth, Math.round(window.innerWidth * 0.75)) }}>
             <Inspector />
           </div>
         </>

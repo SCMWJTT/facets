@@ -7,6 +7,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.css'
 import type { PhotoRow } from '@shared/types'
 import { act, thumbUrl } from '../api'
 import { useStore, groupColor } from '../store'
+import { seriesNumber } from '@shared/shortname'
 import type { Ctx, Group } from '../logic'
 import { Icon } from './Icon'
 import { DRAG_TYPE } from './Navigator'
@@ -14,6 +15,41 @@ import { round } from './MapPanel'
 import * as cmd from '../commands'
 
 type Visible = { list: PhotoRow[]; groups: Group[]; ctx: Ctx }
+
+interface SeriesMark {
+  seriesId: number
+  part: number
+  parts: number
+  label: string
+  title: string
+  partLabel: string
+  ids: number[]
+  rep: PhotoRow
+  lat: number
+  lon: number
+  color?: string
+}
+
+function seriesIcon(m: SeriesMark, size: number, selected: boolean): L.DivIcon {
+  const url = thumbUrl(m.rep.id, m.rep.thumbVer)
+  const s = Math.max(48, size + 8)
+  return L.divIcon({
+    className: '',
+    html: `<div class="mthumb ser${selected ? ' sel' : ''}" style="width:${s}px;height:${s}px;--fc:var(--f-${m.color ?? 'none'}, #7aa7e0)">${url ? `<img src="${url}" draggable="false">` : ''}<span class="mser">${m.label.split(':')[0].replace('SER-', '')}${m.parts > 1 ? `·${m.part}` : ''}</span><span class="mcount">${m.ids.length}</span></div>`,
+    iconSize: [s, s],
+    iconAnchor: [s / 2, s / 2]
+  })
+}
+
+function pinIcon(n: number, selected: boolean): L.DivIcon {
+  const s = n > 1 ? (n > 99 ? 30 : 24) : 14
+  return L.divIcon({
+    className: '',
+    html: `<div class="mpin${n > 1 ? ' many' : ''}${selected ? ' sel' : ''}" style="width:${s}px;height:${s}px">${n > 1 ? n : ''}</div>`,
+    iconSize: [s, s],
+    iconAnchor: [s / 2, s / 2]
+  })
+}
 
 /** Where the map was left, so coming back to the Map module does not jump. */
 let lastView: { center: L.LatLng; zoom: number } | null = null
@@ -63,11 +99,40 @@ export function MapView({ visible }: { visible: Visible }) {
   const [online, setOnline] = useState(navigator.onLine)
 
   // The main group: the current Library view, or a working group.
-  const primaryGroup = mp.primary !== 'view' ? groups.find((g) => g.code === mp.primary) : undefined
+  const seriesMode = mp.primary === 'series'
+  const primaryGroup = mp.primary !== 'view' && !seriesMode ? groups.find((g) => g.code === mp.primary) : undefined
   const primary = useMemo(
-    () => (primaryGroup ? primaryGroup.ids.map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p) : visible.list),
-    [primaryGroup, byId, visible.list]
+    () => (seriesMode ? [] : primaryGroup ? primaryGroup.ids.map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p) : visible.list),
+    [seriesMode, primaryGroup, byId, visible.list]
   )
+  const allSeries = useStore((s) => s.series)
+  const seriesFacet = mp.seriesFacet ?? ''
+  const showOthers = mp.showOthers ?? true
+  // Series view: one marker per Series part, at its representative photo (or the first placed member, or the anchor).
+  const seriesMarks = useMemo(() => {
+    if (!seriesMode) return { marks: [] as SeriesMark[], unplaced: 0, inShown: new Set<number>() }
+    const marks: SeriesMark[] = []
+    let unplacedParts = 0
+    const inShown = new Set<number>()
+    for (const x of allSeries) {
+      const node = x.primaryNodeId !== null ? visible.ctx.nodeById.get(x.primaryNodeId) : undefined
+      const tree = node ? visible.ctx.trees.find((t) => t.id === node.treeId) : undefined
+      if (seriesFacet && tree?.key !== seriesFacet) continue
+      x.members.forEach((id) => inShown.add(id))
+      for (const part of x.parts) {
+        const ids = x.members.filter((_, i) => (x.memberParts[i] ?? 1) === part.no)
+        if (!ids.length) continue
+        const rep = part.coverPhotoId !== null ? byId.get(part.coverPhotoId) : undefined
+        const at = rep && placed(rep) ? rep : ids.map((id) => byId.get(id)).find((p): p is PhotoRow => !!p && placed(p))
+        const lat = at?.lat ?? (part.no === 1 ? x.anchorLat : null)
+        const lon = at?.lon ?? (part.no === 1 ? x.anchorLon : null)
+        if (lat === null || lon === null || lat === undefined || lon === undefined) { unplacedParts++; continue }
+        marks.push({ seriesId: x.id, part: part.no, parts: x.parts.length, label: `SER-${seriesNumber(x.publicId)}: ${x.shortName}`, title: x.title, partLabel: part.label, ids, rep: rep ?? at ?? byId.get(ids[0])!, lat, lon, color: tree?.key })
+      }
+    }
+    return { marks, unplaced: unplacedParts, inShown }
+  }, [seriesMode, allSeries, seriesFacet, byId, visible.ctx])
+  const others = useMemo(() => (seriesMode && showOthers ? visible.list.filter((p) => placed(p) && !seriesMarks.inShown.has(p.id)) : []), [seriesMode, showOthers, visible.list, seriesMarks])
   const primaryPlaced = useMemo(() => primary.filter(placed), [primary])
   const unplaced = primary.length - primaryPlaced.length
   const primaryKey = (primaryGroup ? primaryGroup.code : 'view') + ':' + primaryPlaced.map((p) => `${p.id}:${p.lat}:${p.lon}:${p.thumbVer}`).join('|')
@@ -245,6 +310,95 @@ export function MapView({ visible }: { visible: Visible }) {
     if (mp.showAll) for (const p of photos) if (placed(p)) add(p, '#8a8f99', 3.5)
   }, [otherKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Series view: a thumbnail per Series part, and small markers for the other photos in the Library view.
+  const seriesLayer = useRef<L.LayerGroup | null>(null)
+  const othersLayer = useRef<L.LayerGroup | null>(null)
+  const seriesMarkers = useRef<{ m: L.Marker; mark: SeriesMark; sel: boolean }[]>([])
+  const pinMarkers = useRef(new Map<number, { m: L.Marker; sel: boolean }>())
+  const seriesKey = seriesMarks.marks.map((x) => `${x.seriesId}.${x.part}:${x.rep.id}:${x.ids.length}:${x.lat}:${x.lon}`).join('|')
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    seriesLayer.current?.remove()
+    seriesMarkers.current = []
+    if (!seriesMode) return
+    const sel = useStore.getState().selected
+    const size = thumbSize(m.getZoom())
+    const cluster = (L as unknown as { markerClusterGroup: (o: object) => L.LayerGroup & { addLayers: (l: L.Layer[]) => void } }).markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 50,
+      spiderfyOnMaxZoom: true,
+      iconCreateFunction: (c: { getChildCount: () => number; getAllChildMarkers: () => (L.Marker & { mark?: SeriesMark })[] }) => {
+        const kids = c.getAllChildMarkers()
+        const first = kids[0]?.mark
+        const url = first ? thumbUrl(first.rep.id, first.rep.thumbVer) : null
+        const sz = Math.max(52, thumbSize(m.getZoom()) + 8)
+        return L.divIcon({
+          className: '',
+          html: `<div class="mthumb ser cl" style="width:${sz}px;height:${sz}px">${url ? `<img src="${url}" draggable="false">` : ''}<span class="mser">${c.getChildCount()} parts</span><span class="mcount">${kids.reduce((a, k) => a + (k.mark?.ids.length ?? 0), 0)}</span></div>`,
+          iconSize: [sz, sz],
+          iconAnchor: [sz / 2, sz / 2]
+        })
+      }
+    })
+    const list: L.Marker[] = []
+    for (const mark of seriesMarks.marks) {
+      const isSel = mark.ids.some((id) => sel.has(id))
+      const mk = L.marker([mark.lat, mark.lon], { icon: seriesIcon(mark, size, isSel), riseOnHover: true }) as L.Marker & { mark?: SeriesMark }
+      mk.mark = mark
+      mk.bindTooltip(`<b>${mark.label}</b><br>${mark.title}${mark.parts > 1 ? `<br>Part ${mark.part} of ${mark.parts}${mark.partLabel ? ` · ${mark.partLabel}` : ''}` : ''}<br>${mark.ids.length} photo${mark.ids.length === 1 ? '' : 's'}`, { direction: 'top', offset: [0, -size / 2] })
+      mk.on('click', (e: L.LeafletMouseEvent) => {
+        if (modeRef.current === 'place') return
+        const s = useStore.getState()
+        if (e.originalEvent.ctrlKey || e.originalEvent.metaKey) s.select([...new Set([...s.selected, ...mark.ids])], mark.rep.id)
+        else s.select(mark.ids, mark.rep.id)
+        s.setUi({ inspOpen: true, inspTab: 'series' })
+        s.set({ seriesTarget: null })
+      })
+      list.push(mk)
+      seriesMarkers.current.push({ m: mk, mark, sel: isSel })
+    }
+    cluster.addLayers(list)
+    cluster.addTo(m)
+    seriesLayer.current = cluster
+    if (lastPrimaryKey !== 'series' + seriesFacet && seriesMarks.marks.length) {
+      lastPrimaryKey = 'series' + seriesFacet
+      m.fitBounds(L.latLngBounds(seriesMarks.marks.map((x) => [x.lat, x.lon] as L.LatLngTuple)), { padding: [50, 50], maxZoom: 14 })
+    }
+  }, [seriesMode, seriesKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const othersKey = others.map((p) => `${p.id}:${p.lat}:${p.lon}`).join('|')
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    othersLayer.current?.remove()
+    pinMarkers.current.clear()
+    if (!others.length) return
+    const sel = useStore.getState().selected
+    const cluster = (L as unknown as { markerClusterGroup: (o: object) => L.LayerGroup & { addLayers: (l: L.Layer[]) => void } }).markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 40,
+      chunkedLoading: true,
+      iconCreateFunction: (c: { getChildCount: () => number }) => pinIcon(c.getChildCount(), false)
+    })
+    const list: L.Marker[] = []
+    for (const p of others) {
+      const isSel = sel.has(p.id)
+      const mk = L.marker([p.lat!, p.lon!], { icon: pinIcon(1, isSel), title: `${p.title || 'Untitled'} · ${p.publicId ?? p.rawKey}` })
+      mk.on('click', (e: L.LeafletMouseEvent) => {
+        if (modeRef.current === 'place') return
+        clickPhoto(p.id, e.originalEvent)
+        useStore.getState().setUi({ inspOpen: true, inspTab: 'locate' })
+        useStore.getState().set({ seriesTarget: null })
+      })
+      pinMarkers.current.set(p.id, { m: mk, sel: isSel })
+      list.push(mk)
+    }
+    cluster.addLayers(list)
+    cluster.addTo(m)
+    othersLayer.current = cluster
+  }, [othersKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Keep the selection highlighted without rebuilding the map.
   useEffect(() => {
     const size = thumbSize(map.current?.getZoom() ?? zoom)
@@ -258,6 +412,14 @@ export function MapView({ visible }: { visible: Visible }) {
       changed = true
     }
     if (changed) (primaryLayer.current as unknown as { refreshClusters?: () => void })?.refreshClusters?.()
+    for (const x of seriesMarkers.current) {
+      const now = x.mark.ids.some((id) => selected.has(id))
+      if (now !== x.sel) { x.m.setIcon(seriesIcon(x.mark, size, now)); x.sel = now }
+    }
+    for (const [id, x] of pinMarkers.current) {
+      const now = selected.has(id)
+      if (now !== x.sel) { x.m.setIcon(pinIcon(1, now)); x.sel = now }
+    }
     for (const [id, x] of dots.current) {
       const now = selected.has(id)
       x.m.setStyle({ color: now ? '#ffffff' : 'rgba(0,0,0,.5)', weight: now ? 2 : 1 })
@@ -267,6 +429,7 @@ export function MapView({ visible }: { visible: Visible }) {
 
   const fitPrimary = (): void => {
     const m = map.current
+    if (m && seriesMode && seriesMarks.marks.length) return void m.fitBounds(L.latLngBounds(seriesMarks.marks.map((x) => [x.lat, x.lon] as L.LatLngTuple)), { padding: [50, 50], maxZoom: 14 })
     if (!m || !primaryPlaced.length) return
     if (primaryPlaced.length === 1) m.setView([primaryPlaced[0].lat!, primaryPlaced[0].lon!], 15)
     else m.fitBounds(L.latLngBounds(primaryPlaced.map((p) => [p.lat!, p.lon!] as L.LatLngTuple)), { padding: [40, 40], maxZoom: 16 })
@@ -297,10 +460,22 @@ export function MapView({ visible }: { visible: Visible }) {
         <span className="lead">Main</span>
         <select className="select" value={mp.primary} onChange={(e) => setMap({ primary: e.target.value })} title="The main group is shown as thumbnails">
           <option value="view">Library view: {viewLabel} ({visible.list.length.toLocaleString()})</option>
+          <option value="series">Series (one thumbnail per part)</option>
           {groups.map((g) => <option key={g.code} value={g.code}>{g.code}{g.name ? ` · ${g.name}` : ''} ({g.ids.length})</option>)}
         </select>
+        {seriesMode && (
+          <select className="select" value={seriesFacet} onChange={(e) => setMap({ seriesFacet: e.target.value })} title="Show only Series whose Primary Facet is…">
+            <option value="">All Facets</option>
+            {visible.ctx.trees.filter((t) => t.kind === 'facet').map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
+          </select>
+        )}
         <span className="lead" style={{ marginLeft: 6 }}>Also show</span>
         <div className="gchips">
+          {seriesMode && (
+            <button className={'gchip' + (showOthers ? ' on' : '')} title="Photos in the Library view that are not in the Series shown, as small markers" onClick={() => setMap({ showOthers: !showOthers })}>
+              <span className="gdot" style={{ background: 'var(--accent)' }} />Other photos in view ({others.length || (showOthers ? 0 : '…')})
+            </button>
+          )}
           {groups.filter((g) => g.code !== mp.primary).map((g) => (
             <button key={g.code} className={'gchip' + (mp.secondary.includes(g.code) ? ' on' : '')} title={`Show ${g.code} as coloured pins`} onClick={() => toggleSecondary(g.code)}>
               <span className="gdot" style={{ background: groupColor(g.code) }} />{g.code}
@@ -327,6 +502,9 @@ export function MapView({ visible }: { visible: Visible }) {
         </div>
         {mode === 'place' && <div className="map-hint">Click the map to place {selected.size ? `the ${selected.size} selected photo${selected.size === 1 ? '' : 's'}` : 'the selection (select photos first)'} · Esc to cancel</div>}
         {mode === 'box' && <div className="map-hint">Drag a box around the photos to select them · Ctrl adds</div>}
+        {seriesMode && seriesMarks.unplaced > 0 && (
+          <div className="map-unplaced">{seriesMarks.unplaced} Series part{seriesMarks.unplaced === 1 ? ' has' : 's have'} no position (no placed photo and no anchor)</div>
+        )}
         {unplaced > 0 && (
           <div className="map-unplaced">
             {unplaced.toLocaleString()} of the main group {unplaced === 1 ? 'has' : 'have'} no position

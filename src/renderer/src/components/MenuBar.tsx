@@ -72,16 +72,13 @@ function fileMenu(): MenuItem[] {
     later('Export AI Package…', 8),
     later('Import AI Patch…', 8),
     { sep: true },
-    {
-      label: 'Export Library Backup (JSON)…',
-      icon: 'save',
-      onClick: async () => {
-        if (!(await confirm('Export a library backup?', 'The backup contains everything in the catalogue, including Private names, places and positions. Keep it somewhere safe and never publish it.', 'Choose where to save'))) return
-        const p = await call<string | null>('exportBackup')
-        if (p) st().toast(`Backup written to ${p}`)
-      }
-    },
-    later('Restore from Backup…', 9),
+    { label: 'Back Up Everything (JSON)…', icon: 'save', onClick: () => void cmd.backupJson() },
+    { label: 'Export Spreadsheet (CSV)', sub: () => [
+      { label: 'All photos…', onClick: () => void cmd.exportCsv(false) },
+      { label: 'Selected photos…', disabled: !st().selected.size, onClick: () => void cmd.exportCsv(true) }
+    ] },
+    { label: 'Write Sidecar Files (.xmp) for Selection…', disabled: !st().selected.size, onClick: () => void cmd.writeSidecars() },
+    { label: 'Restore from Backup…', onClick: () => void cmd.restoreBackup() },
     { sep: true },
     { label: 'Exit', onClick: () => bridge.window('quit') }
   ]

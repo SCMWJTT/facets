@@ -26,9 +26,11 @@ export const GROUP_COLORS = ['#7aa7e0', '#e07a9b', '#8fd18a', '#c79be8', '#e0c45
 export const groupColor = (code: string): string => GROUP_COLORS[(Number(code.replace(/\D/g, '')) - 1 + GROUP_COLORS.length * 100) % GROUP_COLORS.length]
 
 export interface MapPrefs {
-  primary: string // 'view' (the photos in the current Library view) or a group code
+  primary: string // 'view' (the current Library view), 'series' (every Series part), or a group code
   secondary: string[] // group codes shown as coloured pins
   showAll: boolean // every placed photo in the library as small dots
+  seriesFacet?: string // Series view: only Series whose Primary Facet is this tree key ('' = all)
+  showOthers?: boolean // Series view: Library-view photos outside the shown Series as small markers
 }
 
 export type View = 'grid' | 'table' | 'single'
@@ -68,7 +70,6 @@ export const ICON_OPTIONS: [string, string][] = [
   ['position', 'Position (pin)'],
   ['place', 'Has a Location entry'],
   ['shoot', 'Shoot code'],
-  ['series', 'In a Series (top right)'],
   ['private', 'Private (lock)'],
   ['internal', 'Internal or unreviewed tags'],
   ['ai', 'AI proposals pending'],
@@ -95,6 +96,7 @@ export interface UiPrefs {
   facetColumns: string[]
   showFacets: boolean
   tableColumns: string[]
+  tableLayouts: Record<string, string[]>
   navWidth: number
   inspWidth: number
   navOpen: boolean
@@ -120,14 +122,15 @@ const DEFAULT_PREFS: UiPrefs = {
   icons: ICON_OPTIONS.map((o) => o[0]),
   facetColumns: ['h:subject', 'h:activity', 'h:location', 'shoot'],
   showFacets: false,
-  tableColumns: ['thumb', 'rawKey', 'publicId', 'title', 'caption', 'rating', 'captured', 'shoot', 'h:location', 'status'],
+  tableColumns: ['thumb', 'title', 'caption', 'note', 'rating', 'h:subject'],
+  tableLayouts: {},
   navWidth: 260,
   inspWidth: 340,
   navOpen: true,
   inspOpen: true,
   sort: { key: 'captured', dir: 1 },
   groupBy: 'none',
-  inspTab: 'describe',
+  inspTab: 'details',
   mapLayer: 'street',
   pasteSpec: null,
   savedFilters: {},
@@ -136,18 +139,23 @@ const DEFAULT_PREFS: UiPrefs = {
   locMapH: 260,
   locMapPinned: false,
   map: { primary: 'view', secondary: [], showAll: false },
-  prefsVer: 3
+  prefsVer: 4
 }
 
 function loadPrefs(): UiPrefs {
   try {
     const stored = JSON.parse(localStorage.getItem('facets.ui') ?? '{}') as Partial<UiPrefs>
     const ui: UiPrefs = { ...DEFAULT_PREFS, ...stored }
+    if ((stored.prefsVer ?? 0) < 4) {
+      // 0.4.0: the table becomes an editing table with Filename first.
+      ui.tableColumns = DEFAULT_PREFS.tableColumns
+      if (ui.inspTab === 'describe' || ui.inspTab === 'classify' || ui.inspTab === 'history') ui.inspTab = 'details'
+    }
     if ((stored.prefsVer ?? 0) < 3) {
       // 0.3.0: thumbnails gain a third line showing their Series.
       if (!ui.footer.includes('seriesLine') && ui.footer.length < 3) ui.footer = [...ui.footer, 'seriesLine']
-      ui.prefsVer = 3
     }
+    ui.prefsVer = 4
     return ui
   } catch {
     return DEFAULT_PREFS
@@ -205,6 +213,8 @@ export interface LibState {
   clipboard: number | null
   dialog: { kind: string; props?: Record<string, unknown> } | null
   groups: TempGroup[]
+  tableRows: number[] | null // the editing table lists just these photos (a snapshot of a selection)
+  inspFocus: string | null // one-off request to scroll the inspector (e.g. 'keywords')
   explorerNode: number | null
   explorerTree: number | null
 
@@ -280,6 +290,8 @@ export const useStore = create<LibState>((set, get) => ({
   clipboard: null,
   dialog: null,
   groups: [],
+  inspFocus: null,
+  tableRows: null,
   explorerNode: null,
   explorerTree: null,
 

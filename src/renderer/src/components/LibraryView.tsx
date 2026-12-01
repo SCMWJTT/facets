@@ -14,6 +14,7 @@ import { openMenu, openMenuAt, prompt, Stars, type MenuItem } from './ui'
 import { DRAG_TYPE } from './Navigator'
 import * as cmd from '../commands'
 import { useShown } from './StatusBar'
+import { EditTable } from './EditTable'
 
 type Visible = { list: PhotoRow[]; groups: Group[]; ctx: Ctx }
 
@@ -32,7 +33,7 @@ export function LibraryView({ visible }: { visible: Visible }) {
       ) : view === 'grid' ? (
         <Grid visible={visible} />
       ) : view === 'table' ? (
-        <Table visible={visible} />
+        <EditTable list={visible.list} ctx={visible.ctx} />
       ) : (
         <Single list={visible.list} visible={visible} />
       )}
@@ -348,7 +349,7 @@ function FacetColumn({ dim, ctx, options, onChange, onRemove, onAdd }: {
 
 // ---------------------------------------------------------------- selection helpers
 
-function clickSelect(e: React.MouseEvent, id: number, order: PhotoRow[]): void {
+export function clickSelect(e: React.MouseEvent, id: number, order: PhotoRow[]): void {
   const s = useStore.getState()
   if (e.shiftKey && s.anchorId !== null) {
     const ids = order.map((p) => p.id)
@@ -371,7 +372,7 @@ function clickSelect(e: React.MouseEvent, id: number, order: PhotoRow[]): void {
   s.select([id], id)
 }
 
-function startDrag(e: React.DragEvent, id: number): void {
+export function startDrag(e: React.DragEvent, id: number): void {
   const s = useStore.getState()
   let ids = [...s.selected]
   if (!s.selected.has(id)) {
@@ -388,7 +389,7 @@ function startDrag(e: React.DragEvent, id: number): void {
   setTimeout(() => ghost.remove(), 0)
 }
 
-function contextMenu(e: React.MouseEvent, id: number): void {
+export function contextMenu(e: React.MouseEvent, id: number): void {
   const s = useStore.getState()
   if (!s.selected.has(id)) s.select([id], id)
   openMenu(e, cmd.photoMenu())
@@ -591,39 +592,32 @@ function TileIcons({ p, ctx, icons }: { p: PhotoRow; ctx: Ctx; icons: string[] }
   return <div className="badges">{out}{ring}</div>
 }
 
-/** The Series badge at the top right of a thumbnail. Click selects every photo of that Series in this view. */
-function SeriesBadge({ p, ctx }: { p: PhotoRow; ctx: Ctx }) {
-  const list = p.series.map((id) => ctx.series.get(id)).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => a.publicId.localeCompare(b.publicId))
-  if (!list.length) return null
-  const pick = (sid: number): void => {
-    const s = useStore.getState()
-    const inView = new Set(cmd.visibleIds)
-    const members = ctx.series.get(sid)?.members ?? []
-    const ids = members.filter((id) => inView.has(id))
-    s.select(ids, p.id)
-    const x = ctx.series.get(sid)!
-    const out = members.length - ids.length
-    s.toast(`Selected ${ids.length} photo${ids.length === 1 ? '' : 's'} of ${seriesLabel(x)}${out ? ` (${out} more outside this view)` : ''}`)
-  }
-  const menu = (e: React.MouseEvent): void => {
-    e.preventDefault()
+/** Small indicators beside the stars' second line: keyword count, Sets and status. */
+function Indicators({ p, ctx }: { p: PhotoRow; ctx: Ctx }) {
+  const sets = useStore((s) => s.sets)
+  const source = useStore((s) => s.source)
+  const kw = p.nodes.filter((id) => ctx.hByKey.get('location')?.id !== ctx.nodeById.get(id)?.treeId).length
+  const inSets = p.sets.map((id) => sets.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x)
+  const activeSet = source.kind === 'set' && p.sets.includes(source.id)
+  const openKeywords = (e: React.MouseEvent): void => {
     e.stopPropagation()
-    openMenu(e, list.flatMap((x, i) => [
-      ...(i ? [{ sep: true } as MenuItem] : []),
-      { head: `${seriesLabel(x)} · ${x.title}` },
-      { label: 'Select its photos in this view', icon: 'check', onClick: () => pick(x.id) },
-      { label: 'Show the Series', icon: 'image', onClick: () => cmd.editSeries(x.id, true) },
-      { label: 'Edit the Series', icon: 'pencil', onClick: () => cmd.editSeries(x.id, false) }
-    ]))
+    const s = useStore.getState()
+    if (!s.selected.has(p.id)) s.select([p.id], p.id)
+    s.setUi({ inspOpen: true, inspTab: 'details' })
+    s.set({ seriesTarget: null, inspFocus: 'keywords' })
   }
+  const statusTitle: Record<string, string> = { draft: 'Draft', ready: 'Ready to publish', published: 'Published', withdrawn: 'Withdrawn' }
   return (
-    <span className="serbadge" title={`${list.map((x) => `${seriesLabel(x)} · ${x.title}`).join('\n')}\nClick to select ${list.length > 1 ? 'a Series' : 'all its photos'} · right-click for more`}
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={(e) => { e.stopPropagation(); if (list.length === 1) pick(list[0].id); else menu(e) }}
-      onContextMenu={menu}>
-      <Icon name="series" size={11} />
-      {list.length === 1 ? seriesNumber(list[0].publicId) : list.map((x) => seriesNumber(x.publicId)).join(',')}
-    </span>
+    <div className="indic" onMouseDown={(e) => e.stopPropagation()}>
+      <button className={'kwc' + (kw ? '' : ' zero')} title={`${kw} keyword${kw === 1 ? '' : 's'} (not counting Location). Click to see them in Details.`} onClick={openKeywords}>{kw}</button>
+      {inSets.length > 0 && (
+        <button className={'setc' + (activeSet ? ' on' : '')} title={`In ${inSets.length} Set${inSets.length === 1 ? '' : 's'}: ${inSets.map((x) => x.name).join(', ')}${activeSet ? ' (including the Set you are viewing)' : ''}`}
+          onClick={(e) => { e.stopPropagation(); openMenu(e, [{ head: 'Show a Set' }, ...inSets.map((x) => ({ label: x.name, onClick: () => useStore.getState().setSource({ kind: 'set', id: x.id }) }))]) }}>
+          <Icon name="set" size={10} />{inSets.length}
+        </button>
+      )}
+      <span className={'stdot ' + p.status} title={`Status: ${statusTitle[p.status] ?? p.status}`} />
+    </div>
   )
 }
 
@@ -695,7 +689,6 @@ const Tile = memo(function Tile({ p, w, h, order, ctx }: { p: PhotoRow; w: numbe
         <div className="img">
           {url ? <img src={url} className={loaded ? 'ok' : ''} onLoad={() => setLoaded(true)} draggable={false} alt="" /> : <div className="ph" />}
           <TileIcons p={p} ctx={ctx} icons={icons} />
-          {icons.includes('series') && <SeriesBadge p={p} ctx={ctx} />}
           {selected && <span className="selmark"><Icon name="check" size={11} stroke={2.4} /></span>}
         </div>
         {(lines.length > 0 || stars) && (
@@ -704,7 +697,11 @@ const Tile = memo(function Tile({ p, w, h, order, ctx }: { p: PhotoRow; w: numbe
               {lines[0] ? <div className={lines[0].cls}>{lines[0].text}</div> : <div />}
               {stars}
             </div>
-            {lines.slice(1, 3).map((l, i) => <div key={i} className={l.cls}>{l.text}</div>)}
+            <div className="row1">
+              {lines[1] ? <div className={lines[1].cls}>{lines[1].text}</div> : <div />}
+              <Indicators p={p} ctx={ctx} />
+            </div>
+            {lines.slice(2, 3).map((l, i) => <div key={i} className={l.cls}>{l.text}</div>)}
           </div>
         )}
       </div>
@@ -713,112 +710,6 @@ const Tile = memo(function Tile({ p, w, h, order, ctx }: { p: PhotoRow; w: numbe
 })
 
 // ---------------------------------------------------------------- table
-
-const COLS: Record<string, { label: string; w: number; sort?: string }> = {
-  thumb: { label: '', w: 64 },
-  rawKey: { label: 'Raw key', w: 170, sort: 'rawKey' },
-  publicId: { label: 'Photo ID', w: 110, sort: 'publicId' },
-  title: { label: 'Title', w: 220, sort: 'title' },
-  caption: { label: 'Caption', w: 260 },
-  alt: { label: 'Alt text', w: 220 },
-  rating: { label: 'Rating', w: 80, sort: 'rating' },
-  captured: { label: 'Captured', w: 150, sort: 'captured' },
-  shoot: { label: 'Shoot', w: 90, sort: 'shoot' },
-  series: { label: 'Series', w: 180 },
-  locstate: { label: 'Location state', w: 120 },
-  status: { label: 'Status', w: 80, sort: 'status' },
-  position: { label: 'Position', w: 150 },
-  publishedName: { label: 'Published name', w: 260 },
-  camera: { label: 'Camera', w: 160 },
-  file: { label: 'File', w: 300 }
-}
-
-function cell(p: PhotoRow, c: string, ctx: Ctx) {
-  const miss = <span className="miss">—</span>
-  switch (c) {
-    case 'thumb': { const u = thumbUrl(p.id, p.thumbVer); return u ? <img src={u} alt="" /> : null }
-    case 'rawKey': return <span className="mono">{p.rawKey}{p.variantNo ? ` v${p.variantNo + 1}` : ''}</span>
-    case 'publicId': return p.publicId ? <span className="mono">{p.publicId}</span> : miss
-    case 'title': return p.title || miss
-    case 'caption': return p.caption || miss
-    case 'alt': return p.alt || miss
-    case 'rating': return p.rating ? <span style={{ color: 'var(--accent)' }}>{'★'.repeat(p.rating)}</span> : miss
-    case 'captured': return fmtCaptured(p.captured)
-    case 'shoot': return p.shootId ? <span className="mono">{ctx.shoots.get(p.shootId)?.code}</span> : miss
-    case 'series': return p.series.length ? p.series.map((id) => ctx.series.get(id)?.title).join(', ') : miss
-    case 'locstate': return LOCATION_STATES.find((x) => x[0] === p.locationState)?.[1]
-    case 'status': return p.status
-    case 'position': return p.lat !== null ? `${p.lat.toFixed(4)}, ${p.lon!.toFixed(4)}` : miss
-    case 'publishedName': return p.publishedName ? <span className="mono">{p.publishedName}</span> : miss
-    case 'camera': return [p.cameraBody, p.lens].filter(Boolean).join(' · ') || miss
-    case 'file': return <span className="mono">{p.filePath}</span>
-  }
-  if (c.startsWith('h:')) {
-    const h = ctx.hByKey.get(c.slice(2))
-    const l = h ? p.nodes.map((id) => ctx.nodeById.get(id)).filter((n) => n?.treeId === h.id).map((n) => n!.label) : []
-    return l.length ? l.join(', ') : miss
-  }
-  return null
-}
-
-function Table({ visible }: { visible: Visible }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const columns = useStore((s) => s.ui.tableColumns)
-  const sort = useStore((s) => s.ui.sort)
-  const setUi = useStore((s) => s.setUi)
-  const selected = useStore((s) => s.selected)
-  const focusId = useStore((s) => s.focusId)
-  const list = visible.list
-  const ctx = visible.ctx
-  const v = useVirtualizer({ count: list.length, getScrollElement: () => ref.current, estimateSize: () => 40, overscan: 10 })
-  useEffect(() => {
-    if (focusId === null) return
-    const i = list.findIndex((p) => p.id === focusId)
-    if (i >= 0) v.scrollToIndex(i, { align: 'auto' })
-  }, [focusId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const colDef = (c: string) => COLS[c] ?? { label: ctx.hByKey.get(c.slice(2))?.name ?? c, w: 180, sort: c }
-  const width = columns.reduce((a, c) => a + colDef(c).w + 16, 24)
-
-  const columnMenu = useCallback((e: React.MouseEvent) => {
-    const all = [...Object.keys(COLS), ...visibleTrees(ctx).map((h) => `h:${h.key}`)]
-    openMenu(e, [{ head: 'Columns' }, ...all.map((c) => ({
-      label: colDef(c).label || 'Thumbnail', icon: columns.includes(c) ? 'check' : undefined,
-      onClick: () => setUi({ tableColumns: columns.includes(c) ? columns.filter((x) => x !== c) : [...columns, c] })
-    }))])
-  }, [columns, ctx]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  return (
-    <div className="viewport table" ref={ref} tabIndex={0}
-      onKeyDown={(e) => { const m: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, PageUp: -15, PageDown: 15, Home: -1e9, End: 1e9 }; if (e.key in m) { e.preventDefault(); moveFocus(e, list, m[e.key]) } else if (e.key === 'Enter') useStore.getState().set({ view: 'single' }) }}>
-      <div className="thead" style={{ width }} onContextMenu={columnMenu}>
-        {columns.map((c) => {
-          const d = colDef(c)
-          return (
-            <div key={c} className={'th' + (sort.key === d.sort ? ' on' : '')} style={{ width: d.w + 16 }}
-              onClick={() => d.sort && setUi({ sort: { key: d.sort, dir: sort.key === d.sort ? (sort.dir === 1 ? -1 : 1) : 1 } })}>
-              {d.label}{sort.key === d.sort ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
-            </div>
-          )
-        })}
-        <button className="iconbtn" style={{ width: 22, height: 22 }} title="Choose columns" onClick={columnMenu}><Icon name="plus" size={13} /></button>
-      </div>
-      <div style={{ height: v.getTotalSize(), position: 'relative', width }}>
-        {v.getVirtualItems().map((vi) => {
-          const p = list[vi.index]
-          return (
-            <div key={p.id} className={'trow' + (selected.has(p.id) ? ' sel' : '') + (focusId === p.id ? ' focus' : '')} style={{ top: vi.start }}
-              draggable onDragStart={(e) => startDrag(e, p.id)}
-              onMouseDown={(e) => e.button === 0 && clickSelect(e, p.id, list)}
-              onDoubleClick={() => useStore.getState().set({ view: 'single' })}
-              onContextMenu={(e) => contextMenu(e, p.id)}>
-              {columns.map((c) => <div key={c} style={{ width: colDef(c).w + 16 }}>{cell(p, c, ctx)}</div>)}
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
 
 // ---------------------------------------------------------------- single view
 

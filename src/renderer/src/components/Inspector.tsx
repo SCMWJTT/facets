@@ -23,6 +23,7 @@ export function Inspector() {
   const selected = useStore((s) => s.selected)
   const byId = useStore((s) => s.byId)
   const tab = useStore((s) => s.ui.inspTab)
+  const wide = useStore((s) => s.ui.inspWidth > 620)
   const setUi = useStore((s) => s.setUi)
   const ctx = useCtx()
   const photos = useMemo(() => [...selected].map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p), [selected, byId])
@@ -54,23 +55,24 @@ export function Inspector() {
       </div>
     )
   }
-  const tabs = [['describe', 'Describe'], ['classify', 'Classify'], ['locate', 'Locate'], ['shoot', 'Shoot'], ['series', 'Series'], ['history', 'History']]
+  const tabs = [['details', 'Details'], ['locate', 'Locate'], ['shoot', 'Shoot'], ['series', 'Series']]
+  const cur = tabs.some(([k]) => k === tab) ? tab : tab === 'series' ? 'series' : 'details'
   return (
     <>
       <div className="target-strip photos">Editing {photos.length === 1 ? '1 photo' : `${photos.length.toLocaleString()} photos`}</div>
       <Head photos={photos} />
       <div className="insp-tabs">
         {tabs.map(([k, l]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setUi({ inspTab: k })}>{l}</button>
+          <button key={k} className={cur === k ? 'on' : ''} onClick={() => setUi({ inspTab: k })}>{l}</button>
         ))}
+        <span className="grow" />
+        <button className="iconbtn small" title={wide ? 'Make the panel narrower' : 'Widen the panel'} onClick={() => setUi({ inspWidth: wide ? 340 : Math.round(window.innerWidth * 0.5) })}><Icon name={wide ? 'right' : 'left'} size={13} /></button>
       </div>
-      <div className="insp-body" key={tab}>
-        {tab === 'describe' && <Describe photos={photos} />}
-        {tab === 'classify' && <Classify photos={photos} ctx={ctx} />}
-        {tab === 'locate' && <Locate photos={photos} ctx={ctx} />}
-        {tab === 'shoot' && <ShootTab photos={photos} ctx={ctx} />}
-        {tab === 'series' && <PhotoSeriesTab photos={photos} />}
-        {tab === 'history' && <History photos={photos} />}
+      <div className={'insp-body' + (wide && cur === 'details' ? ' two-col' : '')} key={cur}>
+        {cur === 'details' && <Details photos={photos} ctx={ctx} />}
+        {cur === 'locate' && <Locate photos={photos} ctx={ctx} />}
+        {cur === 'shoot' && <ShootTab photos={photos} ctx={ctx} />}
+        {cur === 'series' && <PhotoSeriesTab photos={photos} />}
       </div>
     </>
   )
@@ -94,6 +96,31 @@ function Head({ photos }: { photos: PhotoRow[] }) {
         <div className="s">{many ? 'Changes apply to all selected' : p.publicId ?? p.rawKey}</div>
       </div>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------- Details (Describe and Classify together)
+
+function Details({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
+  const focus = useStore((s) => s.inspFocus)
+  const kw = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (focus === 'keywords' && kw.current) {
+      kw.current.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      useStore.getState().set({ inspFocus: null })
+    }
+  }, [focus])
+  return (
+    <>
+      <div className="dcol">
+        <div className="sec-title">Describe</div>
+        <Describe photos={photos} />
+      </div>
+      <div className="dcol" ref={kw}>
+        <div className="sec-title">Keywords</div>
+        <Classify photos={photos} ctx={ctx} />
+      </div>
+    </>
   )
 }
 
@@ -164,7 +191,7 @@ function Describe({ photos }: { photos: PhotoRow[] }) {
     <>
       <TextField photos={photos} field="title" label="Title" />
       <TextField photos={photos} field="caption" label="Caption" limit={240} multiline rows={2} />
-      <TextField photos={photos} field="note" label="Note" multiline rows={5} />
+      <TextField photos={photos} field="note" label="Description" multiline rows={5} />
       <TextField photos={photos} field="alt" label="Alt text" limit={150} multiline rows={2} />
       <div>
         <div className="label">Rating {rating.mixed && <span className="hint">multiple values</span>}</div>
@@ -279,8 +306,26 @@ function Classify({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
 
 let positionClipboard: { lat: number; lon: number; elevation: number | null } | null = null
 
+/** In the Map module the map is already on screen, so the Locate tab shows the photo instead. */
+function Preview({ photos }: { photos: PhotoRow[] }) {
+  const focusId = useStore((s) => s.focusId)
+  const p = photos.find((x) => x.id === focusId) ?? photos[0]
+  const u = thumbUrl(p.id, p.thumbVer, 'p') ?? thumbUrl(p.id, p.thumbVer)
+  return (
+    <div className="loc-preview">
+      {u ? <img src={u} alt="" /> : <div className="ph" />}
+      <div className="cap">
+        <b>{p.title || 'Untitled'}</b> <span className="muted mono">{p.publicId ?? p.rawKey}</span>
+        {photos.length > 1 && <span className="muted"> · 1 of {photos.length} selected</span>}
+      </div>
+      <div className="muted" style={{ fontSize: 11.5 }}>Place photos with the crosshair tool on the map.</div>
+    </div>
+  )
+}
+
 function Locate({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
   const ids = photos.map((p) => p.id)
+  const inMap = useStore((s) => s.workspace === 'map')
   const settings = useStore((s) => s.settings)!
   const [placing, setPlacing] = useState(false)
   const lat = shared(photos, (p) => p.lat)
@@ -323,9 +368,9 @@ function Locate({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
 
   return (
     <>
-      <MapPanel photos={photos} placing={placing} onPlaced={() => setPlacing(false)} />
+      {inMap ? <Preview photos={photos} /> : <MapPanel photos={photos} placing={placing} onPlaced={() => setPlacing(false)} />}
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-        <button className={'btn small' + (placing ? ' primary' : '')} onClick={() => setPlacing(!placing)}>
+        <button className={'btn small' + (placing ? ' primary' : '')} style={inMap ? { display: 'none' } : undefined} onClick={() => setPlacing(!placing)}>
           <Icon name="crosshair" size={13} />{placing ? 'Click the map…' : photos.length > 1 ? 'Place selection here' : 'Place by clicking'}
         </button>
         <button className="btn small ghost" disabled={!hasCamera} onClick={() => void act('resetToCamera', ids)} title="Restore the position recorded by the camera"><Icon name="reset" size={13} />Camera position</button>

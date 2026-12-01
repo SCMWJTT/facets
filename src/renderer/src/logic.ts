@@ -341,7 +341,7 @@ export const TILE_ICONS: { key: string; label: string; help: string }[] = [
   { key: 'locstate', label: 'Location withheld', help: 'Position intentionally unknown, hidden or not kept' },
   { key: 'place', label: 'Location entry', help: 'Has an entry in the Location tree' },
   { key: 'shoot', label: 'Shoot', help: 'Belongs to a Shoot (shows its code)' },
-  { key: 'series', label: 'Series', help: 'Belongs to one or more Series (top right of the thumbnail)' },
+  { key: 'series', label: 'Series', help: 'Belongs to one or more Series (see the Series line under the thumbnail)' },
   { key: 'priv', label: 'Private', help: 'Private: the photo, its Shoot or a Private Series' },
   { key: 'int', label: 'Unreviewed tags', help: 'Has Internal or unreviewed tags (dashed tag)' },
   { key: 'people', label: 'People', help: 'Shows identifiable people' },

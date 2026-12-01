@@ -1,6 +1,6 @@
 import { act, call } from './api'
 import { sel, useStore, THUMB_PRESETS, type TempGroup } from './store'
-import { prompt, type MenuItem } from './components/ui'
+import { confirm, prompt, type MenuItem } from './components/ui'
 import type { PhotoRow } from '@shared/types'
 
 const st = () => useStore.getState()
@@ -227,4 +227,57 @@ export async function groupToSet(code: string): Promise<void> {
   if (!g) return
   const name = await prompt('Save as a Set', g.name || code, `The ${g.ids.length} photos in ${code} will be kept as a Set.`, 'Create')
   if (name) void act('createSet', name, g.ids)
+}
+
+// ---------------------------------------------------------------- backups, spreadsheets and sidecars (0.4.0)
+
+export async function backupJson(): Promise<void> {
+  if (!(await confirm('Back up everything to a JSON file?', 'The backup holds the whole catalogue, including Private names, places and positions, so a library can be rebuilt from it. Keep it somewhere safe and never publish it.', 'Choose where to save'))) return
+  try {
+    const m = await call<string | null>('exportBackup', false)
+    if (m) st().toast(m)
+  } catch (e) {
+    st().toast((e as Error).message, 'error')
+  }
+}
+
+export async function exportCsv(selectionOnly: boolean): Promise<void> {
+  const ids = selectionOnly ? sel() : null
+  if (selectionOnly && !ids!.length) return void st().toast('Select one or more photos first', 'warn')
+  try {
+    const m = await call<string | null>('exportCsv', ids)
+    if (m) st().toast(m)
+  } catch (e) {
+    st().toast((e as Error).message, 'error')
+  }
+}
+
+export async function restoreBackup(): Promise<void> {
+  if (!(await confirm('Rebuild a library from a backup?', 'Choose a Facets backup (JSON), then a new folder for the rebuilt library. The library open now is closed but not changed.', 'Choose backup'))) return
+  try {
+    const r = await call<{ message: string } | null>('restoreBackup')
+    if (!r) return
+    const { loadLibrary } = await import('./App')
+    await loadLibrary()
+    st().toast(r.message)
+  } catch (e) {
+    st().toast((e as Error).message, 'error')
+  }
+}
+
+export async function writeSidecars(): Promise<void> {
+  const ids = sel()
+  if (!ids.length) return void st().toast('Select the photos whose data should be written', 'warn')
+  const ok = await confirm(
+    `Write sidecar files for ${ids.length.toLocaleString()} photo${ids.length === 1 ? '' : 's'}?`,
+    'Facets writes a small .xmp file beside each JPEG with its title, caption, rating, keywords and position. The JPEGs themselves are not changed. Existing .xmp files with the same name are replaced. Private keywords and private positions are left out; Internal tags are never written.',
+    'Write sidecars'
+  )
+  if (!ok) return
+  st().toast('Writing sidecar files…')
+  try {
+    st().toast(await call<string>('writeSidecars', ids, false))
+  } catch (e) {
+    st().toast((e as Error).message, 'error')
+  }
 }

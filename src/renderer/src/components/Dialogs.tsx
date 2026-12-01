@@ -11,6 +11,7 @@ import type { AppInfo } from '@shared/types'
 import { visibleTrees } from '../logic'
 import * as cmd from '../commands'
 import * as D2 from './Dialogs2'
+import { PastePreviewDialog } from './EditTable'
 
 export function Dialogs() {
   const d = useStore((s) => s.dialog)
@@ -27,6 +28,7 @@ export function Dialogs() {
     case 'taxonomyImport': return <D2.TaxonomyImportDialog close={close} file={d.props!.file as string} preview={d.props!.preview as never} />
     case 'tidy': return <D2.TidyDialog close={close} treeId={d.props!.treeId as number} />
     case 'newFacet': return <D2.NewFacetDialog close={close} />
+    case 'pastePreview': return <PastePreviewDialog close={close} plan={d.props!.plan as never} />
     case 'reread': return <D2.RereadDialog close={close} ids={d.props!.ids as number[]} />
     case 'legend': return <IconLegendDialog close={close} />
     case 'thumbs': return <ThumbsDialog close={close} />
@@ -414,12 +416,13 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
         <>
           <div className="kv"><div>Library</div><div className="mono">{library.path}</div></div>
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            <button className="btn" onClick={async () => { const p = await call<string | null>('exportBackup'); if (p) useStore.getState().toast(`Backup written to ${p}`) }}><Icon name="save" size={14} />Export library backup (JSON)…</button>
+            <button className="btn" onClick={() => { close(); void cmd.backupJson() }}><Icon name="save" size={14} />Back up everything (JSON)…</button>
+            <button className="btn ghost" onClick={() => { close(); void cmd.restoreBackup() }}><Icon name="reset" size={14} />Restore from backup…</button>
             <button className="btn ghost" onClick={async () => { close(); try { if (await call('openLibrary')) await loadLibrary() } catch (e) { useStore.getState().toast((e as Error).message, 'error') } }}><Icon name="folder" size={14} />Open another library…</button>
             <button className="btn ghost" onClick={async () => { close(); try { if (await call('createLibrary')) await loadLibrary() } catch (e) { useStore.getState().toast((e as Error).message, 'error') } }}><Icon name="plus" size={14} />New library…</button>
             <button className="btn ghost" onClick={async () => { if (await confirm('Close this library?', 'Everything is already saved.', 'Close library')) { close(); await call('closeLibrary'); await loadLibrary() } }}>Close library</button>
           </div>
-          <div className="muted" style={{ fontSize: 12 }}>Every change is saved the moment you make it. The library keeps a daily backup, a backup before any upgrade, and one before any change to more than 500 photos (last 30 are kept in its backups folder).</div>
+          <div className="muted" style={{ fontSize: 12 }}>Every change is saved the moment you make it. The JSON backup holds everything and can rebuild the library on any computer. The library also keeps a daily backup, a backup before any upgrade, and one before any change to more than 500 photos (last 30 are kept in its backups folder).</div>
         </>
       )}
     </Dialog>

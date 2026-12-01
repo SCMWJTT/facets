@@ -37,6 +37,17 @@ The full brief is [docs/Facets_Requirements.md](docs/Facets_Requirements.md). Fa
 - **Icon bar** above the grid: every thumbnail icon with its meaning and count. Click one to show only those photos.
 - Library format 2: adds the Series short-name column. Older libraries are backed up and upgraded when opened; nothing is removed.
 
+## Version 0.4.0: editing, Series parts, Place, backups
+
+- **Place** is the sixth Facet ("Which place is this about?"), separate from Location (the map position). Older libraries gain it when opened.
+- **Series parts**: a return visit becomes Part 2, Part 3… of the same Series. Each part has a label and a representative photo (shown on the map). Up to two keywords per Series can be marked **Secondary Facets**.
+- **Inspector**: tabs are Details (Describe and Keywords together), Locate, Shoot, Series. Drag the panel as wide as three-quarters of the window; when wide, Details shows two columns. The Series tab shows the wider Series of the selected photos, their part, and every part.
+- **Editing table** (Table view): Filename first, then the columns you choose (Columns…, with saved layouts). Type into cells; copy rows for Excel and paste them back. Pasted rows are matched by Filename and every change is shown before it is applied (one undo step). "Selected" lists just the photos you had selected.
+- **Map**: "Series" view shows one thumbnail per Series part (with its photo count), filterable by Facet; other photos in the Library view appear as small markers, merged with a number when crowded. In the Map module the Locate tab shows the selected photo instead of a second map.
+- **Thumbnails**: the Series badge is gone; the second line now carries a keyword count (click it to see the keywords), the number of Sets the photo is in, and a status dot.
+- **File menu**: Back Up Everything (JSON) and Restore from Backup rebuild a complete library; Export Spreadsheet (CSV) gives one row per photo; Write Sidecar Files (.xmp) writes catalogue data beside each JPEG without touching it.
+- Library format 3: adds Series parts. Older libraries are backed up and upgraded when opened; nothing is removed.
+
 ## Building keyword trees on a test library
 
 Everything you build is kept when you install a newer version: libraries are only ever added to, never rebuilt. You can also move your trees between libraries: in Hierarchies, choose **+ › Export all trees (JSON)**, then in another library **+ › Import tree file (JSON)**. Entries keep their IDs, short codes, aliases and cross-references.
