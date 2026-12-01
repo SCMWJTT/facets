@@ -45,11 +45,13 @@ describe('short names', () => {
     // Make it look like a 0.2.0 library: no short_name column, format 1.
     const db = new Database(path.join(dir, 'library.sqlite'))
     db.exec('ALTER TABLE series DROP COLUMN short_name')
+    db.exec('DROP TABLE series_parts')
+    db.exec('ALTER TABLE series_members DROP COLUMN part_no')
     db.prepare("UPDATE meta SET value = '1' WHERE key = 'schema_version'").run()
     db.close()
     lib = Library.open(dir)
     libs.push(lib)
-    expect(lib.schemaVersion).toBe(2)
+    expect(lib.schemaVersion).toBe(3)
     const s = S.readSeriesFull(lib, [id])[0]
     expect(s.title).toBe('River Walk at Dusk')
     expect(s.shortName).toBe('River Walk')

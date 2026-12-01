@@ -163,6 +163,15 @@ export interface Shoot {
   nextNumber: number
 }
 
+/** A part of a Series: usually a return visit. Parts need not share a place. */
+export interface SeriesPart {
+  no: number
+  label: string
+  coverPhotoId: number | null // the representative photo shown on the map
+  notes: string
+  count: number
+}
+
 /** An editorial collection: independent of Shoots, one Primary Facet, its own permanent Series ID. */
 export interface Series {
   id: number
@@ -192,6 +201,10 @@ export interface Series {
   featured: number[] // ordered shortlist, up to 12
   supporting: number[] // supporting node IDs (any Facet)
   places: number[] // Location node IDs
+  secondary: number[] // up to two Secondary Facet keywords, ranked below the Primary
+  memberParts: number[] // part number of each member, in the same order as members
+  parts: SeriesPart[] // always at least part 1
+
 }
 
 /** Fields of a Series the editor can change. */

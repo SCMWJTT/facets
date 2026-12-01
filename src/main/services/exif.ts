@@ -1,4 +1,5 @@
-// Reads embedded metadata with ExifTool (bundled, runs in batch mode). Never writes.
+// Reads embedded metadata with ExifTool (bundled, runs in batch mode). Never writes image files;
+// the only thing it writes is .xmp sidecar files beside them (writeXmpSidecar).
 import { ExifTool, type Tags } from 'exiftool-vendored'
 import os from 'os'
 
@@ -120,4 +121,10 @@ export async function readExif(file: string): Promise<ExifData> {
     iso: num(t.ISO),
     preservedName: str(t.PreservedFileName ?? t.RawFileName)
   }
+}
+
+/** Write (or replace) an XMP sidecar file. The image file itself is never opened for writing. */
+export async function writeXmpSidecar(file: string, tags: Record<string, unknown>): Promise<void> {
+  if (!/\.xmp$/i.test(file)) throw new Error('Sidecars must end in .xmp')
+  await tool().write(file, tags as never, ['-overwrite_original'])
 }

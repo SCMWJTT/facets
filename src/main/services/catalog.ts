@@ -15,7 +15,7 @@ import type {
   Snapshot,
   Domain
 } from '@shared/types'
-import { PHOTO_FIELDS } from '@shared/types'
+import { PHOTO_FIELDS, type EditableField } from '@shared/types'
 import { Library, Tx, nowIso, type ActionOutcome } from '../db/library'
 import { publishedName } from '@shared/naming'
 import { readSeriesFull } from './series'
@@ -296,6 +296,23 @@ export function applyEdits(tx: Tx, ids: number[], edits: FieldEdit[]): number {
   return changed.size
 }
 
+/** Different values for different photos in one step (the editing table and paste from a spreadsheet). */
+export function applyRowEdits(tx: Tx, rows: { id: number; field: EditableField; value: unknown }[]): number {
+  const changed = new Set<number>()
+  for (const r of rows) {
+    const col = PHOTO_FIELDS[r.field]
+    if (!col) throw new Error(`Unknown field ${r.field}`)
+    let v = r.value
+    if (r.field === 'rating') v = Math.max(0, Math.min(5, Math.round(Number(v) || 0)))
+    else if (r.field === 'lat' || r.field === 'lon' || r.field === 'elevation') v = v === '' || v === null || v === undefined ? null : Number(v)
+    else if (r.field === 'people' || r.field === 'privatePlace' || r.field === 'showElevation') v = v === true || v === 1 || /^(1|y|yes|true)$/i.test(String(v)) ? 1 : 0
+    else if (typeof v !== 'string') v = v === null || v === undefined ? '' : String(v)
+    if ((r.field === 'lat' || r.field === 'lon' || r.field === 'elevation') && v !== null && !Number.isFinite(v as number)) throw new Error(`"${r.value}" is not a number`)
+    if (tx.set('photos', r.id, col, v)) changed.add(r.id)
+  }
+  return changed.size
+}
+
 function joinText(a: string, c: string): string {
   if (!a) return c
   if (!c) return a
@@ -392,6 +409,7 @@ export function pasteFields(tx: Tx, lib: Library, sourceId: number, ids: number[
 
 const PREFIXES: Record<string, string> = {
   subject: 'subj',
+  place: 'plc',
   activity: 'act',
   event: 'evt',
   people: 'ppl',
@@ -467,6 +485,11 @@ export const FACET_TREES: (TreeSpec & { top: (string | [string, string[]])[] })[
     top: ['Environment', 'Heritage', 'Society', 'Economy']
   },
   {
+    key: 'place', name: 'Place', kind: 'facet', icon: 'place', multi: true,
+    definition: 'Which place is this about? The named place of interest, not its map position.',
+    top: ['Beaches and coast', 'Parks and reserves', 'Rivers and waterfalls', 'Towns and villages', 'Estates and farms', 'Landmarks and heritage sites', 'Markets and public spaces']
+  },
+  {
     key: 'location', name: 'Location', kind: 'location', icon: 'pin', multi: false, hasPosition: true,
     definition: 'Where was it taken? Separate from the Facets and optional.',
     levels: ['Country', 'Island or Region', 'Area', 'Locality', 'Site'],
@@ -477,7 +500,10 @@ export const FACET_TREES: (TreeSpec & { top: (string | [string, string[]])[] })[
 /** A new library gets the five Facets and the Location tree with their starter top levels. */
 export function ensureDefaultTrees(lib: Library): void {
   const n = (lib.db.prepare('SELECT COUNT(*) AS n FROM trees').get() as { n: number }).n
-  if (n > 0) return
+  if (n > 0) {
+    addMissingFacets(lib)
+    return
+  }
   lib.action(
     'Create Facet and Location trees',
     (tx) => {
@@ -1182,4 +1208,31 @@ export function shootSpan(lib: Library, shootId: number): { start: string | null
     z: string | null
   }
   return { start: r.a, end: r.z }
+}
+
+/** Libraries made before a Facet existed get it added (0.4.0: Place). Nothing else is changed. */
+function addMissingFacets(lib: Library): void {
+  const have = new Set((lib.db.prepare('SELECT key FROM trees').all() as { key: string }[]).map((r) => r.key))
+  const missing = FACET_TREES.filter((s) => s.kind === 'facet' && !have.has(s.key))
+  if (!missing.length) return
+  lib.action(
+    `Add the ${missing.map((m) => m.name).join(', ')} Facet`,
+    (tx) => {
+      for (const spec of missing) {
+        // Place it after the last Facet, before Location and other trees.
+        const last = lib.db.prepare("SELECT MAX(sort_order) AS m FROM trees WHERE kind = 'facet'").get() as { m: number | null }
+        const at = (last.m ?? 0) + 1
+        for (const r of lib.db.prepare('SELECT id, sort_order FROM trees WHERE sort_order >= ?').all(at) as { id: number; sort_order: number }[])
+          tx.set('trees', r.id, 'sort_order', r.sort_order + 1)
+        const tid = createTree(tx, lib, spec)
+        tx.set('trees', tid, 'sort_order', at)
+        for (const t of spec.top) {
+          const [label, kids] = typeof t === 'string' ? [t, []] : t
+          const id = createNode(tx, lib, tid, null, label)
+          for (const k of kids) createNode(tx, lib, tid, id, k)
+        }
+      }
+    },
+    { undoable: false, source: 'system' }
+  )
 }

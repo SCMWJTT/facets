@@ -60,16 +60,16 @@ afterAll(async () => {
 })
 
 describe('new library', () => {
-  it('has the five Facets and the Location tree with their starter top levels', () => {
+  it('has the six Facets and the Location tree with their starter top levels', () => {
     const trees = C.readTrees(lib)
-    expect(trees.filter((t) => t.kind === 'facet').map((t) => t.key)).toEqual(['subject', 'activity', 'event', 'people', 'theme'])
+    expect(trees.filter((t) => t.kind === 'facet').map((t) => t.key)).toEqual(['subject', 'activity', 'event', 'people', 'theme', 'place'])
     expect(trees.find((t) => t.key === 'location')!.kind).toBe('location')
     const nodes = C.readNodes(lib)
     const subject = trees.find((t) => t.key === 'subject')!
     const tops = nodes.filter((n) => n.treeId === subject.id && n.parentId === null).map((n) => n.label)
     expect(tops).toEqual(['Living things', 'Landscapes', 'Water', 'Sky and weather', 'Built environment', 'Objects', 'Food'])
     expect(nodes.find((n) => n.label === 'Family')!.domain).toBe('private')
-    expect(nodes.every((n) => /^(subj|act|evt|ppl|thm|loc)-\d{4}$/.test(n.publicId))).toBe(true)
+    expect(nodes.every((n) => /^(subj|act|evt|ppl|thm|plc|loc)-\d{4}$/.test(n.publicId))).toBe(true)
   })
 
   it('creates every table of the data model', () => {

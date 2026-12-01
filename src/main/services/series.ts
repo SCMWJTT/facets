@@ -26,11 +26,36 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
     `SELECT m.series_id AS s, m.photo_id AS v FROM series_members m JOIN photos p ON p.id = m.photo_id AND p.retired = 0
      ORDER BY m.series_id, m.position, p.captured, p.raw_key`
   )
+  const memberParts = group(
+    `SELECT m.series_id AS s, m.part_no AS v FROM series_members m JOIN photos p ON p.id = m.photo_id AND p.retired = 0
+     ORDER BY m.series_id, m.position, p.captured, p.raw_key`
+  )
+  const partRows = new Map<number, Map<number, { label: string; cover: number | null; notes: string }>>()
+  for (const r of lib.db.prepare('SELECT series_id, part_no, label, cover_photo_id, notes FROM series_parts').all() as {
+    series_id: number; part_no: number; label: string; cover_photo_id: number | null; notes: string
+  }[]) {
+    let m = partRows.get(r.series_id)
+    if (!m) partRows.set(r.series_id, (m = new Map()))
+    m.set(r.part_no, { label: r.label, cover: r.cover_photo_id, notes: r.notes })
+  }
+  const secondary = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role = 'secondary' ORDER BY id")
   const featured = group('SELECT series_id AS s, photo_id AS v FROM series_featured ORDER BY series_id, position')
-  const supporting = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role = 'supporting' ORDER BY id")
+  const supporting = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role IN ('supporting', 'secondary') ORDER BY id")
   const places = group('SELECT series_id AS s, node_id AS v FROM series_places ORDER BY id')
   return rows.map((r) => {
     const id = r.id as number
+    const mem = members.get(id) ?? []
+    const mp = memberParts.get(id) ?? []
+    const counts = new Map<number, number>()
+    for (const no of mp) counts.set(no, (counts.get(no) ?? 0) + 1)
+    const defined = partRows.get(id) ?? new Map()
+    const nos = [...new Set([1, ...counts.keys(), ...defined.keys()])].sort((a, b) => a - b)
+    const parts = nos.map((no) => {
+      const d = defined.get(no)
+      const first = mem[mp.indexOf(no)] ?? null
+      const cover = d?.cover && mem.includes(d.cover) && mp[mem.indexOf(d.cover)] === no ? d.cover : no === 1 && (r.cover_photo_id as number) && mp[mem.indexOf(r.cover_photo_id as number)] === 1 ? (r.cover_photo_id as number) : first
+      return { no, label: d?.label ?? '', coverPhotoId: cover, notes: d?.notes ?? '', count: counts.get(no) ?? 0 }
+    })
     return {
       id,
       publicId: r.public_id as string,
@@ -55,7 +80,10 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
       verified: b(r.verified),
       provenance: r.provenance as string,
       createdAt: r.created_at as string,
-      members: members.get(id) ?? [],
+      members: mem,
+      memberParts: mp,
+      parts,
+      secondary: secondary.get(id) ?? [],
       featured: featured.get(id) ?? [],
       supporting: supporting.get(id) ?? [],
       places: places.get(id) ?? []
@@ -227,14 +255,14 @@ function reorderByCapture(tx: Tx, lib: Library, sid: number): void {
   order.forEach((pid, i) => tx.set('series_members', byPhoto.get(pid)!, 'position', i + 1))
 }
 
-export function addMembers(tx: Tx, lib: Library, sid: number, ids: number[]): number {
+export function addMembers(tx: Tx, lib: Library, sid: number, ids: number[], partNo = 1): number {
   const have = new Set(
     (lib.db.prepare('SELECT photo_id FROM series_members WHERE series_id = ?').all(sid) as { photo_id: number }[]).map((r) => r.photo_id)
   )
   const fresh = captureOrder(lib, ids.filter((id) => !have.has(id)))
   if (!fresh.length) return 0
   let pos = (lib.db.prepare('SELECT COALESCE(MAX(position), 0) AS n FROM series_members WHERE series_id = ?').get(sid) as { n: number }).n
-  for (const pid of fresh) tx.insert('series_members', { series_id: sid, photo_id: pid, position: ++pos })
+  for (const pid of fresh) tx.insert('series_members', { series_id: sid, photo_id: pid, position: ++pos, part_no: partNo })
   const order = (lib.db.prepare('SELECT member_order FROM series WHERE id = ?').get(sid) as { member_order: string }).member_order
   if (order === 'capture') reorderByCapture(tx, lib, sid)
   tx.touchedTables.add('series')
@@ -289,6 +317,79 @@ export function setSupporting(tx: Tx, lib: Library, sid: number, nodeId: number,
   const row = lib.db.prepare('SELECT id FROM series_nodes WHERE series_id = ? AND node_id = ?').get(sid, nodeId) as { id: number } | undefined
   if (on && !row) tx.insert('series_nodes', { series_id: sid, node_id: nodeId, role: 'supporting', domain: nodeDomain(lib, nodeId) })
   else if (!on && row) tx.delete('series_nodes', row.id)
+  tx.touchedTables.add('series')
+}
+
+/** Mark a supporting keyword as a Secondary Facet (at most two), or back to supporting. */
+export function setSecondary(tx: Tx, lib: Library, sid: number, nodeId: number, on: boolean): void {
+  const row = lib.db.prepare('SELECT id, role FROM series_nodes WHERE series_id = ? AND node_id = ?').get(sid, nodeId) as { id: number; role: string } | undefined
+  if (on) {
+    const prim = (lib.db.prepare('SELECT primary_node_id AS p FROM series WHERE id = ?').get(sid) as { p: number | null }).p
+    if (prim === nodeId) throw new Error('That keyword is already the Primary Facet.')
+    const n = (lib.db.prepare("SELECT COUNT(*) AS n FROM series_nodes WHERE series_id = ? AND role = 'secondary' AND node_id != ?").get(sid, nodeId) as { n: number }).n
+    if (n >= 2) throw new Error('A Series can have at most two Secondary Facets.')
+    if (row) tx.set('series_nodes', row.id, 'role', 'secondary')
+    else tx.insert('series_nodes', { series_id: sid, node_id: nodeId, role: 'secondary', domain: nodeDomain(lib, nodeId) })
+  } else if (row) tx.delete('series_nodes', row.id)
+  tx.touchedTables.add('series')
+}
+
+/** The next free part number of a Series. */
+export function nextPartNo(lib: Library, sid: number): number {
+  const a = (lib.db.prepare('SELECT COALESCE(MAX(part_no), 1) AS n FROM series_members WHERE series_id = ?').get(sid) as { n: number }).n
+  const b = (lib.db.prepare('SELECT COALESCE(MAX(part_no), 1) AS n FROM series_parts WHERE series_id = ?').get(sid) as { n: number }).n
+  return Math.max(a, b) + 1
+}
+
+/** Add photos to a Series as a new part (a return visit). Photos already in the Series move to the new part. */
+export function addPart(tx: Tx, lib: Library, sid: number, ids: number[], label: string): number {
+  const no = nextPartNo(lib, sid)
+  tx.insert('series_parts', { series_id: sid, part_no: no, label: label.trim(), cover_photo_id: null, notes: '' })
+  addMembers(tx, lib, sid, ids, no)
+  setMemberPart(tx, lib, sid, ids, no)
+  return no
+}
+
+/** Move members of a Series into a part. */
+export function setMemberPart(tx: Tx, lib: Library, sid: number, ids: number[], partNo: number): number {
+  const want = new Set(ids)
+  let n = 0
+  for (const r of lib.db.prepare('SELECT id, photo_id, part_no FROM series_members WHERE series_id = ?').all(sid) as { id: number; photo_id: number; part_no: number }[]) {
+    if (!want.has(r.photo_id) || r.part_no === partNo) continue
+    tx.set('series_members', r.id, 'part_no', partNo)
+    n++
+  }
+  if (partNo !== 1 && !lib.db.prepare('SELECT 1 FROM series_parts WHERE series_id = ? AND part_no = ?').get(sid, partNo))
+    tx.insert('series_parts', { series_id: sid, part_no: partNo, label: '', cover_photo_id: null, notes: '' })
+  tx.touchedTables.add('series')
+  return n
+}
+
+/** Change a part's label, representative photo or notes. */
+export function updatePart(tx: Tx, lib: Library, sid: number, partNo: number, patch: { label?: string; coverPhotoId?: number | null; notes?: string }): void {
+  let row = lib.db.prepare('SELECT id FROM series_parts WHERE series_id = ? AND part_no = ?').get(sid, partNo) as { id: number } | undefined
+  const id = row?.id ?? tx.insert('series_parts', { series_id: sid, part_no: partNo, label: '', cover_photo_id: null, notes: '' })
+  if (patch.label !== undefined) tx.set('series_parts', id, 'label', patch.label.trim())
+  if (patch.notes !== undefined) tx.set('series_parts', id, 'notes', patch.notes)
+  if (patch.coverPhotoId !== undefined) {
+    if (patch.coverPhotoId !== null) {
+      const m = lib.db.prepare('SELECT part_no FROM series_members WHERE series_id = ? AND photo_id = ?').get(sid, patch.coverPhotoId) as { part_no: number } | undefined
+      if (!m) throw new Error('The representative photo must be in the Series.')
+      if (m.part_no !== partNo) throw new Error(`That photo is in part ${m.part_no}, not part ${partNo}.`)
+    }
+    tx.set('series_parts', id, 'cover_photo_id', patch.coverPhotoId)
+  }
+  row = undefined
+  tx.touchedTables.add('series')
+}
+
+/** Remove an empty part (its members, if any, go back to part 1). */
+export function removePart(tx: Tx, lib: Library, sid: number, partNo: number): void {
+  if (partNo === 1) throw new Error('Part 1 always exists.')
+  for (const r of lib.db.prepare('SELECT id FROM series_members WHERE series_id = ? AND part_no = ?').all(sid, partNo) as { id: number }[])
+    tx.set('series_members', r.id, 'part_no', 1)
+  const row = lib.db.prepare('SELECT id FROM series_parts WHERE series_id = ? AND part_no = ?').get(sid, partNo) as { id: number } | undefined
+  if (row) tx.delete('series_parts', row.id)
   tx.touchedTables.add('series')
 }
 

@@ -69,6 +69,7 @@ const P: Record<string, string> = {
   history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
   map: 'M9 4l6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14',
   registry: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5',
+  place: 'M5 21V4h12l-2.5 4L17 12H5',
   tack: 'M9 3h6M10 3v6l-3 4h10l-3-4V3M12 13v8',
   fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   lasso: 'M4 4h16v16H4z',
@@ -90,12 +91,12 @@ export function Star({ on, size = 13 }: { on: boolean; size?: number }) {
 /** The icon for a tree: each Facet has its own; Location is a pin; custom trees a branch. */
 export function treeIcon(key: string, icon?: string): string {
   if (icon) return icon
-  return ({ subject: 'subject', activity: 'activity', event: 'event', people: 'people', theme: 'theme', location: 'pin' } as Record<string, string>)[key] ?? 'tree'
+  return ({ subject: 'subject', activity: 'activity', event: 'event', people: 'people', theme: 'theme', place: 'place', location: 'pin' } as Record<string, string>)[key] ?? 'tree'
 }
 
 /** The tint for a Facet's icon (design tokens --f-*). */
 export function facetColor(key: string): string | undefined {
-  return ({ subject: 'var(--f-subject)', activity: 'var(--f-activity)', event: 'var(--f-event)', people: 'var(--f-people)', theme: 'var(--f-theme)' } as Record<string, string>)[key]
+  return ({ subject: 'var(--f-subject)', activity: 'var(--f-activity)', event: 'var(--f-event)', people: 'var(--f-people)', theme: 'var(--f-theme)', place: 'var(--f-place)' } as Record<string, string>)[key]
 }
 
 /** The Facets mark: a faceted gem in amber tones. */

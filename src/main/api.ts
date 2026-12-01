@@ -11,6 +11,9 @@ import * as S from './services/series'
 import * as X from './services/taxonomy'
 import { ThumbQueue } from './services/thumbs'
 import { endExifTool } from './services/exif'
+import * as B from './services/backup'
+import { writeSidecars } from './services/sidecar'
+import type { EditableField } from '@shared/types'
 
 interface Prefs {
   recent: string[]
@@ -263,6 +266,63 @@ export class Api {
   editFields(ids: number[], edits: FieldEdit[], label?: string): ActionResult {
     const name = label ?? `Edit ${edits.map((e) => e.field).join(', ')}`
     return this.act(name, (tx) => C.applyEdits(tx, ids, edits), (n) => `${fieldLabel(edits)} set on ${n} photo${n === 1 ? '' : 's'}`, ids.length)
+  }
+
+  /** Different values per photo, one undo step (editing table, paste from a spreadsheet). */
+  editRows(rows: { id: number; field: EditableField; value: unknown }[], label = 'Edit in table'): ActionResult {
+    const ids = [...new Set(rows.map((r) => r.id))]
+    return this.act(label, (tx) => C.applyRowEdits(tx, rows), (n) => `${rows.length} value${rows.length === 1 ? '' : 's'} changed on ${n} photo${n === 1 ? '' : 's'}`, ids.length)
+  }
+
+  // ------------------------------------------------ backups and sidecars
+
+  private stamp(): string {
+    return new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
+  }
+  private libName(): string {
+    return path.basename(this.need().dir).replace(/\.facetslib$/i, '')
+  }
+  async exportBackup(includeHistory = false): Promise<string | null> {
+    const lib = this.need()
+    const r = await dialog.showSaveDialog(this.win()!, {
+      title: 'Back up everything to a JSON file',
+      defaultPath: path.join(lib.dir, 'exports', `${this.libName()}-backup-${this.stamp()}.json`),
+      filters: [{ name: 'Facets backup', extensions: ['json'] }]
+    })
+    if (r.canceled || !r.filePath) return null
+    const res = B.exportBackupJson(lib, r.filePath, { includeHistory, appVersion: app.getVersion() })
+    return `Backup saved: ${res.photos.toLocaleString()} photos, ${res.rows.toLocaleString()} records in ${res.tables} tables.`
+  }
+  async exportCsv(ids: number[] | null): Promise<string | null> {
+    const lib = this.need()
+    const r = await dialog.showSaveDialog(this.win()!, {
+      title: 'Export a spreadsheet (CSV)',
+      defaultPath: path.join(lib.dir, 'exports', `${this.libName()}-${ids ? 'selection' : 'all'}-${this.stamp()}.csv`),
+      filters: [{ name: 'CSV spreadsheet', extensions: ['csv'] }]
+    })
+    if (r.canceled || !r.filePath) return null
+    const res = B.exportCsv(lib, r.filePath, ids ?? undefined)
+    return `Spreadsheet saved with ${res.photos.toLocaleString()} photo${res.photos === 1 ? '' : 's'}.`
+  }
+  async restoreBackup() {
+    const pick = await dialog.showOpenDialog(this.win()!, { title: 'Choose a Facets backup', properties: ['openFile'], filters: [{ name: 'Facets backup', extensions: ['json'] }] })
+    if (pick.canceled || !pick.filePaths[0]) return null
+    const where = await dialog.showSaveDialog(this.win()!, {
+      title: 'Where should the rebuilt library go?',
+      defaultPath: path.join(app.getPath('pictures'), 'Restored.facetslib'),
+      buttonLabel: 'Rebuild library here',
+      properties: ['createDirectory', 'showOverwriteConfirmation']
+    })
+    if (where.canceled || !where.filePath) return null
+    const dir = /\.facetslib$/i.test(where.filePath) ? where.filePath : where.filePath + '.facetslib'
+    this.closeLibrary()
+    const r = B.restoreBackupJson(pick.filePaths[0], dir)
+    this.attach(r.lib)
+    return { state: this.state(), message: `Library rebuilt with ${r.rows.toLocaleString()} records. Thumbnails are being made again.` }
+  }
+  async writeSidecars(ids: number[], includePrivate = false): Promise<string> {
+    const r = await writeSidecars(this.need(), ids, { includePrivate })
+    return `${r.written.toLocaleString()} sidecar file${r.written === 1 ? '' : 's'} written${r.skipped.length ? `; ${r.skipped.length} skipped (${r.skipped[0].reason})` : ''}. The JPEGs were not changed.`
   }
 
   setPosition(ids: number[], lat: number | null, lon: number | null): ActionResult {
@@ -534,8 +594,8 @@ export class Api {
   updateSeries(id: number, patch: SeriesPatch): ActionResult {
     return this.act('Edit Series', (tx, lib) => S.updateSeries(tx, lib, id, patch), () => 'Series updated')
   }
-  addToSeries(id: number, ids: number[]): ActionResult {
-    return this.act('Add to Series', (tx, lib) => S.addMembers(tx, lib, id, ids), (n) => `${n} photo${n === 1 ? '' : 's'} added to the Series`, ids.length)
+  addToSeries(id: number, ids: number[], partNo = 1): ActionResult {
+    return this.act('Add to Series', (tx, lib) => S.addMembers(tx, lib, id, ids, partNo), (n) => `${n} photo${n === 1 ? '' : 's'} added to the Series`, ids.length)
   }
   removeFromSeries(id: number, ids: number[]): ActionResult {
     return this.act('Remove from Series', (tx, lib) => S.removeMembers(tx, lib, id, ids), (n) => `${n} photo${n === 1 ? '' : 's'} removed from the Series`, ids.length)
@@ -548,6 +608,21 @@ export class Api {
   }
   setSeriesSupporting(id: number, nodeId: number, on: boolean): ActionResult {
     return this.act(on ? 'Add supporting keyword' : 'Remove supporting keyword', (tx, lib) => S.setSupporting(tx, lib, id, nodeId, on), () => 'Series keywords updated')
+  }
+  setSeriesSecondary(id: number, nodeId: number, on: boolean): ActionResult {
+    return this.act(on ? 'Make Secondary Facet' : 'Remove Secondary Facet', (tx, lib) => S.setSecondary(tx, lib, id, nodeId, on), () => 'Series Facets updated')
+  }
+  addSeriesPart(id: number, ids: number[], label: string): ActionResult {
+    return this.act('Add Series part', (tx, lib) => S.addPart(tx, lib, id, ids, label), (n) => `Part ${n} added with ${ids.length} photo${ids.length === 1 ? '' : 's'}`, ids.length)
+  }
+  setSeriesMemberPart(id: number, ids: number[], partNo: number): ActionResult {
+    return this.act('Move to part', (tx, lib) => S.setMemberPart(tx, lib, id, ids, partNo), (n) => `${n} photo${n === 1 ? '' : 's'} moved to part ${partNo}`, ids.length)
+  }
+  updateSeriesPart(id: number, partNo: number, patch: { label?: string; coverPhotoId?: number | null; notes?: string }): ActionResult {
+    return this.act('Edit Series part', (tx, lib) => S.updatePart(tx, lib, id, partNo, patch), () => `Part ${partNo} updated`)
+  }
+  removeSeriesPart(id: number, partNo: number): ActionResult {
+    return this.act('Remove Series part', (tx, lib) => S.removePart(tx, lib, id, partNo), () => `Part ${partNo} removed; its photos are back in part 1`)
   }
   setSeriesPlace(id: number, nodeId: number, on: boolean): ActionResult {
     return this.act(on ? 'Add Series place' : 'Remove Series place', (tx, lib) => S.setPlace(tx, lib, id, nodeId, on), () => 'Series places updated')
@@ -612,19 +687,7 @@ export class Api {
     return { ok: true, message: 'Settings saved', delta: { settings, canUndo: lib.undoLabel(), canRedo: lib.redoLabel() } }
   }
 
-  async exportBackup(): Promise<string | null> {
-    const lib = this.need()
-    const r = await dialog.showSaveDialog(this.win()!, {
-      defaultPath: `facets-backup-${new Date().toISOString().slice(0, 10)}.json`,
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
-    if (r.canceled || !r.filePath) return null
-    const tables = (lib.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('node_closure') AND name NOT LIKE '%fts%' AND name NOT LIKE 'photo_rtree%' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((t) => t.name)
-    const out: Record<string, unknown> = { format: 'facets-backup/1', libraryId: lib.libraryId, schemaVersion: lib.schemaVersion, exportedAt: new Date().toISOString(), tables: {} }
-    for (const t of tables) (out.tables as Record<string, unknown>)[t] = lib.db.prepare(`SELECT * FROM ${t}`).all()
-    fs.writeFileSync(r.filePath, JSON.stringify(out))
-    return r.filePath
-  }
+
 }
 
 function fieldLabel(edits: FieldEdit[]): string {

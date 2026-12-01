@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
     Event: 'event',
     People: 'people',
     Theme: 'theme',
+    Place: 'place',
     Location: 'location',
     Gallery: 'subject',
     Stories: 'story',

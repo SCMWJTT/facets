@@ -453,6 +453,19 @@ export const MIGRATIONS: string[] = [
   // ---- 2 (0.3.0): Series short names. Adds a column only; existing data is untouched.
   `
   ALTER TABLE series ADD COLUMN short_name TEXT NOT NULL DEFAULT '';
+  `,
+  // ---- 3 (0.4.0): Series parts (return visits). Every member starts in part 1. Adds only.
+  `
+  CREATE TABLE series_parts (
+    id INTEGER PRIMARY KEY,
+    series_id INTEGER NOT NULL,
+    part_no INTEGER NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    cover_photo_id INTEGER,
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (series_id, part_no)
+  );
+  ALTER TABLE series_members ADD COLUMN part_no INTEGER NOT NULL DEFAULT 1;
   `
 ]
 
