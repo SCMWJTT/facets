@@ -1,8 +1,27 @@
 # Facets 0.6.0: publishing to websites (build specification)
 
-Version 1.0, 3 December 2026. Agreed with the owner in the session of 3 Dec 2026. © Cynmark Systems Limited.
+Version 1.1, 3 December 2026. Agreed with the owner in the sessions of 3 Dec 2026. **Section 0 (amendments of the afternoon) wins over the rest of this document.** © Cynmark Systems Limited.
 
 Read with **[Web_Content_Standard.md](Web_Content_Standard.md)** (the contract with the websites; the same file is in `SCMWJTT/photo`). This document says how Facets implements its side. Where this document and the brief (`Facets_Requirements.md` §22) disagree, this one wins.
+
+---
+
+## 0. Amendments, 3 Dec 2026 afternoon (v1.1)
+
+Standard now **1.2** (`Web_Content_Standard.md`, same in `SCMWJTT/photo`). The owner's decisions:
+
+| # | Decision | Effect on Facets |
+|---|---|---|
+| A1 | **Images in Cloudflare R2 from the first publish** (photo docs/07 and NOTE_2026-12-03_Images_in_R2). One bucket `cynmark-images`, folder per site, public at `img.cynmark.app`, versioned names `<site>/<size>/<Photo ID>-<hash8>.jpg` | Settings › Sites gains Image store (`r2` default, or `repository`), bucket, site folder, public address, R2 Access Key ID, Secret Access Key, S3 endpoint (keys encrypted like the GitHub key). Test connection also writes, reads and deletes a small test file. New `r2.ts` (S3 API: HEAD, PUT, DELETE; four at a time; resumable; `Cache-Control: public, max-age=31536000, immutable`). Order: upload missing images, check each answers at its public address, **then** commit data and sidecars; if any upload fails, commit nothing. Steps shown: *Checking › Making images › Uploading images › Sending data › Site processing › Site building › Live*. **Remove images now** for chosen withdrawn photos. Tests: unchanged second publish uploads nothing; changed source uploads only that photo's three files; failed upload commits nothing; no GPS or raw name in any uploaded image. §11's "Images on R2" is therefore done in 0.6.0 |
+| A2 | **Position accuracy and elevation are site settings.** Fotografia: full accuracy (6 decimals) and elevation on. The owner takes responsibility for private positions in Facets | Per-photo precision becomes `site` (default; older `exact` and `rounded` mean the same), `approximate`, `hidden`. Elevation published for every photo that has one when the site says so. Position and elevation go into `photos.json` and the public sidecar, **never into the image files** |
+| A3 | **Camera details** shown on the site | `photos.json` › `camera` (already in the standard); also kept inside the web images and written to sidecars. Serial numbers, owner fields, original file name, raw key and Lightroom history removed |
+| A4 | **Feature tags** | A simple list of Features in the library (title, slug matching `features/<slug>/` in the site repository); photos can carry one or more. Tagged photos are published as usual (Albums, Series, Atlas); the delivery adds `features.json` and `photos.json` › `features`. Built in 0.6.0-b |
+| A5 | **Duplicates** | A re-export from Lightroom keeps its Photo ID and shows as *Changed*. Warning (with the pair side by side) when two different Photo IDs share a camera file, a file name or an identical picture, or a picture is already on the site under another ID |
+| A6 | **Facets knows what is on the site** without a local copy | Reads the ledger and the site's `content/*.json` from GitHub. The Publish module (and, in 0.6.0-a, Settings › Sites › **What's on the site**) shows the site as a tree: Albums by Facet with counts, Series with parts, totals; in the Publish module each item is marked new, changed, to remove or live |
+| A7 | **Image sizes are presets per site**: Standard 2000/1200/600, Large 3000/1600/800, Custom; quality per site (82) | Cache per size; changing sizes remakes only what is needed |
+| A8 | **Direct commit, no pull requests** | As §6 |
+| A9 | **Series:** Public is enough to tick (status does not matter). No "make Public" shortcut on the tick | Tick disabled with "Set to Public first" |
+| A10 | **Sites:** nothing seeded; settings saved per site in the library; keys only in `%APPDATA%\Facets\sites-keys.json` (Windows encryption). The first visit to Publish with no site walks through adding one | |
 
 ---
 
@@ -119,9 +138,9 @@ Same delivery, written to a chosen folder (default: the site's local repository 
 
 | Stage | Delivers | Owner can test |
 |---|---|---|
-| 0.6.0-a | Library format 4; Settings › Sites with Test connection; the site tick on Series, photos and Sets; globe icon; navigator Websites section | Ticking, counts, connection test against `SCMWJTT/photo` |
-| 0.6.0-b | Publish module with the summary, checks, image making with cache, public sidecars, **Save to folder** | A complete delivery on disk to inspect |
-| 0.6.0 | Sending to GitHub, watching, history, rollback trigger | One button, once the site's receiving job exists |
+| 0.6.0-a | Library format 4; Settings › Sites (presets, accuracy, elevation, R2 fields, keys) with Test connection (GitHub and R2) and **What's on the site**; the site tick on Series, photos and Sets; globe icon; navigator Websites section; icon bar filters | Ticking, counts, connection test against `SCMWJTT/photo` and R2 |
+| 0.6.0-b | Publish module with the summary, checks (incl. duplicates), Feature tags, image making with cache, public sidecars, **Save to folder**, **Check a delivery…** (contents, image sizes, no GPS or raw names), sample delivery in `samples/` | A complete delivery on disk to inspect |
+| 0.6.0 | R2 upload, sending to GitHub, watching, history, rollback trigger, Remove images now | One button, once the site's receiving job exists |
 
 If the Fotografia receiving job is not ready when 0.6.0 ships, deliveries wait in `incoming/` and Facets shows "Sent; the site has not processed it yet".
 
@@ -139,5 +158,5 @@ If the Fotografia receiving job is not ready when 0.6.0 ships, deliveries wait i
 ## 11. Later (not 0.6.0)
 
 - **Preview before live:** publish to a `preview` branch; Cloudflare gives a preview address; **Go live** merges it. (Map tiles will not show on the preview address; Stadia authorises only the real domain.)
-- **Images on Cloudflare R2** once a site passes about 1,000 photos: Facets uploads sizes to R2 directly and sends only data to GitHub (setting per site; the standard's file names stay the same).
+- ~~Images on Cloudflare R2~~: moved into 0.6.0 (§0 A1).
 - Natura compatibility export (brief §22.4), if Natura is ever fed from Facets.

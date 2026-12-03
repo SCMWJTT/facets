@@ -1,6 +1,6 @@
 # Facets Web Content Standard
 
-**Version 1.0, 3 December 2026.** Export format `facets-export/1`. © Cynmark Systems Limited.
+**Version 1.2, 3 December 2026.** Export format `facets-export/1`. Version 1.1 added the **image store** choice (section 7.1). Version 1.2 adds the site's **position accuracy and elevation** settings (section 4), camera details in images and sidecars (sections 7 and 8), **Feature tags** (section 6.8) and the duplicate check (section 5.3). All additive: a 1.0 or 1.1 site still works. © Cynmark Systems Limited.
 
 This file is identical in two repositories: `SCMWJTT/facets` (the app that writes the content) and `SCMWJTT/photo` (Fotografia, the first site that reads it). If one copy changes, change the other in the same session.
 
@@ -81,18 +81,19 @@ Recommended public addresses (a site may choose others, but must keep them stabl
 - **Privacy on objects:** a photo or Series set to Private or Internal is never published. **A Private Series is absent as a whole**: no ID, title, membership or link. A photo inside it may still be published on its own merits, with nothing about that Series.
 - **People flag** on a photo: People-tree names on it are published only if both the node and the assignment are Public.
 - **Private-place flag** on a photo: forces its position hidden and drops its Place and Location below the region level.
-- **Position:** each photo has a location state and a publishing precision. The export carries the position **after precision**:
+- **Position accuracy is a site setting** (1.2). Each site chooses how accurate published positions are: `decimals` **6 = full accuracy** (as recorded by the camera's GPS or placed in Facets), **3** (about 100 m) or **2** (about 1 km). The owner takes responsibility for private positions in Facets and before; a site that publishes full accuracy (Fotografia does) is expected to. The manifest states the setting (`position.decimals`) and the site refuses anything finer.
+- **Position per photo:** each photo has a location state and a publishing precision. The export carries the position **after precision**:
 
-| Precision | Published position |
+| Photo precision | Published position |
 |---|---|
-| exact | rounded to the site's `decimals` setting (default 3 decimals, about 100 m). Never more decimals than the site allows |
-| rounded | rounded to 2 decimals (about 1 km) |
-| approximate | the photo's Location node position, if Public; otherwise none |
+| `site` (default; older libraries' `exact` and `rounded` mean the same) | the photo's position at the site's accuracy |
+| approximate | the photo's Location node position, if Public, at the site's accuracy; otherwise none |
 | hidden | none |
 
   Location states `hidden`, `not_retained`, `unknown`, `missing_gps`, `not_applicable` always publish no position.
-- **Elevation** only when the photo's "publish elevation" is on.
-- **Raw keys, source file paths, camera serial numbers and exact positions** are never in any published file, file name, image metadata or text field.
+- **Elevation** is a site setting too (1.2): when the site publishes elevation, every photo with a recorded elevation and a published position carries it (metres, 1 decimal). Otherwise `null`.
+- **Positions are never inside image files.** All GPS is removed from published images; the position travels only in the data (`photos.json`) and the public sidecar (section 8).
+- **Raw keys, source file paths and camera serial numbers** are never in any published file, file name, image metadata or text field.
 - **Private file:** Facets keeps a local `private.json` (Photo ID → raw key, source file, exact position) for its own records. It is **never** part of a delivery.
 
 ---
@@ -127,6 +128,7 @@ Albums are derived: every Public node that has at least one eligible photo, with
 | Photo without alt text, title or caption | Warning |
 | Album node without a description | Warning |
 | Series whose Primary Facet node is not Public | **Blocks** that Series |
+| Possible duplicate (1.2): two different Photo IDs from the same camera file, the same file name, or an identical picture; or a picture already on the site under another Photo ID | Warning, with the pair shown. A photo re-exported from Lightroom with new edits or metadata keeps its Photo ID and is simply **changed**, not a duplicate |
 
 ### 5.4 Removal
 
@@ -147,9 +149,10 @@ incoming/P-0007/
   locations.json       Public Location nodes in use (always)
   shoots.json          Shoots of eligible photos (always)
   withdrawn.json       everything removed since the site's last publish (always; may be empty)
-  images/2000/ASHW-00001.jpg     image sizes, only for photos that are new or whose image changed
-  images/1200/ASHW-00001.jpg
-  images/600/ASHW-00001.jpg
+  features.json        Feature tags: which published photos each Feature uses (1.2; always; may be empty)
+  images/2000/ASHW-00001.jpg     image sizes, only for photos that are new or whose image changed,
+  images/1200/ASHW-00001.jpg       and only when the site's image store is "repository";
+  images/600/ASHW-00001.jpg        with "r2" the images go to the bucket instead (section 7.1)
   xmp/ASHW-00001.xmp             public-safe sidecar, only for photos that are new or changed
 ```
 
@@ -162,15 +165,16 @@ incoming/P-0007/
 ```json
 {
   "format": "facets-export/1",
-  "standard": "1.0",
+  "standard": "1.2",
   "publishId": "P-0007",
   "previousPublishId": "P-0006",
   "site": { "key": "fotografia", "name": "Fotografia", "url": "https://fotografia.cynmark.app" },
   "app": { "name": "Facets", "version": "0.6.0" },
   "createdAt": "2026-12-10T14:32:05-04:00",
   "complete": true,
-  "counts": { "photos": 412, "series": 18, "nodes": 236, "locations": 41, "shoots": 22, "withdrawn": 3 },
-  "images": { "sizes": [2000, 1200, 600], "format": "jpeg", "sent": 37 },
+  "counts": { "photos": 412, "series": 18, "nodes": 236, "locations": 41, "shoots": 22, "withdrawn": 3, "features": 2 },
+  "position": { "decimals": 6, "elevation": true },
+  "images": { "sizes": [2000, 1200, 600], "format": "jpeg", "sent": 37, "store": "r2", "base": "https://img.cynmark.app/fotografia", "naming": "<size>/<id>-<hash8>.jpg" },
   "imageHashes": { "ASHW-00001": "sha256:…", "…": "…" },
   "recordHashes": { "photo:ASHW-00001": "sha256:…", "series:SER-000014": "sha256:…" },
   "privacyAudit": { "passed": true, "checkedAt": "2026-12-10T14:32:04-04:00" },
@@ -200,7 +204,7 @@ An array, ordered by Photo ID.
   "aspect": 1.5004,
   "camera": { "body": "Canon EOS 5D Mark III", "lens": "EF24-105mm f/4L IS USM", "focal": 47, "aperture": 8, "shutter": "1/250", "iso": 200 },
   "rights": { "creator": "…", "copyright": "© 2026 …", "licence": "All rights reserved", "credit": "…" },
-  "position": { "lat": 10.657, "lon": -61.517, "precision": "exact", "elevation": null },
+  "position": { "lat": 10.657432, "lon": -61.517210, "precision": "site", "elevation": 42.5 },
   "shoot": "ASHW",
   "facets": {
     "subject": ["subj-0142"],
@@ -212,6 +216,7 @@ An array, ordered by Photo ID.
   },
   "location": "loc-0107",
   "series": [{ "id": "SER-000014", "part": 1, "order": 3 }],
+  "features": [],
   "sortKey": "2026-02-18T09:14:22|ASHW-00001",
   "imageHash": "sha256:…"
 }
@@ -298,6 +303,21 @@ Same shape as a node, tree `location`, with `position` (after the site's precisi
 
 Also lists renames: a Series whose slug changed appears with `"type": "slug"` and its old and new address.
 
+### 6.8 `features.json` (added in 1.2)
+
+Features are written in the site repository (section 9), but the owner can **tag** photos in Facets with the Features they are used in. The tag only says "this photo is used in that longer piece"; the photo is published as usual and still appears in its Albums, Series and on the Atlas.
+
+```json
+[
+  { "slug": "pepper-in-moruga", "title": "Pepper in Moruga", "photos": ["ASHW-00004", "ASHW-00011"] }
+]
+```
+
+- `slug` matches the Feature's folder `features/<slug>/` in the site repository (a tag may exist before its folder does).
+- `photos` lists only published photos, in the order set in Facets.
+- Each photo in `photos.json` also carries `"features": ["pepper-in-moruga"]` (empty array when none).
+- The site files this as `content/features.json`; the separate Feature build reads it to offer those photos to the Feature author. It does not change how Albums, Series or the Atlas are built.
+
 ---
 
 ## 7. Images
@@ -310,11 +330,28 @@ Also lists renames: a Series whose slug changed appears with `"type": "slug"` an
 | Colour | sRGB |
 | Quality | JPEG quality 82 (mozjpeg), progressive |
 | Orientation | Applied to the pixels (no rotation tag left) |
-| Metadata kept | Copyright, creator, title, Photo ID (`dc:identifier`) |
-| Metadata removed | **All GPS**, camera and lens serial numbers, owner name fields other than creator, original file name, raw key, Lightroom history, thumbnails |
+| Metadata kept | Copyright, creator, title, Photo ID (`dc:identifier`); camera details (1.2): camera body, lens, focal length, aperture, shutter speed, ISO, capture date and time |
+| Metadata removed | **All GPS** (position and elevation; they travel in the data and sidecar only), camera and lens serial numbers, owner name fields other than creator, original file name, raw key, Lightroom history, thumbnails |
 | Hash | sha256 of the 2000 px file as written |
 
 A site may make further sizes or formats (WebP, AVIF) from the 2000 px file.
+
+### 7.1 Image store (added in 1.1)
+
+Set per site in Facets › Settings › Sites. Recorded in `manifest.json` › `images.store`.
+
+| | `"repository"` (1.0 behaviour) | `"r2"` (recommended; Fotografia uses it) |
+|---|---|---|
+| Where images go | In the delivery, `incoming/<Publish ID>/images/<size>/<Photo ID>.jpg`, then the site's `public/images/` | Uploaded by Facets to a Cloudflare R2 bucket (S3-compatible) **before** the delivery is committed |
+| File names | `<size>/<Photo ID>.jpg` | `<site folder>/<size>/<Photo ID>-<hash8>.jpg`, where `hash8` is the first 8 hex characters of `imageHash` (after `sha256:`). A changed image gets a new name; old files stay |
+| Address on the site | `/images/<size>/<Photo ID>.jpg` | `images.base` + `/<size>/<Photo ID>-<hash8>.jpg`, for example `https://img.cynmark.app/fotografia/1200/ASHW-00001-3f9a1c2e.jpg` |
+| Upload settings | | `Content-Type: image/jpeg`; `Cache-Control: public, max-age=31536000, immutable`. Skip a file that already exists with that name |
+| Repository growth | Every image ever sent stays in Git history | None: the repository holds data and sidecars only |
+| Rollback | Restores images from the tag | Restores data only; the images of every earlier publish still exist |
+| Removal | The site deletes the files of withdrawn photos | Files stay (rollback needs them). Facets offers **Remove images now** for a photo that must disappear at once, which deletes its files from the bucket |
+| Keys | GitHub key only | GitHub key, plus an R2 key limited to the one bucket (Object Read and Write), stored encrypted on the owner's computer, never in a repository or export |
+
+Order of work with `"r2"`: upload every missing image, check each one is reachable at its public address, **then** commit the delivery. If an upload fails, nothing is committed and the publish is marked failed.
 
 ---
 
@@ -333,7 +370,9 @@ A public-safe XMP file per photo so other tools and other sites can read the des
 | `dc:creator`, `dc:rights`, `xmpRights:UsageTerms`, `photoshop:Credit` | Rights |
 | `dc:subject` | Public leaf labels |
 | `lr:hierarchicalSubject` | Public paths, tree name first, `|` separated: `Subject|Living things|Plants|Cocoa` |
-| `exif:GPSLatitude`, `exif:GPSLongitude` | The **published** position only (after precision); absent if none |
+| `exif:GPSLatitude`, `exif:GPSLongitude` | The **published** position (at the site's accuracy, section 4); absent if none |
+| `exif:GPSAltitude`, `exif:GPSAltitudeRef` | The published elevation (1.2); absent if none |
+| `tiff:Model`, `aux:Lens`, `exif:FocalLength`, `exif:FNumber`, `exif:ExposureTime`, `exif:ISOSpeedRatings`, `exif:DateTimeOriginal` | Camera details (1.2), as in `photos.json` › `camera` and `captured` |
 
 Different from the sidecar File › Write Sidecar Files writes beside the original JPEGs on the owner's computer: that one is for the owner's own tools and carries the exact position.
 
@@ -401,8 +440,10 @@ sources:
 | Site address | `https://fotografia.cynmark.app` |
 | Repository and branch | `SCMWJTT/photo`, `main` |
 | Access key | A GitHub fine-grained personal access token for **that repository only**, with Contents: read and write, Actions: read and write, Metadata: read. Stored encrypted by Windows on the owner's computer, never in the library or exports |
-| Position decimals | 3 |
-| Image sizes | 2000, 1200, 600 |
+| Position accuracy | `6` (full), `3` (about 100 m) or `2` (about 1 km). Fotografia: 6 |
+| Publish elevation | yes or no. Fotografia: yes |
+| Image sizes | A preset (Standard 2000/1200/600, Large 3000/1600/800) or custom long edges, plus JPEG quality (default 82) |
+| Image store | `r2` (bucket, site folder, public address, R2 key) or `repository` (section 7.1) |
 | Trees to publish | all Facet trees, or a chosen list |
 | Removals | ask before removing (default) |
 
@@ -411,7 +452,7 @@ sources:
 1. Reads the site's ledger `content/published.json` and its latest publish from the repository.
 2. Works out the eligible content (section 5.2) and the differences: new, changed, removed.
 3. Runs the checks (section 5.3). Shows a summary: "37 new photos, 2 changed, 1 Series new, 3 removed; 4 warnings". Blocking problems stop here, listed in plain words.
-4. On confirmation, builds the delivery (section 6) in a local folder (kept: the last 10 deliveries per site).
+4. On confirmation, builds the delivery (section 6) in a local folder (kept: the last 10 deliveries per site). With image store `r2`, uploads the missing images to the bucket and checks them (section 7.1) before going on.
 5. Sends it as **one commit** to the branch, adding only `incoming/<Publish ID>/` (Git Data API: blobs, tree, commit, branch update). Large deliveries (over about 1,500 files or 500 MB) are sent as several commits to the same folder, the manifest last.
 6. Watches the site's processing run and reports the result: "Live: P-0007, 37 new photos…", with a link to the site and the processing report. If the site refuses the delivery, Facets shows the site's reason and marks the publish failed; nothing is marked published.
 7. Records the publish in its history (Publish ID, time, counts, result, the site's commit) and marks photos and Series published.
@@ -424,8 +465,8 @@ Recommended job names: `.github/workflows/receive.yml` and `.github/workflows/ro
 
 1. Runs on any push that adds files under `incoming/`.
 2. Waits until the delivery's `manifest.json` is present (it is written last).
-3. Refuses a delivery (and reports why) if: the format is unknown; `private.json` or any raw-key pattern is present; a coordinate has more decimals than allowed; anything Private or Internal appears; an image is missing for a new photo; `previousPublishId` does not match the site's latest publish (a stale delivery).
-4. Replaces its data with the delivery's data files; adds and replaces images and sidecars; deletes images of withdrawn photos; adds redirects.
+3. Refuses a delivery (and reports why) if: the format is unknown; `private.json` or any raw-key pattern is present; a coordinate has more decimals than allowed; anything Private or Internal appears; an image is missing for a new photo (with store `r2`: not reachable at its public address); `previousPublishId` does not match the site's latest publish (a stale delivery).
+4. Replaces its data with the delivery's data files; adds and replaces sidecars; with store `repository`, also adds and replaces images and deletes images of withdrawn photos; adds redirects.
 5. Writes the ledger `content/published.json`:
 
 ```json
@@ -451,7 +492,7 @@ Processing the same delivery twice changes nothing.
 | Situation | What to do | Effect |
 |---|---|---|
 | The live site looks wrong right after a publish and needs to go back **now** | Cloudflare › Workers & Pages › the project › Deployments › an earlier deployment › **Rollback** | Instant. Temporary: the next build replaces it |
-| Return the site's content to an earlier publish **properly** | Facets › Publish › History › **Roll the site back to P-0006** (or GitHub › Actions › "Roll back" › Run workflow, enter `P-0006`) | The site's rollback workflow restores `content/` and the images exactly as they were at tag `publish-P-0006`, commits `Rollback to P-0006 (undoes P-0007)`, tags it `publish-P-0008` with `rollbackOf: "P-0007"` in the ledger, and the site rebuilds |
+| Return the site's content to an earlier publish **properly** | Facets › Publish › History › **Roll the site back to P-0006** (or GitHub › Actions › "Roll back" › Run workflow, enter `P-0006`) | The site's rollback workflow restores `content/` and the sidecars (and, with store `repository`, the images) exactly as they were at tag `publish-P-0006`, commits `Rollback to P-0006 (undoes P-0007)`, tags it `publish-P-0008` with `rollbackOf: "P-0007"` in the ledger, and the site rebuilds |
 | A code or design change broke the build | Nothing: a failed build never replaces the live site. Fix the code, or revert that commit in GitHub Desktop (History › right-click › Revert changes in commit) | The live site stays on the last good build |
 
 After a rollback, Facets reads the ledger at the next Publish and sees the site's real state: anything the rollback removed shows as "new" or "changed" again, so nothing is lost on the Facets side.
@@ -473,4 +514,6 @@ Features are files in the repository: they are covered by ordinary Git history a
 
 | Version | Date | Change |
 |---|---|---|
+| 1.2 | 3 Dec 2026 | Position accuracy and elevation become site settings (full accuracy allowed; never inside image files); per-photo precision `site` / `approximate` / `hidden`; manifest `position`; camera details kept in images and added to sidecars; Feature tags (`features.json`, `photos.json` › `features`); duplicate check |
+| 1.1 | 3 Dec 2026 | Added the image store choice (section 7.1): images in a Cloudflare R2 bucket with versioned file names, uploaded by Facets; repository mode unchanged. New manifest fields `images.store`, `images.base`, `images.naming`; new setting in 10.1 |
 | 1.0 | 3 Dec 2026 | First version: three content types (Albums, Series, Features), the site tick, delivery by commit to `incoming/`, image sizes and public sidecars made by Facets, the ledger, rollback |
