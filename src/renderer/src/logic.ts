@@ -1,9 +1,9 @@
 // Filtering, sorting, grouping and facet counting, all in memory for instant response.
 import { useMemo } from 'react'
-import type { TNode, Tree, PhotoRow, Shoot, Series } from '@shared/types'
+import type { TNode, Tree, PhotoRow, Shoot, Series, Site } from '@shared/types'
 import { LOCATION_STATES } from '@shared/types'
 import { seriesLabel } from '@shared/shortname'
-import { useStore, type Filters, type Source, type SortKey } from './store'
+import { useStore, type Filters, type Source, type SortKey, type SiteView } from './store'
 
 export interface Ctx {
   nodeById: Map<number, TNode>
@@ -13,6 +13,7 @@ export interface Ctx {
   shoots: Map<number, Shoot>
   series: Map<number, Series>
   groups: Map<string, Set<number>>
+  sites: Site[] // 0.6.0: active (not retired) websites
 }
 
 export function useCtx(): Ctx {
@@ -22,6 +23,7 @@ export function useCtx(): Ctx {
   const shoots = useStore((s) => s.shoots)
   const series = useStore((s) => s.series)
   const groups = useStore((s) => s.groups)
+  const allSites = useStore((s) => s.sites)
   return useMemo(
     () => ({
       nodeById,
@@ -30,9 +32,10 @@ export function useCtx(): Ctx {
       hByKey: new Map(trees.map((h) => [h.key, h])),
       shoots: new Map(shoots.map((s) => [s.id, s])),
       series: new Map(series.map((s) => [s.id, s])),
-      groups: new Map(groups.map((g) => [g.code, new Set(g.ids)]))
+      groups: new Map(groups.map((g) => [g.code, new Set(g.ids)])),
+      sites: allSites.filter((x) => !x.retired)
     }),
-    [nodeById, children, trees, shoots, series, groups]
+    [nodeById, children, trees, shoots, series, groups, allSites]
   )
 }
 
@@ -281,6 +284,8 @@ function inSource(p: PhotoRow, s: Source, nodeSet: Set<number> | null, ctx: Ctx)
       return p.nodes.some((n) => nodeSet!.has(n))
     case 'group':
       return !!ctx.groups.get(s.code)?.has(p.id)
+    case 'site':
+      return siteInView(p, s.id, s.view, ctx)
     case 'selection': {
       let set = selSets.get(s.ids)
       if (!set) selSets.set(s.ids, (set = new Set(s.ids)))
@@ -335,7 +340,7 @@ function flagHit(p: PhotoRow, f: string, variantKeys: Set<string>): boolean {
 }
 
 /** The thumbnail icons (requirements 23.5), in the order they appear. Clicking one in the icon bar shows only photos that carry it. */
-export const TILE_ICONS: { key: string; label: string; help: string }[] = [
+export const TILE_ICONS: { key: string; label: string; help: string; bar?: boolean }[] = [
   { key: 'pos', label: 'Placed', help: 'Has a map position' },
   { key: 'nopos', label: 'Needs position', help: 'No position and no location state chosen' },
   { key: 'locstate', label: 'Location withheld', help: 'Position intentionally unknown, hidden or not kept' },
@@ -347,8 +352,10 @@ export const TILE_ICONS: { key: string; label: string; help: string }[] = [
   { key: 'people', label: 'People', help: 'Shows identifiable people' },
   { key: 'var', label: 'Variant', help: 'Another edit of the same RAW' },
   { key: 'off', label: 'Offline', help: 'File offline (drive not connected)' },
-  { key: 'pub', label: 'Published', help: 'Published to at least one site' },
-  { key: 'chg', label: 'Changed', help: 'Changed since export' },
+  { key: 'web', label: 'On a website', help: 'Ticked for a website or live on one (outline: not live yet; filled: live; amber dot: changed since publish; red: will be removed)' },
+  { key: 'webnew', label: 'Not live yet', help: 'Ticked for a website but not published there yet', bar: true },
+  { key: 'webchg', label: 'Changed since publish', help: 'Live on a website and changed since it was published', bar: true },
+  { key: 'webdel', label: 'To remove', help: 'Live on a website but no longer chosen or allowed: removed at the next publish', bar: true },
   { key: 'missing', label: 'Missing fields', help: 'Missing required fields (orange ring)' }
 ]
 
@@ -365,8 +372,10 @@ export function iconHit(p: PhotoRow, key: string, ctx: Ctx): boolean {
     case 'people': return p.people
     case 'var': return p.variantNo > 0
     case 'off': return p.fileOffline
-    case 'pub': return p.sites.length > 0
-    case 'chg': return !!p.exportedAt && p.modifiedAt > p.exportedAt
+    case 'web': return ctx.sites.some((x) => { const st = siteState(p, x.id, ctx); return st.chosen || st.live })
+    case 'webnew': return ctx.sites.some((x) => siteState(p, x.id, ctx).isNew)
+    case 'webchg': return ctx.sites.some((x) => siteState(p, x.id, ctx).changed)
+    case 'webdel': return ctx.sites.some((x) => siteState(p, x.id, ctx).remove)
     case 'missing': return missingRequired(p, ctx).length > 0
   }
   return false
@@ -539,4 +548,103 @@ export function fmtCaptured(c: string | null): string {
   if (!c) return 'Undated'
   const d = new Date(c)
   return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+// ---------------------------------------------------------------- websites (0.6.0)
+
+export interface SiteState {
+  direct: boolean // ticked on the photo itself
+  via: Series[] // ticked Public Series that bring it in
+  chosen: boolean
+  live: boolean
+  blocked: string | null // why it cannot be published, if chosen
+  isNew: boolean // chosen, allowed, not live yet
+  changed: boolean // live, still chosen, changed since publish
+  remove: boolean // live but no longer chosen or allowed
+}
+
+/** Why a photo cannot be published (standard 5.2), or null. Its own privacy counts; a Private Shoot or Series does not block it. */
+export function publishBlock(p: PhotoRow): string | null {
+  if (p.privacy === 'private') return 'The photo is Private'
+  if (p.privacy === 'internal') return 'The photo is Internal'
+  if (!p.publicId) return 'No Photo ID yet'
+  if (p.fileOffline) return 'The file is offline'
+  return null
+}
+
+export function siteState(p: PhotoRow, siteId: number, ctx: Pick<Ctx, 'series'>): SiteState {
+  const direct = p.siteTicks.includes(siteId)
+  const via: Series[] = []
+  for (const id of p.series) {
+    const x = ctx.series.get(id)
+    if (x && x.privacy === 'public' && x.sites.includes(siteId)) via.push(x)
+  }
+  const chosen = direct || via.length > 0
+  const live = p.sites.includes(siteId)
+  const blocked = chosen ? publishBlock(p) : null
+  return {
+    direct,
+    via,
+    chosen,
+    live,
+    blocked,
+    isNew: chosen && !blocked && !live,
+    changed: live && chosen && !blocked && p.siteChanged.includes(siteId),
+    remove: live && (!chosen || !!blocked)
+  }
+}
+
+export function siteInView(p: PhotoRow, siteId: number, view: SiteView, ctx: Pick<Ctx, 'series'>): boolean {
+  const st = siteState(p, siteId, ctx)
+  switch (view) {
+    case 'all': return st.chosen || st.live
+    case 'new': return st.isNew
+    case 'changed': return st.changed
+    case 'remove': return st.remove
+    case 'live': return st.live
+    case 'blocked': return st.chosen && !!st.blocked
+  }
+}
+
+/** Counts for the navigator's Websites section. */
+export function siteCounts(photos: PhotoRow[], siteId: number, ctx: Pick<Ctx, 'series'>): Record<SiteView, number> {
+  const c: Record<SiteView, number> = { all: 0, new: 0, changed: 0, remove: 0, live: 0, blocked: 0 }
+  for (const p of photos) {
+    if (!p.siteTicks.length && !p.sites.length && !p.series.length) continue
+    const st = siteState(p, siteId, ctx)
+    if (st.chosen || st.live) c.all++
+    if (st.isNew) c.new++
+    if (st.changed) c.changed++
+    if (st.remove) c.remove++
+    if (st.live) c.live++
+    if (st.chosen && st.blocked) c.blocked++
+  }
+  return c
+}
+
+/** The globe on a thumbnail: the most important state across all sites. */
+export function globeState(p: PhotoRow, ctx: Ctx): { kind: 'none' | 'ticked' | 'live' | 'changed' | 'remove'; title: string } {
+  let kind: 'none' | 'ticked' | 'live' | 'changed' | 'remove' = 'none'
+  const rank = { none: 0, ticked: 1, live: 2, changed: 3, remove: 4 }
+  const lines: string[] = []
+  for (const x of ctx.sites) {
+    const st = siteState(p, x.id, ctx)
+    if (!st.chosen && !st.live) continue
+    const k = st.remove ? 'remove' : st.changed ? 'changed' : st.live ? 'live' : 'ticked'
+    if (rank[k] > rank[kind]) kind = k
+    const how = st.direct ? '' : st.via.length ? ` (via ${st.via.map((v) => seriesNumberLabel(v)).join(', ')})` : ''
+    lines.push(`${x.name}: ${st.remove ? 'live, will be removed at the next publish' : st.changed ? 'live, changed since publish' : st.live ? 'live' : st.blocked ? `ticked, blocked: ${st.blocked}` : 'ticked, not live yet'}${how}`)
+  }
+  return { kind, title: lines.join('\n') || 'Not on a website' }
+}
+
+const seriesNumberLabel = (x: Series): string => `SER-${Number(x.publicId.replace(/\D/g, ''))}`
+
+export const SITE_VIEW_LABEL: Record<SiteView, string> = {
+  all: 'Everything ticked or live',
+  new: 'New (not live yet)',
+  changed: 'Changed since publish',
+  remove: 'To remove',
+  live: 'Live',
+  blocked: 'Blocked'
 }

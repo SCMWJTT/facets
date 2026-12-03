@@ -13,6 +13,10 @@ export type Source =
   | { kind: 'saved'; name: string }
   | { kind: 'selection'; ids: number[] }
   | { kind: 'group'; code: string }
+  | { kind: 'site'; id: number; view: SiteView }
+
+/** 0.6.0: the Websites section of the navigator. */
+export type SiteView = 'all' | 'new' | 'changed' | 'remove' | 'live' | 'blocked'
 
 /** A temporary working group (T001, T002…): a quick, throwaway selection kept until you delete it. */
 export interface TempGroup {
@@ -77,8 +81,7 @@ export const ICON_OPTIONS: [string, string][] = [
   ['variant', 'Variant'],
   ['offline', 'File offline'],
   ['missing', 'Missing required fields'],
-  ['published', 'Published'],
-  ['changed', 'Changed since export'],
+  ['published', 'Websites (globe)'],
   ['rating', 'Rating stars']
 ]
 

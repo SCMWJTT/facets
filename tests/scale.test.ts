@@ -53,6 +53,7 @@ describe('100,000 photos', () => {
     expect(snap.photos.length).toBe(N)
     expect(ms).toBeLessThan(3000)
     ctx = {
+      sites: [],
       nodeById: new Map(snap.nodes.map((n) => [n.id, n])),
       children: new Map(),
       trees: snap.trees,

@@ -5,7 +5,7 @@ import { act, call, thumbUrl } from '../api'
 import { useStore, EMPTY_FILTERS, THUMB_PRESETS, groupColor } from '../store'
 import { seriesLabel, seriesNumber } from '@shared/shortname'
 import {
-  FLAG_KEYS, MISSING_KEYS, TILE_ICONS, iconHit, dims, filterPhotos, fmtCaptured, groupOptions, isPrivate, kidsOf, missingRequired, pathLabel, sortOptions,
+  FLAG_KEYS, MISSING_KEYS, TILE_ICONS, iconHit, globeState, SITE_VIEW_LABEL, dims, filterPhotos, fmtCaptured, groupOptions, isPrivate, kidsOf, missingRequired, pathLabel, sortOptions,
   valueLabel, valuesOf, visibleTrees, type Ctx, type Group
 } from '../logic'
 import { LOCATION_STATES } from '@shared/types'
@@ -82,6 +82,7 @@ function sourceLabel(ctx: Ctx): string {
     case 'node': return pathLabel(src.id, ctx.nodeById)
     case 'saved': return src.name
     case 'selection': return `Selection · ${src.ids.length} photos`
+    case 'site': { const x = s.sites.find((y) => y.id === src.id); return `${x?.name ?? 'Website'} · ${SITE_VIEW_LABEL[src.view]}` }
   }
 }
 
@@ -581,22 +582,27 @@ export function iconGlyph(key: string, p?: PhotoRow, ctx?: Ctx): { node: React.R
     case 'people': return { node: <Icon name="people" size={11} />, cls: '', title: help }
     case 'var': return { node: p ? `v${p.variantNo + 1}` : 'v2', cls: 'acc', title: help }
     case 'off': return { node: <Icon name="offline" size={11} />, cls: 'bad', title: help }
-    case 'pub': return { node: <Icon name="globeTick" size={11} />, cls: 'ok', title: help }
-    case 'chg': return { node: <Icon name="pencil" size={11} />, cls: 'warn', title: help }
+    case 'web': {
+      const g = p && ctx ? globeState(p, ctx) : { kind: 'live' as const, title: help }
+      return { node: <span className="globe-wrap"><Icon name="globe" size={11} fill={g.kind === 'live' || g.kind === 'changed' || g.kind === 'remove'} />{g.kind === 'changed' && <span className="globe-dot" />}</span>, cls: 'web web-' + g.kind, title: g.title }
+    }
+    case 'webnew': return { node: <Icon name="globe" size={11} />, cls: 'web web-ticked', title: help }
+    case 'webchg': return { node: <span className="globe-wrap"><Icon name="globe" size={11} fill /><span className="globe-dot" /></span>, cls: 'web web-changed', title: help }
+    case 'webdel': return { node: <Icon name="globe" size={11} fill />, cls: 'web web-remove', title: help }
     case 'missing': return { node: <span className="missing-ring inline" />, cls: 'ring', title: p && ctx ? `Missing: ${missingRequired(p, ctx).join(', ')}` : help }
   }
   return { node: null, cls: '', title: '' }
 }
 
 /** Which display option (Thumbnail display dialog) switches each icon on. */
-const ICON_OPTION: Record<string, string> = { pos: 'position', nopos: 'position', locstate: 'position', place: 'place', shoot: 'shoot', priv: 'private', int: 'internal', people: 'people', var: 'variant', off: 'offline', pub: 'published', chg: 'changed', missing: 'missing' }
+const ICON_OPTION: Record<string, string> = { pos: 'position', nopos: 'position', locstate: 'position', place: 'place', shoot: 'shoot', priv: 'private', int: 'internal', people: 'people', var: 'variant', off: 'offline', web: 'published', missing: 'missing' }
 
 /** Status icons across the top-left of the image (requirements 23.5), always in the same order. Hover for the meaning. */
 function TileIcons({ p, ctx, icons }: { p: PhotoRow; ctx: Ctx; icons: string[] }) {
   const out: React.ReactNode[] = []
   let ring: React.ReactNode = null
-  for (const { key } of TILE_ICONS) {
-    if (key === 'series' || !icons.includes(ICON_OPTION[key]) || !iconHit(p, key, ctx)) continue
+  for (const { key, bar } of TILE_ICONS) {
+    if (bar || key === 'series' || !icons.includes(ICON_OPTION[key]) || !iconHit(p, key, ctx)) continue
     const g = iconGlyph(key, p, ctx)
     if (key === 'missing') ring = <span key="m" className="missing-ring" title={g.title} />
     else out.push(<span key={key} className={'badge ' + g.cls} title={g.title}>{g.node}</span>)

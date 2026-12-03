@@ -67,8 +67,7 @@ function fileMenu(): MenuItem[] {
     { label: 'Export All Trees (JSON)…', onClick: async () => { const p = await call<string | null>('exportTaxonomy', null); if (p) st().toast(`Saved ${p}`) } },
     { label: 'Read Filter Manifest…', onClick: () => void act('readFilterManifest') },
     { sep: true },
-    later('Export Site Snapshot', 7),
-    later('Export Set Sidecar…', 7),
+    later('Publish to a website', 7, 'next build'),
     later('Export AI Package…', 8),
     later('Import AI Patch…', 8),
     { sep: true },
@@ -197,7 +196,7 @@ function toolsMenu(): MenuItem[] {
     },
     later('Promote Internal tags…', 7),
     { sep: true },
-    later('Sites…', 7),
+    { label: 'Sites…', icon: 'globe', onClick: () => st().openDialog('settings', { tab: 'sites' }) },
     later('Ready checks…', 9)
   ]
 }
@@ -208,6 +207,7 @@ function helpMenu(): MenuItem[] {
     { label: 'Keyboard shortcuts', icon: 'keyboard', key: '?', onClick: () => s.openDialog('shortcuts') },
     { label: 'Glossary', icon: 'book', onClick: () => s.openDialog('glossary') },
     { label: 'Workflow guide', onClick: () => s.openDialog('workflow') },
+    { label: 'Setting up a website', icon: 'globe', onClick: () => s.openDialog('siteGuide') },
     { label: 'Open log folder', icon: 'folder', onClick: () => void call('openLogFolder') },
     { label: 'Licences', onClick: () => s.openDialog('about', { licences: true }) },
     { sep: true },

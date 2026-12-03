@@ -12,6 +12,7 @@ import { visibleTrees } from '../logic'
 import * as cmd from '../commands'
 import * as D2 from './Dialogs2'
 import { PastePreviewDialog } from './EditTable'
+import { SitesPage, SiteGuideDialog } from './Websites'
 
 export function Dialogs() {
   const d = useStore((s) => s.dialog)
@@ -32,6 +33,7 @@ export function Dialogs() {
     case 'reread': return <D2.RereadDialog close={close} ids={d.props!.ids as number[]} />
     case 'legend': return <IconLegendDialog close={close} />
     case 'thumbs': return <ThumbsDialog close={close} />
+    case 'siteGuide': return <SiteGuideDialog close={close} />
     case 'glossary': return <GlossaryDialog close={close} />
     case 'workflow': return <WorkflowDialog close={close} />
     case 'paste': return <PasteDialog close={close} />
@@ -334,16 +336,17 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
     const r = await act('saveSettings', s)
     if (r?.ok) close()
   }
-  const tabs = [['appearance', 'Appearance'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['library', 'Library'], ['keys', 'Shortcuts']]
+  const tabs = [['appearance', 'Appearance'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['sites', 'Sites'], ['library', 'Library'], ['keys', 'Shortcuts']]
   return (
     <Dialog title="Settings" wide className="settings" onClose={close}
-      foot={<><span className="left muted" style={{ fontSize: 12 }}>Facets {version} · Appearance applies at once on this computer; the other tabs are stored in the library when you press Save</span><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
+      foot={<><span className="left muted" style={{ fontSize: 12 }}>Facets {version} · {tab === 'sites' ? 'Each site is saved with its own Save site button; keys are saved as you enter them' : 'Appearance applies at once on this computer; the other tabs are stored in the library when you press Save'}</span><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
       <div className="set-layout">
       <div className="set-tabs">
         {tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       <div className="set-page">
       {tab === 'appearance' && <AppearancePage />}
+      {tab === 'sites' && <SitesPage />}
       {tab === 'keys' && <ShortcutRows />}
       {tab === 'files' && (
         <>
@@ -357,8 +360,8 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
             <div className="mono" style={{ fontSize: 11.5, marginTop: 4 }}>{library.path}{library.path.includes('\\') ? '\\' : '/'}exports</div>
           </div>
           <div className="hsec">
-            <div className="hname">Website export</div>
-            <div style={{ fontSize: 12.5 }}>The export for the websites (Fotografia, Natura) comes in the next build.</div>
+            <div className="hname">Websites</div>
+            <div style={{ fontSize: 12.5 }}>Websites are set up in <b>Settings › Sites</b>. The Publish module (next test build) makes the image sizes and public sidecars, and sends them with the site data. Each publish is also kept in the library's <span className="mono">exports\sites</span> folder.</div>
           </div>
         </>
       )}

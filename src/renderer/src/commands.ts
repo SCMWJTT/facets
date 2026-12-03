@@ -131,6 +131,7 @@ export function photoMenu(): MenuItem[] {
     ...(s.source.kind === 'set'
       ? [{ label: 'Remove from this set', icon: 'x', onClick: () => void act('removeFromSet', (s.source as { id: number }).id, sel()) }]
       : []),
+    ...websitesMenuEntry(),
     { sep: true },
     { label: 'Reset to camera position', icon: 'reset', onClick: () => void act('resetToCamera', sel()) },
     { label: 'Show in Explorer', icon: 'folder', onClick: () => revealFile(), disabled: n !== 1 && !s.focusId }
@@ -310,4 +311,56 @@ export async function writeSidecars(): Promise<void> {
   } catch (e) {
     st().toast((e as Error).message, 'error')
   }
+}
+
+// ---------------------------------------------------------------- websites (0.6.0)
+
+const activeSites = () => st().sites.filter((x) => !x.retired)
+
+/** Right-click photos › Websites › Publish on … / Stop publishing on … */
+function websitesMenuEntry(): MenuItem[] {
+  return [{ sep: true }, { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(sel()) }]
+}
+
+export function photoSitesMenu(ids: number[]): MenuItem[] {
+  const sites = activeSites()
+  if (!sites.length) return [{ head: 'Websites' }, { label: 'Add a website in Settings › Sites…', icon: 'settings', onClick: () => openSites() }]
+  const items: MenuItem[] = [{ head: `${ids.length} photo${ids.length === 1 ? '' : 's'}` }]
+  for (const x of sites) {
+    items.push({ label: `Publish on ${x.name}`, icon: 'globe', onClick: () => void act('tickPhotos', x.id, ids, true) })
+    items.push({ label: `Stop publishing on ${x.name}`, onClick: () => void act('tickPhotos', x.id, ids, false) })
+  }
+  return items
+}
+
+/** Ticks for a Set: its current photos, once. */
+export function setSitesMenu(setId: number): MenuItem[] {
+  const sites = activeSites()
+  if (!sites.length) return []
+  return [
+    { sep: true },
+    ...sites.flatMap((x) => [
+      { label: `Tick its photos for ${x.name}`, icon: 'globe', onClick: () => void act('tickSet', x.id, setId, true) },
+      { label: `Untick its photos from ${x.name}`, onClick: () => void act('tickSet', x.id, setId, false) }
+    ])
+  ]
+}
+
+export function seriesSitesMenu(seriesId: number): MenuItem[] {
+  const sites = activeSites()
+  const x = st().series.find((y) => y.id === seriesId)
+  if (!sites.length || !x) return []
+  if (x.privacy !== 'public') return [{ sep: true }, { label: 'Websites: set the Series to Public first', icon: 'globe', disabled: true }]
+  return [
+    { sep: true },
+    ...sites.map((w) =>
+      x.sites.includes(w.id)
+        ? { label: `Stop publishing on ${w.name}`, icon: 'globe', onClick: () => void act('tickSeries', w.id, [seriesId], false) }
+        : { label: `Publish on ${w.name}`, icon: 'globe', onClick: () => void act('tickSeries', w.id, [seriesId], true) }
+    )
+  ]
+}
+
+export function openSites(): void {
+  st().openDialog('settings', { tab: 'sites' })
 }

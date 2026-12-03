@@ -2,7 +2,7 @@ import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import { act } from '../api'
 import { useStore, EMPTY_FILTERS, groupColor, type Source } from '../store'
 import { seriesNumber } from '@shared/shortname'
-import { ancestors, kidsOf, pathLabel, useCtx, missingRequired, locationDecided, visibleTrees, type Ctx } from '../logic'
+import { ancestors, kidsOf, pathLabel, useCtx, missingRequired, locationDecided, visibleTrees, siteCounts, type Ctx } from '../logic'
 import type { Series, Tree } from '@shared/types'
 import { Icon, facetColor, treeIcon } from './Icon'
 import { openMenu, prompt, confirm, type MenuItem } from './ui'
@@ -45,7 +45,7 @@ function useDrop(onIds: (ids: number[]) => void) {
 }
 
 function sameSource(a: Source, b: Source): boolean {
-  return a.kind === b.kind && (a as { id?: number }).id === (b as { id?: number }).id && (a as { name?: string }).name === (b as { name?: string }).name && (a as { code?: string }).code === (b as { code?: string }).code
+  return a.kind === b.kind && (a as { id?: number }).id === (b as { id?: number }).id && (a as { name?: string }).name === (b as { name?: string }).name && (a as { code?: string }).code === (b as { code?: string }).code && (a as { view?: string }).view === (b as { view?: string }).view
 }
 
 function Item({
@@ -323,6 +323,8 @@ export function Navigator() {
         {[...series].sort((a, b) => a.publicId.localeCompare(b.publicId)).map((x) => <SeriesItem key={x.id} x={x} n={counts.ser.get(x.id) ?? 0} depth={0} />)}
       </Section>
 
+      <WebsitesSection ctx={ctx} />
+
       {location && (
         <Section id="locations" title="Locations">
           {nodeTree(location.id, null, 0)}
@@ -433,7 +435,8 @@ function setMenu(s: { id: number; name: string; kind: string; archived: boolean 
     { label: 'Rename…', onClick: async () => { const n = await prompt('Rename set', s.name); if (n) void act('renameSet', s.id, n) } },
     { label: 'Duplicate…', icon: 'copy', onClick: async () => { const n = await prompt('Name of the copy', `${s.name} (copy)`); if (n) void act('duplicateSet', s.id, n) } },
     { label: 'Archive', onClick: () => void act('archiveSet', s.id, true) },
-    { label: 'Remove set', icon: 'trash', onClick: async () => { if (await confirm(`Remove the set "${s.name}"?`, 'The photos themselves are not affected.', 'Remove', true)) void act('deleteSet', s.id) } }
+    { label: 'Remove set', icon: 'trash', onClick: async () => { if (await confirm(`Remove the set "${s.name}"?`, 'The photos themselves are not affected.', 'Remove', true)) void act('deleteSet', s.id) } },
+    ...cmd.setSitesMenu(s.id)
   ]
 }
 
@@ -463,7 +466,8 @@ export function seriesMenu(x: Series): MenuItem[] {
     { label: 'Remove selected photos', onClick: () => { const ids = cmd.need(); if (ids) void act('removeFromSeries', x.id, ids) } },
     { label: 'Apply Series keywords to members…', icon: 'tag', onClick: () => useStore.getState().openDialog('applySeries', { id: x.id }) },
     { sep: true },
-    { label: 'Retire Series…', icon: 'trash', onClick: async () => { if (await confirm(`Retire "${x.title}"?`, `Its ID ${x.publicId} is kept in the registry and never reused. The photos are not affected. You can undo this.`, 'Retire', true)) void act('retireSeries', x.id) } }
+    { label: 'Retire Series…', icon: 'trash', onClick: async () => { if (await confirm(`Retire "${x.title}"?`, `Its ID ${x.publicId} is kept in the registry and never reused. The photos are not affected. You can undo this.`, 'Retire', true)) void act('retireSeries', x.id) } },
+    ...cmd.seriesSitesMenu(x.id)
   ]
 }
 
@@ -543,5 +547,44 @@ function SetBreakdown({ setId, ctx }: { setId: number; ctx: Ctx }) {
         return block(`t${t.id}`, t.name, () => nodeRows(t, m, null, 2), tops)
       })}
     </div>
+  )
+}
+
+/** 0.6.0: each website with what is ticked, new, changed, to remove, live and blocked. Each line is a filter. */
+const quietLine = (text: string): ReactNode => <div className="muted" style={{ padding: '2px 10px 6px 30px', fontSize: 12 }}>{text}</div>
+
+function WebsitesSection({ ctx }: { ctx: Ctx }) {
+  const photos = useStore((s) => s.photos)
+  const sites = ctx.sites
+  const counts = useMemo(() => new Map(sites.map((x) => [x.id, siteCounts(photos, x.id, ctx)])), [photos, sites, ctx])
+  const [open, setOpen] = useState<Record<number, boolean>>({})
+  return (
+    <Section id="websites" title="Websites" onAdd={() => cmd.openSites()} addTitle="Settings › Sites">
+      {sites.length === 0 && quietLine('No website yet: Settings › Sites › Add site')}
+      {sites.map((x) => {
+        const c = counts.get(x.id)!
+        const isOpen = open[x.id] ?? true
+        return (
+          <div key={x.id}>
+            <Item src={{ kind: 'site', id: x.id, view: 'all' }} icon={<Icon name="globe" size={15} />} label={x.name} n={c.all}
+              twisty={{ open: isOpen, toggle: () => setOpen({ ...open, [x.id]: !isOpen }) }}
+              onDropIds={(ids) => void act('tickPhotos', x.id, ids, true)}
+              onContext={(e) => openMenu(e, [
+                { head: x.name },
+                { label: `Tick selected photos for ${x.name}`, icon: 'globe', onClick: () => { const ids = cmd.need(); if (ids) void act('tickPhotos', x.id, ids, true) } },
+                { label: `Untick selected photos`, onClick: () => { const ids = cmd.need(); if (ids) void act('tickPhotos', x.id, ids, false) } },
+                { sep: true },
+                { label: 'Site settings…', icon: 'settings', onClick: () => cmd.openSites() }
+              ])} />
+            {isOpen && (['new', 'changed', 'remove', 'live', 'blocked'] as const).map((v) => (
+              <Item key={v} depth={1} src={{ kind: 'site', id: x.id, view: v }}
+                icon={<span className={'webdot ' + v} />}
+                label={v === 'new' ? 'New' : v === 'changed' ? 'Changed' : v === 'remove' ? 'To remove' : v === 'live' ? 'Live' : 'Blocked'}
+                n={c[v]} />
+            ))}
+          </div>
+        )
+      })}
+    </Section>
   )
 }

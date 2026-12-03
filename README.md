@@ -87,3 +87,16 @@ Node.js 22 or newer. `npm install`, then `npm test` and `npm run dist` (the inst
 - **Settings** is one fixed-size window with its tabs down the left, adding Appearance, Files and exports, and Shortcuts.
 - **Sidecar files:** after writing, a report lists how many were written, how many failed, and the folders they went to (each .xmp sits beside its JPEG), with a button to open each folder.
 
+
+## Version 0.6.0-a: websites, first test build
+
+The first of three test builds for publishing to websites (Fotografia first).
+
+- **Settings › Sites** (also Tools › Sites…): add a website with its address, GitHub repository and branch, image store (Cloudflare R2 bucket, site folder, public address, S3 address), image size preset (Standard 2000/1200/600, Large 3000/1600/800 or custom), JPEG quality, position accuracy (full, about 100 m or about 1 km), elevation on or off, and which Facet trees to publish.
+- **Access keys** (GitHub, R2) are encrypted by Windows and kept on this computer only (`%APPDATA%\Facets\sites-keys.json`), never in the library or a backup. The page shows only "Key saved (ends …4f2a)".
+- **Test connection** checks the key, repository, branch, permission to write, the site's jobs and last publish, then writes, reads, checks and removes a small test file in R2.
+- **What's on the site** reads the site straight from GitHub: last publish, photos, Series with parts, Albums as a tree.
+- **The tick:** "Publish on Fotografia" in the Series editor (Public Series only) and in Details for the selected photos ("via SER-14" when a ticked Series brings them in); right-click photos › Websites; right-click a Set › Tick its photos.
+- **Globe icon** on thumbnails (outline: ticked, filled: live, amber dot: changed, red: to remove) and icon bar filters; a **Websites** section in the left panel with New, Changed, To remove, Live and Blocked.
+- Locate tab: "Position on websites" is now Site setting / Approximate / Hidden (elevation follows the site).
+- Library format 4 (adds only; a backup is made before the upgrade).

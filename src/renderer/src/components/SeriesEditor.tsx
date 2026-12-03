@@ -1,6 +1,7 @@
 // The Series editor (requirements 11.4): separate from the photo Describe tab.
 // Used in the inspector when a Series is the editing target, and in the Series workspace.
 import { useEffect, useMemo, useState } from 'react'
+import { SeriesWebsites } from './Websites'
 import type { OverlapWarning, PhotoRow, Series } from '@shared/types'
 import { act, call, thumbUrl } from '../api'
 import { useStore } from '../store'
@@ -76,6 +77,7 @@ function Header({ s }: { s: Series }) {
         </div>
         <label className="check" style={{ marginLeft: 'auto' }}><input type="checkbox" checked={s.verified} onChange={(e) => void act('updateSeries', s.id, { verified: e.target.checked })} />Verified</label>
       </div>
+      <SeriesWebsites s={s} />
     </>
   )
 }
