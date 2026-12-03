@@ -134,6 +134,8 @@ export function MapView({ visible }: { visible: Visible }) {
   }, [seriesMode, allSeries, seriesFacet, byId, visible.ctx])
   const others = useMemo(() => (seriesMode && showOthers ? visible.list.filter((p) => placed(p) && !seriesMarks.inShown.has(p.id)) : []), [seriesMode, showOthers, visible.list, seriesMarks])
   const primaryPlaced = useMemo(() => primary.filter(placed), [primary])
+  // Select All / Invert work on the map's main layer (0.5.0).
+  cmd.setDisplayed('map', seriesMode ? [...seriesMarks.inShown] : primary.map((p) => p.id))
   const unplaced = primary.length - primaryPlaced.length
   const primaryKey = (primaryGroup ? primaryGroup.code : 'view') + ':' + primaryPlaced.map((p) => `${p.id}:${p.lat}:${p.lon}:${p.thumbVer}`).join('|')
   const secondary = mp.secondary.filter((c) => c !== mp.primary && groups.some((g) => g.code === c))
@@ -353,7 +355,7 @@ export function MapView({ visible }: { visible: Visible }) {
         if (e.originalEvent.ctrlKey || e.originalEvent.metaKey) s.select([...new Set([...s.selected, ...mark.ids])], mark.rep.id)
         else s.select(mark.ids, mark.rep.id)
         s.setUi({ inspOpen: true, inspTab: 'series' })
-        s.set({ seriesTarget: null })
+        s.set({ seriesTarget: mark.seriesId })
       })
       list.push(mk)
       seriesMarkers.current.push({ m: mk, mark, sel: isSel })
@@ -389,7 +391,6 @@ export function MapView({ visible }: { visible: Visible }) {
         if (modeRef.current === 'place') return
         clickPhoto(p.id, e.originalEvent)
         useStore.getState().setUi({ inspOpen: true, inspTab: 'locate' })
-        useStore.getState().set({ seriesTarget: null })
       })
       pinMarkers.current.set(p.id, { m: mk, sel: isSel })
       list.push(mk)

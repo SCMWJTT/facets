@@ -73,3 +73,17 @@ Every push of a version tag (for example `v0.1.0`) to GitHub builds the installe
 ## For developers
 
 Node.js 22 or newer. `npm install`, then `npm test` and `npm run dist` (the installer appears in `dist`). The reference implementation is SCMWJTT/legend.
+
+## Version 0.5.0: steadier Series editing, large preview, table and Series module
+
+- **Series tab stays put.** The Series tab sits beside Details, Locate and Shoot and edits the whole Series the selected photos belong to. Clicking photos inside the Series no longer flips the panel back. When the photos are in several Series, chips at the top choose which one.
+- **Large preview in Details.** The selected photo is shown across the width of the panel. Drag its bottom edge to change the height. Arrows (and the left and right keys) step through the selected photos; with one photo selected they move to the next photo shown. The picture button on the tab row hides it.
+- **Quick keywords** in Details: type words separated by commas. They go to Subject › Unsorted, to be moved or merged later in Hierarchies.
+- **Selection:** Select Inverse (Ctrl+Shift+I) and Select All work on whatever is shown: the Library view, the Map's main layer or the Series module's photos. A tick button on the toolbar has Select all, Select inverse and Select none.
+- **Editing table:** drag the edge of a column heading to change its width (double-click resets it). A tick-box column picks several rows; selected rows are clearly highlighted.
+- **Light grey theme** (Settings › Appearance).
+- **Single view:** the thumbnails underneath can be rows (as before) or one long filmstrip.
+- **Series module** rebuilt in three resizable panes: Series grouped by Primary Facet with counts (each row shows a thumbnail, title and summary); the chosen Series' photos with Cover, Rep, part (P2) and featured marks; and the Series editor. Making a new Series opens it here. "Show in Library" buttons are labelled as such.
+- **Settings** is one fixed-size window with its tabs down the left, adding Appearance, Files and exports, and Shortcuts.
+- **Sidecar files:** after writing, a report lists how many were written, how many failed, and the folders they went to (each .xmp sits beside its JPEG), with a button to open each folder.
+

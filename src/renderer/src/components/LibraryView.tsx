@@ -133,6 +133,7 @@ function Toolbar({ visible }: { visible: Visible }) {
         <Icon name="down" size={12} />
         <span className="n">{visible.list.length.toLocaleString()}{selected ? ` · ${selected.toLocaleString()} sel.` : ''}</span>
       </div>
+      <button className="iconbtn" title="Select: all shown, none, or the inverse" onClick={(e) => openMenuAt(e.currentTarget, selectMenu())}><Icon name="check" /></button>
       <div className="search">
         <Icon name="search" size={15} />
         <input className="field" placeholder="Search titles, captions, names, places…" value={text} onChange={(e) => setText(e.target.value)}
@@ -166,6 +167,17 @@ function Toolbar({ visible }: { visible: Visible }) {
       <button className={'iconbtn' + (ui.inspOpen ? '' : ' on')} title="Show or hide the inspector" onClick={() => setUi({ inspOpen: !ui.inspOpen })}><Icon name="panelR" /></button>
     </div>
   )
+}
+
+/** The selection menu (0.5.0), shared by the Library toolbar and the Series module. */
+export function selectMenu(): MenuItem[] {
+  const s = useStore.getState()
+  return [
+    { head: 'Selection' },
+    { label: 'Select all shown', key: 'Ctrl+A', onClick: cmd.selectAll },
+    { label: 'Select inverse', key: 'Ctrl+Shift+I', onClick: cmd.invertSelection },
+    { label: 'Select none', key: 'Ctrl+D', disabled: !s.selected.size, onClick: () => s.select([]) }
+  ]
 }
 
 function toggleIn(list: string[], v: string): string[] {
@@ -604,7 +616,7 @@ function Indicators({ p, ctx }: { p: PhotoRow; ctx: Ctx }) {
     const s = useStore.getState()
     if (!s.selected.has(p.id)) s.select([p.id], p.id)
     s.setUi({ inspOpen: true, inspTab: 'details' })
-    s.set({ seriesTarget: null, inspFocus: 'keywords' })
+    s.set({ inspFocus: 'keywords' })
   }
   const statusTitle: Record<string, string> = { draft: 'Draft', ready: 'Ready to publish', published: 'Published', withdrawn: 'Withdrawn' }
   return (
@@ -716,6 +728,7 @@ const Tile = memo(function Tile({ p, w, h, order, ctx }: { p: PhotoRow; w: numbe
 function Single({ list, visible }: { list: PhotoRow[]; visible: Visible }) {
   const focusId = useStore((s) => s.focusId)
   const stripH = useStore((s) => s.ui.stripH)
+  const stripMode = useStore((s) => s.ui.stripMode)
   const idx = Math.max(0, list.findIndex((p) => p.id === focusId))
   const p = list[idx]
   useEffect(() => {
@@ -735,7 +748,7 @@ function Single({ list, visible }: { list: PhotoRow[]; visible: Visible }) {
     const h0 = useStore.getState().ui.stripH
     const total = ref.current?.clientHeight ?? 800
     const move = (ev: MouseEvent): void => {
-      const h = Math.max(110, Math.min(total - 160, h0 - (ev.clientY - y0)))
+      const h = Math.max(80, Math.min(total - 160, h0 - (ev.clientY - y0)))
       useStore.getState().setUi({ stripH: Math.round(h) })
     }
     const up = (): void => {
@@ -757,9 +770,64 @@ function Single({ list, visible }: { list: PhotoRow[]; visible: Visible }) {
         <button className="navb r" onClick={() => go(1)} disabled={idx === list.length - 1}><Icon name="right" size={20} /></button>
       </div>
       <div className="caption"><b>{p.title || 'Untitled'}</b>{p.caption}<span className="muted" style={{ marginLeft: 12 }}>{idx + 1} / {list.length}</span></div>
-      <div className="strip-handle" onMouseDown={startResize} title="Drag to resize the thumbnails area" />
+      <div className="strip-handle" onMouseDown={startResize} title="Drag to resize the thumbnails area">
+        <div className="seg strip-mode" onMouseDown={(e) => e.stopPropagation()} title="How the thumbnails below are laid out">
+          <button className={stripMode === 'rows' ? 'on' : ''} onClick={() => useStore.getState().setUi({ stripMode: 'rows' })}>Rows</button>
+          <button className={stripMode === 'film' ? 'on' : ''} onClick={() => useStore.getState().setUi({ stripMode: 'film' })}>Filmstrip</button>
+        </div>
+      </div>
       <div className="strip-grid" style={{ height: stripH }}>
-        <Grid visible={visible} inStrip />
+        {stripMode === 'film' ? <Filmstrip list={list} h={stripH} /> : <Grid visible={visible} inStrip />}
+      </div>
+    </div>
+  )
+}
+
+/** One long horizontal row of thumbnails, like Lightroom's filmstrip (0.5.0). Scroll with the wheel. */
+function Filmstrip({ list, h }: { list: PhotoRow[]; h: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const focusId = useStore((s) => s.focusId)
+  const selected = useStore((s) => s.selected)
+  const th = Math.max(60, h - 22)
+  const tw = Math.round(th * 1.4)
+  const v = useVirtualizer({ horizontal: true, count: list.length, getScrollElement: () => ref.current, estimateSize: () => tw + 6, overscan: 8 })
+  useEffect(() => v.measure(), [tw, v])
+  useEffect(() => {
+    const i = list.findIndex((p) => p.id === focusId)
+    if (i >= 0) v.scrollToIndex(i, { align: 'center' })
+  }, [focusId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const onWheel = (e: WheelEvent): void => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); el.scrollLeft += e.deltaY }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+  const items = v.getVirtualItems()
+  const missingKey = items.map((vi) => list[vi.index]).filter((p) => p && p.thumbVer <= 0).map((p) => p.id).join(',')
+  useEffect(() => {
+    if (!missingKey) return
+    const t = setTimeout(() => void call('prioritiseThumbs', missingKey.split(',').map(Number)), 250)
+    return () => clearTimeout(t)
+  }, [missingKey])
+  return (
+    <div className="filmstrip" ref={ref}>
+      <div style={{ width: v.getTotalSize(), height: '100%', position: 'relative' }}>
+        {items.map((vi) => {
+          const p = list[vi.index]
+          const u = thumbUrl(p.id, p.thumbVer)
+          return (
+            <div key={p.id} className={'film-cell' + (selected.has(p.id) ? ' sel' : '') + (focusId === p.id ? ' focus' : '')}
+              style={{ left: vi.start, width: tw, height: th }} draggable onDragStart={(e) => startDrag(e, p.id)}
+              onMouseDown={(e) => { if (e.button === 0) clickSelect(e, p.id, list) }} onContextMenu={(e) => contextMenu(e, p.id)}
+              title={`${p.title || 'Untitled'} · ${p.publicId ?? p.rawKey}`}>
+              {u ? <img src={u} alt="" draggable={false} /> : <div className="ph" />}
+              {p.rating > 0 && <span className="film-stars">{'★'.repeat(p.rating)}</span>}
+            </div>
+          )
+        })}
       </div>
     </div>
   )

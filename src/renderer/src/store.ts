@@ -112,6 +112,14 @@ export interface UiPrefs {
   locMapH: number // height of the small Locate map
   locMapPinned: boolean // when on, the small map stays where you put it
   map: MapPrefs
+  theme: 'dark' | 'light' // 0.5.0: light grey theme option
+  colWidths: Record<string, number> // 0.5.0: editing-table column widths chosen by dragging
+  stripMode: 'rows' | 'film' // 0.5.0: single view thumbnails as rows (scroll up) or one long filmstrip
+  showPreview: boolean // 0.5.0: large photo preview at the top of Details
+  previewH: number // height of that preview
+  seriesListW: number // Series module: width of the list pane
+  seriesPhotosW: number // Series module: width of the photos pane
+  seriesOpen: Record<string, boolean> // Series module: which Facet groups are expanded
   prefsVer: number
 }
 
@@ -139,7 +147,15 @@ const DEFAULT_PREFS: UiPrefs = {
   locMapH: 260,
   locMapPinned: false,
   map: { primary: 'view', secondary: [], showAll: false },
-  prefsVer: 4
+  theme: 'dark',
+  colWidths: {},
+  stripMode: 'rows',
+  showPreview: true,
+  previewH: 240,
+  seriesListW: 380,
+  seriesPhotosW: 520,
+  seriesOpen: {},
+  prefsVer: 5
 }
 
 function loadPrefs(): UiPrefs {
@@ -155,7 +171,7 @@ function loadPrefs(): UiPrefs {
       // 0.3.0: thumbnails gain a third line showing their Series.
       if (!ui.footer.includes('seriesLine') && ui.footer.length < 3) ui.footer = [...ui.footer, 'seriesLine']
     }
-    ui.prefsVer = 4
+    ui.prefsVer = 5
     return ui
   } catch {
     return DEFAULT_PREFS
@@ -204,7 +220,7 @@ export interface LibState {
   filters: Filters
   selected: Set<number>
   focusId: number | null
-  /** When set, the inspector edits this Series rather than the selected photos. */
+  /** The Series the inspector's Series tab edits. Stays put while photos are clicked (0.5.0). */
   seriesTarget: number | null
   anchorId: number | null
   ui: UiPrefs
@@ -315,7 +331,7 @@ export const useStore = create<LibState>((set, get) => ({
       canRedo: s.canRedo,
       selected: new Set(),
       focusId: null,
-  seriesTarget: null,
+      seriesTarget: null,
       anchorId: null,
       source: { kind: 'all' },
       filters: EMPTY_FILTERS,
@@ -373,7 +389,7 @@ export const useStore = create<LibState>((set, get) => ({
   select: (ids, focus) => {
     const s = new Set(ids)
     const f = focus === undefined ? (s.size ? [...s][s.size - 1] : null) : focus
-    set({ selected: s, focusId: f, anchorId: f, seriesTarget: null })
+    set({ selected: s, focusId: f, anchorId: f })
   },
 
   toast: (text, kind = 'ok') => {

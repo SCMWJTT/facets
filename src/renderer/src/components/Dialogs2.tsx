@@ -1,7 +1,7 @@
 // Dialogs added in stages 2 and 3: New Series, Apply Series keywords, Propose Shoots,
 // tree-file import preview, tidy-up report, new Facet (guarded) and re-read embedded metadata.
 import { useEffect, useState } from 'react'
-import type { OverlapWarning, ShootProposal, TaxonomyPreview, TidyReport, Tree } from '@shared/types'
+import type { OverlapWarning, ShootProposal, SidecarReport, TaxonomyPreview, TidyReport, Tree } from '@shared/types'
 import { act, call } from '../api'
 import { useStore } from '../store'
 import { fmtCaptured, pathLabel, useCtx, visibleTrees } from '../logic'
@@ -53,7 +53,7 @@ export function NewSeriesDialog({ close, ids }: { close: () => void; ids: number
     setBusy(false)
     if (r?.ok) {
       close()
-      cmd.editSeries(r.data as number, false)
+      cmd.openSeriesModule(r.data as number)
     }
   }
   return (
@@ -321,4 +321,36 @@ export async function startTaxonomyImport(): Promise<void> {
   } catch (e) {
     useStore.getState().toast((e as Error).message, 'error')
   }
+}
+
+// ---------------------------------------------------------------- sidecar report (0.5.0)
+
+export function SidecarReportDialog({ close, report }: { close: () => void; report: SidecarReport }) {
+  const failed = report.skipped.length
+  return (
+    <Dialog title="Sidecar files written" onClose={close} wide foot={<button className="btn primary" onClick={close}>Close</button>}>
+      <div className="paste-sum">
+        <div><b>{report.written.toLocaleString()}</b> of {report.asked.toLocaleString()} sidecar file{report.asked === 1 ? '' : 's'} written{failed ? <>, <b style={{ color: 'var(--bad)' }}>{failed} failed</b></> : ', none failed'}. The JPEGs were not changed.</div>
+        <div className="muted">Each <span className="mono">.xmp</span> file sits in the same folder as its JPEG, with the same name. An older .xmp of the same name was replaced.</div>
+      </div>
+      {report.folders.length > 0 && (
+        <div className="hsec">
+          <div className="hname">Written to {report.folders.length === 1 ? 'this folder' : `these ${report.folders.length} folders`}</div>
+          {report.folders.map((f) => (
+            <div key={f.folder} className="row" style={{ gap: 8, marginBottom: 4 }}>
+              <span className="mono grow" style={{ fontSize: 11.5, wordBreak: 'break-all' }}>{f.folder}</span>
+              <span className="muted">{f.count.toLocaleString()} file{f.count === 1 ? '' : 's'}</span>
+              <button className="btn small ghost" onClick={() => void call('revealFile', f.sample)}><Icon name="folder" size={13} />Open folder</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {failed > 0 && (
+        <div className="warnbox"><Icon name="alert" size={14} /><div>
+          {report.skipped.slice(0, 8).map((x, i) => <div key={i}><span className="mono" style={{ fontSize: 11.5 }}>{x.file}</span>: {x.reason}</div>)}
+          {failed > 8 && <div>…and {failed - 8} more</div>}
+        </div></div>
+      )}
+    </Dialog>
+  )
 }

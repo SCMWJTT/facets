@@ -20,7 +20,7 @@ export function Dialogs() {
   switch (d.kind) {
     case 'import': return <ImportDialog close={close} />
     case 'shoot': return <ShootDialog close={close} ids={(d.props?.ids as number[]) ?? []} />
-    case 'settings': return <SettingsDialog close={close} initialTab={(d.props?.tab as string) ?? 'defaults'} />
+    case 'settings': return <SettingsDialog close={close} initialTab={(d.props?.tab as string) ?? 'appearance'} />
     case 'about': return <AboutDialog close={close} licences={!!d.props?.licences} />
     case 'newSeries': return <D2.NewSeriesDialog close={close} ids={d.props!.ids as number[]} />
     case 'applySeries': return <D2.ApplySeriesDialog close={close} id={d.props!.id as number} />
@@ -37,6 +37,7 @@ export function Dialogs() {
     case 'paste': return <PasteDialog close={close} />
     case 'shortcuts': return <ShortcutsDialog close={close} />
     case 'tree': return <TreeDialog close={close} />
+    case 'sidecarReport': return <D2.SidecarReportDialog close={close} report={d.props!.report as never} />
   }
   return null
 }
@@ -333,13 +334,34 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
     const r = await act('saveSettings', s)
     if (r?.ok) close()
   }
-  const tabs = [['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['library', 'Library']]
+  const tabs = [['appearance', 'Appearance'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['library', 'Library'], ['keys', 'Shortcuts']]
   return (
-    <Dialog title="Settings" wide onClose={close}
-      foot={<><span className="left muted" style={{ fontSize: 12 }}>Facets {version} · these settings are stored in the library</span><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
-      <div className="seg" style={{ alignSelf: 'flex-start' }}>
+    <Dialog title="Settings" wide className="settings" onClose={close}
+      foot={<><span className="left muted" style={{ fontSize: 12 }}>Facets {version} · Appearance applies at once on this computer; the other tabs are stored in the library when you press Save</span><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
+      <div className="set-layout">
+      <div className="set-tabs">
         {tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
+      <div className="set-page">
+      {tab === 'appearance' && <AppearancePage />}
+      {tab === 'keys' && <ShortcutRows />}
+      {tab === 'files' && (
+        <>
+          <div className="hsec">
+            <div className="hname">Sidecar files (.xmp)</div>
+            <div style={{ fontSize: 12.5 }}>File › Write Sidecar Files writes one small <span className="mono">.xmp</span> file <b>in the same folder as each JPEG</b>, with the same name (<span className="mono">20130115-GZ3A7589.jpg</span> → <span className="mono">20130115-GZ3A7589.xmp</span>). An older .xmp of the same name is replaced. The JPEGs are never changed. When it finishes, Facets lists the folders it wrote to, with a button to open each one.</div>
+          </div>
+          <div className="hsec">
+            <div className="hname">Backup and spreadsheet</div>
+            <div style={{ fontSize: 12.5 }}>File › Back Up Everything (JSON) and Export Spreadsheet (CSV) ask where to save, and offer the library's <span className="mono">exports</span> folder first:</div>
+            <div className="mono" style={{ fontSize: 11.5, marginTop: 4 }}>{library.path}{library.path.includes('\\') ? '\\' : '/'}exports</div>
+          </div>
+          <div className="hsec">
+            <div className="hname">Website export</div>
+            <div style={{ fontSize: 12.5 }}>The export for the websites (Fotografia, Natura) comes in the next build.</div>
+          </div>
+        </>
+      )}
       {tab === 'defaults' && (
         <>
           <div className="muted" style={{ fontSize: 12 }}>Filled in on new photos when the embedded metadata has none.</div>
@@ -425,24 +447,61 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
           <div className="muted" style={{ fontSize: 12 }}>Every change is saved the moment you make it. The JSON backup holds everything and can rebuild the library on any computer. The library also keeps a daily backup, a backup before any upgrade, and one before any change to more than 500 photos (last 30 are kept in its backups folder).</div>
         </>
       )}
+      </div>
+      </div>
     </Dialog>
+  )
+}
+
+/** Settings › Appearance (0.5.0). These are kept on this computer and apply immediately. */
+function AppearancePage() {
+  const ui = useStore((s) => s.ui)
+  const setUi = useStore((s) => s.setUi)
+  const open = useStore((s) => s.openDialog)
+  const seg = <T extends string>(value: T, opts: [T, string][], on: (v: T) => void): React.ReactNode => (
+    <div className="seg" style={{ alignSelf: 'flex-start' }}>{opts.map(([k, l]) => <button key={k} className={value === k ? 'on' : ''} onClick={() => on(k)}>{l}</button>)}</div>
+  )
+  return (
+    <>
+      <div><div className="label">Colour theme</div>{seg(ui.theme, [['dark', 'Dark'], ['light', 'Light grey']], (v) => setUi({ theme: v }))}
+        <div className="muted" style={{ fontSize: 12, marginTop: 5 }}>Light grey is easier on the eyes in the editing table and in daylight.</div></div>
+      <div><div className="label">Thumbnails under the single view</div>{seg(ui.stripMode, [['rows', 'Rows (scroll up and down)'], ['film', 'Filmstrip (one long row)']], (v) => setUi({ stripMode: v }))}</div>
+      <div><div className="label">Large preview at the top of Details</div>{seg(ui.showPreview ? 'on' : 'off', [['on', 'Show'], ['off', 'Hide']], (v) => setUi({ showPreview: v === 'on' }))}
+        <div className="muted" style={{ fontSize: 12, marginTop: 5 }}>Drag its bottom edge to change the height. Left and right arrows step through the selected photos.</div></div>
+      <div><div className="label">Icon bar above the grid</div>{seg(ui.iconBar ? 'on' : 'off', [['on', 'Show'], ['off', 'Hide']], (v) => setUi({ iconBar: v === 'on' }))}</div>
+      <div><div className="label">Thumbnail size</div><input className="slider" type="range" min={0} max={6} value={ui.thumbSize} onChange={(e) => setUi({ thumbSize: Number(e.target.value) })} /></div>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn small ghost" onClick={() => open('thumbs')}><Icon name="eye" size={13} />Thumbnail footer lines and icons…</button>
+        <button className="btn small ghost" onClick={() => setUi({ colWidths: {} })}>Reset table column widths</button>
+        <button className="btn small ghost" onClick={() => setUi({ seriesListW: 380, seriesPhotosW: 520, inspWidth: 340, navWidth: 260, previewH: 240 })}>Reset panel sizes</button>
+      </div>
+    </>
   )
 }
 
 // ---------------------------------------------------------------- shortcuts
 
 function ShortcutsDialog({ close }: { close: () => void }) {
+  return (
+    <Dialog title="Keyboard shortcuts" onClose={close} foot={<button className="btn primary" onClick={close}>Close</button>}>
+      <ShortcutRows />
+    </Dialog>
+  )
+}
+
+function ShortcutRows() {
   const rows: [string, string][] = [
     ['G / T / E', 'Grid, table, single view (Space toggles single)'],
     ['Arrow keys', 'Move; Shift extends the selection'],
     ['Click, Shift-click, Ctrl-click', 'Select, select a range, add or remove'],
     ['Ctrl+A / Ctrl+D', 'Select all shown / select none'],
+    ['Ctrl+Shift+I', 'Select inverse: everything shown that is not selected'],
     ['0 – 5', 'Set the rating'],
     ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
     ['Ctrl+Shift+C / Ctrl+Shift+V', 'Copy fields / paste fields'],
     ['Ctrl+Alt+V', 'Paste again with the last choices'],
     ['Ctrl+N', 'New shoot from selection'],
-    ['Ctrl+Shift+N', 'New Series from selection (stage 3)'],
+    ['Ctrl+Shift+N', 'New Series from selection (opens it in the Series module)'],
     ['Ctrl+1 … Ctrl+6', 'Library, Map, Series, Hierarchies, Registry, History'],
     ['Alt+F, E, V, O, T, P, H', 'Open the File, Edit, View, Organise, Tools, Options or Help menu'],
     ['Ctrl+wheel', 'Thumbnail size'],
@@ -458,11 +517,9 @@ function ShortcutsDialog({ close }: { close: () => void }) {
     ['Drag photos', 'Onto a Shoot, a Set or a Facet or Location entry to assign']
   ]
   return (
-    <Dialog title="Keyboard shortcuts" onClose={close} foot={<button className="btn primary" onClick={close}>Close</button>}>
-      <div className="kv" style={{ gridTemplateColumns: '210px 1fr', fontSize: 12.5 }}>
-        {rows.flatMap(([k, v]) => [<div key={k}><span className="kbd">{k}</span></div>, <div key={k + 'v'}>{v}</div>])}
-      </div>
-    </Dialog>
+    <div className="kv" style={{ gridTemplateColumns: '210px 1fr', fontSize: 12.5 }}>
+      {rows.flatMap(([k, v]) => [<div key={k}><span className="kbd">{k}</span></div>, <div key={k + 'v'}>{v}</div>])}
+    </div>
   )
 }
 

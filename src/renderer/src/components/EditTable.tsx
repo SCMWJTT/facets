@@ -33,6 +33,30 @@ export function EditTable({ list, ctx }: { list: PhotoRow[]; ctx: Ctx }) {
   const [at, setAt] = useState<{ row: number; col: number } | null>(null)
   const [edit, setEdit] = useState<string | null>(null)
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => ref.current, estimateSize: () => 34, overscan: 12 })
+  const colWidths = useStore((s) => s.ui.colWidths)
+  const wOf = (c: string): number => colWidths[c] ?? fieldOf(c, ctx)?.w ?? 120
+  // Drag the right edge of a column heading to change its width (remembered on this computer).
+  const startResize = (e: React.MouseEvent, c: string): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    const x0 = e.clientX
+    const w0 = wOf(c)
+    const move = (ev: MouseEvent): void => {
+      const w = Math.round(Math.max(40, Math.min(900, w0 + ev.clientX - x0)))
+      useStore.getState().setUi({ colWidths: { ...useStore.getState().ui.colWidths, [c]: w } })
+    }
+    const up = (): void => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+  const allSel = rows.length > 0 && rows.every((p) => selected.has(p.id))
+  const toggleRow = (id: number): void => {
+    const st = useStore.getState()
+    const n = new Set(st.selected)
+    if (n.has(id)) n.delete(id)
+    else n.add(id)
+    useStore.setState({ selected: n, focusId: id, anchorId: id })
+  }
 
   // Coming to the table with several photos selected shows just those.
   useEffect(() => {
@@ -45,7 +69,7 @@ export function EditTable({ list, ctx }: { list: PhotoRow[]; ctx: Ctx }) {
     if (i >= 0) v.scrollToIndex(i, { align: 'auto' })
   }, [focusId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const width = cols.reduce((a, c) => a + (fieldOf(c, ctx)?.w ?? 120) + 12, 12)
+  const width = cols.reduce((a, c) => a + wOf(c) + 12, 12 + 34)
   const commit = (row: number, col: number, raw: string): void => {
     const p = rows[row]
     const f = fieldOf(cols[col], ctx)
@@ -129,13 +153,18 @@ export function EditTable({ list, ctx }: { list: PhotoRow[]; ctx: Ctx }) {
       </div>
       <div className="viewport table etable" ref={ref} tabIndex={0} onKeyDown={onKey}>
         <div className="thead" style={{ width }}>
+          <div className="th tick" title={allSel ? 'Clear the selection' : 'Select every row'} onClick={() => useStore.getState().select(allSel ? [] : rows.map((p) => p.id))}>
+            <span className={'tickbox' + (allSel ? ' on' : selected.size ? ' some' : '')}>{allSel && <Icon name="check" size={10} stroke={2.6} />}</span>
+          </div>
           {cols.map((c) => {
             const f = fieldOf(c, ctx)!
             return (
-              <div key={c} className={'th' + (f.sort && sort.key === f.sort ? ' on' : '') + (f.edit ? ' ed' : '')} style={{ width: f.w + 12 }}
-                title={f.edit ? 'Editable' : 'Read only'}
+              <div key={c} className={'th' + (f.sort && sort.key === f.sort ? ' on' : '') + (f.edit ? ' ed' : '')} style={{ width: wOf(c) + 12 }}
+                title={(f.edit ? 'Editable' : 'Read only') + ' · drag the right edge to resize'}
                 onClick={() => f.sort && setUi({ sort: { key: f.sort, dir: sort.key === f.sort ? (sort.dir === 1 ? -1 : 1) : 1 } })}>
                 {f.label}{f.sort && sort.key === f.sort ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
+                <span className="col-grip" onMouseDown={(e) => startResize(e, c)} onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => { e.stopPropagation(); const cw = { ...useStore.getState().ui.colWidths }; delete cw[c]; setUi({ colWidths: cw }) }} />
               </div>
             )
           })}
@@ -146,12 +175,15 @@ export function EditTable({ list, ctx }: { list: PhotoRow[]; ctx: Ctx }) {
             return (
               <div key={p.id} className={'trow' + (selected.has(p.id) ? ' sel' : '') + (focusId === p.id ? ' focus' : '')} style={{ top: vi.start, height: 34 }}
                 draggable={edit === null} onDragStart={(e) => startDrag(e, p.id)} onContextMenu={(e) => contextMenu(e, p.id)}>
+                <div className="td tick" onMouseDown={(e) => { e.stopPropagation(); if (e.button === 0) toggleRow(p.id) }} title="Tick to add or remove this row from the selection">
+                  <span className={'tickbox' + (selected.has(p.id) ? ' on' : '')}>{selected.has(p.id) && <Icon name="check" size={10} stroke={2.6} />}</span>
+                </div>
                 {cols.map((c, ci) => {
                   const f = fieldOf(c, ctx)!
                   const active = at?.row === vi.index && at.col === ci
                   const val = f.get(p, ctx)
                   return (
-                    <div key={c} className={'td' + (f.edit ? ' ed' : '') + (active ? ' act' : '') + (c === 'filename' ? ' key' : '')} style={{ width: f.w + 12 }}
+                    <div key={c} className={'td' + (f.edit ? ' ed' : '') + (active ? ' act' : '') + (c === 'filename' ? ' key' : '')} style={{ width: wOf(c) + 12 }}
                       onMouseDown={(e) => { if (e.button !== 0) return; clickSelect(e, p.id, rows); setAt({ row: vi.index, col: ci }); if (edit !== null && !active) setEdit(null) }}
                       onDoubleClick={() => { if (f.edit) { setAt({ row: vi.index, col: ci }); setEdit(val) } }}
                       title={val.length > 30 ? val : undefined}>
@@ -179,7 +211,8 @@ export function EditTable({ list, ctx }: { list: PhotoRow[]; ctx: Ctx }) {
         </div>
       </div>
       <div className="etable-foot muted">
-        Click a cell and type to edit · Enter saves and moves down · Tab moves across · Esc cancels · Delete clears · Ctrl+C copies for Excel · Ctrl+V pastes (with a preview) · Keywords are edited in Details.
+        {selected.size > 0 ? <b style={{ color: 'var(--text2)', marginRight: 6 }}>{selected.size.toLocaleString()} selected ·</b> : null}
+        Tick boxes (or Ctrl-click, Shift-click) select several rows · Drag a heading's edge to resize · Click a cell and type to edit · Enter saves and moves down · Tab moves across · Esc cancels · Delete clears · Ctrl+C copies for Excel · Ctrl+V pastes (with a preview) · Keywords are edited in Details.
       </div>
     </div>
   )

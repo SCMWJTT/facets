@@ -391,3 +391,11 @@ export interface AppInfo {
   logFolder: string | null
   components: { name: string; version: string; licence: string }[]
 }
+
+/** What File › Write Sidecar Files did (0.5.0). */
+export interface SidecarReport {
+  asked: number
+  written: number
+  folders: { folder: string; count: number; sample: string }[]
+  skipped: { file: string; reason: string }[]
+}

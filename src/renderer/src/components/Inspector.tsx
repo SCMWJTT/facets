@@ -8,9 +8,8 @@ import { Icon, facetColor, treeIcon } from './Icon'
 import { Stars } from './ui'
 import { openPicker } from './NodePicker'
 import { MapPanel, distanceM } from './MapPanel'
-import { PhotoSeriesTab, SeriesEditor } from './SeriesEditor'
+import { PhotoSeriesTab } from './SeriesEditor'
 import * as cmd from '../commands'
-import { seriesLabel } from '@shared/shortname'
 
 function shared<T>(photos: PhotoRow[], get: (p: PhotoRow) => T): { value: T | null; mixed: boolean } {
   if (!photos.length) return { value: null, mixed: false }
@@ -24,57 +23,120 @@ export function Inspector() {
   const byId = useStore((s) => s.byId)
   const tab = useStore((s) => s.ui.inspTab)
   const wide = useStore((s) => s.ui.inspWidth > 620)
+  const showPreview = useStore((s) => s.ui.showPreview)
   const setUi = useStore((s) => s.setUi)
   const ctx = useCtx()
   const photos = useMemo(() => [...selected].map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p), [selected, byId])
-  const seriesTarget = useStore((s) => s.seriesTarget)
-  const series = useStore((s) => s.series)
+  const seriesId = useActiveSeries(photos)
 
-  if (seriesTarget !== null) {
-    const x = series.find((s) => s.id === seriesTarget)
-    return (
-      <>
-        <div className="target-strip series plain">
-          <span><Icon name="series" size={12} /> {x ? `${seriesLabel(x)}` : 'Series'}</span>
-          <button className="linkbtn" title="Back to editing the selected photos" onClick={() => useStore.getState().set({ seriesTarget: null })}>
-            {photos.length ? `Edit ${photos.length} photo${photos.length === 1 ? '' : 's'} instead` : 'Close'}
-          </button>
-        </div>
-        <div className="insp-body" key={`s${seriesTarget}`}><SeriesEditor id={seriesTarget} compact /></div>
-      </>
-    )
-  }
-
-  if (!photos.length) {
-    return (
-      <div className="insp-body" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center' }}>
-        <div className="muted" style={{ maxWidth: 230 }}>
-          <div style={{ marginBottom: 10, color: 'var(--text4)' }}><Icon name="image" size={30} stroke={1.2} /></div>
-          Select photos to describe, classify and place them. Select several to edit them together.
-        </div>
-      </div>
-    )
-  }
   const tabs = [['details', 'Details'], ['locate', 'Locate'], ['shoot', 'Shoot'], ['series', 'Series']]
-  const cur = tabs.some(([k]) => k === tab) ? tab : tab === 'series' ? 'series' : 'details'
+  const cur = tabs.some(([k]) => k === tab) ? tab : 'details'
+  const empty = (
+    <div className="insp-body" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center' }}>
+      <div className="muted" style={{ maxWidth: 230 }}>
+        <div style={{ marginBottom: 10, color: 'var(--text4)' }}><Icon name="image" size={30} stroke={1.2} /></div>
+        Select photos to describe, classify and place them. Select several to edit them together.
+      </div>
+    </div>
+  )
+  // With nothing selected, the Series tab can still edit the Series being shown.
+  if (!photos.length && !(cur === 'series' && seriesId !== null)) return empty
   return (
     <>
-      <div className="target-strip photos">Editing {photos.length === 1 ? '1 photo' : `${photos.length.toLocaleString()} photos`}</div>
-      <Head photos={photos} />
+      <div className={'target-strip ' + (cur === 'series' ? 'series plain' : 'photos')}>
+        {cur === 'series'
+          ? <span><Icon name="series" size={12} /> {seriesId !== null ? 'Editing the whole Series' : 'Series'}{photos.length ? ` · ${photos.length.toLocaleString()} photo${photos.length === 1 ? '' : 's'} selected` : ''}</span>
+          : <>Editing {photos.length === 1 ? '1 photo' : `${photos.length.toLocaleString()} photos`}</>}
+      </div>
+      {photos.length > 0 && !(cur === 'details' && showPreview) && <Head photos={photos} />}
       <div className="insp-tabs">
         {tabs.map(([k, l]) => (
           <button key={k} className={cur === k ? 'on' : ''} onClick={() => setUi({ inspTab: k })}>{l}</button>
         ))}
         <span className="grow" />
+        {cur === 'details' && <button className={'iconbtn small' + (showPreview ? ' on' : '')} title={showPreview ? 'Hide the large preview' : 'Show a large preview of the selected photos'} onClick={() => setUi({ showPreview: !showPreview })}><Icon name="image" size={13} /></button>}
         <button className="iconbtn small" title={wide ? 'Make the panel narrower' : 'Widen the panel'} onClick={() => setUi({ inspWidth: wide ? 340 : Math.round(window.innerWidth * 0.5) })}><Icon name={wide ? 'right' : 'left'} size={13} /></button>
       </div>
-      <div className={'insp-body' + (wide && cur === 'details' ? ' two-col' : '')} key={cur}>
-        {cur === 'details' && <Details photos={photos} ctx={ctx} />}
-        {cur === 'locate' && <Locate photos={photos} ctx={ctx} />}
-        {cur === 'shoot' && <ShootTab photos={photos} ctx={ctx} />}
-        {cur === 'series' && <PhotoSeriesTab photos={photos} />}
-      </div>
+      {cur === 'details' && showPreview && photos.length > 0 && <BigPreview photos={photos} />}
+      {!photos.length && cur !== 'series' ? empty : (
+        <div className={'insp-body' + (wide && cur === 'details' ? ' two-col' : '')} key={cur}>
+          {cur === 'details' && <Details photos={photos} ctx={ctx} />}
+          {cur === 'locate' && <Locate photos={photos} ctx={ctx} />}
+          {cur === 'shoot' && <ShootTab photos={photos} ctx={ctx} />}
+          {cur === 'series' && <PhotoSeriesTab photos={photos} seriesId={seriesId} />}
+        </div>
+      )}
     </>
+  )
+}
+
+/** Which Series the Series tab edits: the one chosen last if the selection is in it, otherwise the selection's first Series,
+ *  otherwise the Series being shown. It does not change when you click photos inside the same Series. */
+export function useActiveSeries(photos: PhotoRow[]): number | null {
+  const target = useStore((s) => s.seriesTarget)
+  const source = useStore((s) => s.source)
+  const series = useStore((s) => s.series)
+  const live = (id: number | null): boolean => id !== null && series.some((x) => x.id === id)
+  const counts = new Map<number, number>()
+  for (const p of photos) for (const sid of p.series) counts.set(sid, (counts.get(sid) ?? 0) + 1)
+  if (live(target) && (counts.has(target!) || !photos.length)) return target
+  if (counts.size) return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]
+  if (source.kind === 'series' && live(source.id)) return source.id
+  if (!photos.length && live(target)) return target
+  return null
+}
+
+/** A large view of the selected photo at the top of Details. Arrows (or the left and right keys) step through the selection;
+ *  with one photo selected they move to the next photo shown. Drag the bottom edge to change its height. */
+function BigPreview({ photos }: { photos: PhotoRow[] }) {
+  const focusId = useStore((s) => s.focusId)
+  const h = useStore((s) => s.ui.previewH)
+  const ordered = useMemo(() => {
+    const order = new Map(cmd.displayedIds().map((id, i) => [id, i]))
+    return [...photos].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9))
+  }, [photos])
+  const idx = Math.max(0, ordered.findIndex((p) => p.id === focusId))
+  const p = ordered[idx]
+  const many = ordered.length > 1
+  const step = (d: number): void => {
+    const s = useStore.getState()
+    if (many) {
+      const n = ordered[(idx + d + ordered.length) % ordered.length]
+      s.set({ focusId: n.id })
+    } else {
+      const ids = cmd.displayedIds()
+      const i = ids.indexOf(p.id)
+      const n = ids[i + d]
+      if (n !== undefined) s.select([n], n)
+    }
+  }
+  const startResize = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    const y0 = e.clientY
+    const h0 = useStore.getState().ui.previewH
+    const move = (ev: MouseEvent): void => useStore.getState().setUi({ previewH: Math.round(Math.max(90, Math.min(window.innerHeight - 220, h0 + ev.clientY - y0))) })
+    const up = (): void => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+  if (!p) return null
+  const u = thumbUrl(p.id, p.thumbVer, 'p') ?? thumbUrl(p.id, p.thumbVer)
+  return (
+    <div className="big-preview" tabIndex={0}
+      onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); step(-1) } else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); step(1) } }}>
+      <div className="bp-img" style={{ height: h }} onDoubleClick={() => useStore.getState().set({ view: 'single', workspace: 'library' })} title="Double-click to open in the single view. Left and right arrow keys step through the selection.">
+        {u ? <img key={p.id} src={u} alt="" /> : <div className="ph" />}
+        <button className="navb l" onClick={() => step(-1)} title={many ? 'Previous selected photo' : 'Previous photo'}><Icon name="left" size={18} /></button>
+        <button className="navb r" onClick={() => step(1)} title={many ? 'Next selected photo' : 'Next photo'}><Icon name="right" size={18} /></button>
+      </div>
+      <div className="bp-cap">
+        <b>{p.title || 'Untitled'}</b>
+        <span className="muted mono">{p.publicId ?? p.rawKey}</span>
+        <span className="grow" />
+        <span className="muted">{many ? `${idx + 1} of ${ordered.length} selected` : 'Changes apply to this photo'}</span>
+      </div>
+      <div className="bp-handle" onMouseDown={startResize} title="Drag to change the preview height" />
+    </div>
   )
 }
 
@@ -118,6 +180,7 @@ function Details({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
       </div>
       <div className="dcol" ref={kw}>
         <div className="sec-title">Keywords</div>
+        <QuickKeywords photos={photos} />
         <Classify photos={photos} ctx={ctx} />
       </div>
     </>
@@ -232,6 +295,29 @@ function Flags({ photos }: { photos: PhotoRow[] }) {
       <div className="label">Flags</div>
       {flag('people', 'Shows identifiable people', (p) => p.people)}
       {flag('privatePlace', 'Private place (never publish the position or place name)', (p) => p.privatePlace)}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- quick keywords (0.5.0)
+
+/** Type loose keywords separated by commas. They go to Subject › Unsorted, to be moved or merged later in Hierarchies. */
+function QuickKeywords({ photos }: { photos: PhotoRow[] }) {
+  const [text, setText] = useState('')
+  const add = async (): Promise<void> => {
+    const words = text.split(/[,;\n]/).map((w) => w.trim()).filter(Boolean)
+    if (!words.length) return
+    const r = await act('quickKeywords', photos.map((p) => p.id), words)
+    if (r?.ok) setText('')
+  }
+  return (
+    <div className="hsec quick-kw">
+      <div className="hname">Quick keywords <span className="meta">separate with commas · saved under Subject › Unsorted</span></div>
+      <div className="row" style={{ gap: 6 }}>
+        <input className="field grow" value={text} placeholder="e.g. heron, mangrove, low tide" onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add() } }} />
+        <button className="btn small" disabled={!text.trim()} onClick={() => void add()}>Add{photos.length > 1 ? ` to ${photos.length}` : ''}</button>
+      </div>
     </div>
   )
 }

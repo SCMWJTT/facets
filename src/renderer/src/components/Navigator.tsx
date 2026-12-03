@@ -456,8 +456,9 @@ function SeriesItem({ x, n, depth }: { x: Series; n: number; depth: number }) {
 
 export function seriesMenu(x: Series): MenuItem[] {
   return [
-    { label: 'Edit Series', icon: 'pencil', onClick: () => cmd.editSeries(x.id, false) },
-    { label: 'Show its photos', icon: 'image', onClick: () => cmd.editSeries(x.id, true) },
+    { label: 'Edit in the Series tab', icon: 'pencil', onClick: () => cmd.editSeries(x.id, false) },
+    { label: 'Open in the Series module', icon: 'series', onClick: () => cmd.openSeriesModule(x.id) },
+    { label: 'Show its photos in the Library', icon: 'image', onClick: () => cmd.showSeriesInLibrary(x.id) },
     { label: 'Add selected photos', icon: 'plus', onClick: () => { const ids = cmd.need(); if (ids) void act('addToSeries', x.id, ids) } },
     { label: 'Remove selected photos', onClick: () => { const ids = cmd.need(); if (ids) void act('removeFromSeries', x.id, ids) } },
     { label: 'Apply Series keywords to members…', icon: 'tag', onClick: () => useStore.getState().openDialog('applySeries', { id: x.id }) },

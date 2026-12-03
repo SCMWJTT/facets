@@ -1,7 +1,7 @@
 import { act, call } from './api'
 import { sel, useStore, THUMB_PRESETS, type TempGroup } from './store'
 import { confirm, prompt, type MenuItem } from './components/ui'
-import type { PhotoRow } from '@shared/types'
+import type { PhotoRow, SidecarReport } from '@shared/types'
 
 const st = () => useStore.getState()
 
@@ -46,14 +46,30 @@ export function setVisibleIds(ids: number[]): void {
   visibleIds = ids
 }
 
+/** What another module shows instead of the Library view (the Map's main layer, the Series module's photos). */
+let displayed: { ws: string; ids: number[] } | null = null
+export function setDisplayed(ws: string, ids: number[]): void {
+  displayed = { ws, ids }
+}
+/** The photos currently on screen, whichever module is open. Select All and Invert work on these. */
+export function displayedIds(): number[] {
+  const ws = st().workspace
+  return displayed && displayed.ws === ws ? displayed.ids : visibleIds
+}
+
 export function selectAll(): void {
-  st().set({ workspace: 'library' })
-  st().select(visibleIds, st().focusId ?? visibleIds[0] ?? null)
+  const ids = displayedIds()
+  const f = st().focusId
+  st().select(ids, f !== null && ids.includes(f) ? f : ids[0] ?? null)
+  st().toast(`${ids.length.toLocaleString()} photo${ids.length === 1 ? '' : 's'} selected`)
 }
 
 export function invertSelection(): void {
   const cur = st().selected
-  st().select(visibleIds.filter((id) => !cur.has(id)))
+  const ids = displayedIds()
+  const next = ids.filter((id) => !cur.has(id))
+  st().select(next)
+  st().toast(`Selection inverted: ${next.length.toLocaleString()} of ${ids.length.toLocaleString()} shown now selected`)
 }
 
 export function focusSearch(): void {
@@ -131,12 +147,25 @@ export function newSeries(): void {
   st().openDialog('newSeries', { ids })
 }
 
-/** Make a Series the inspector's editing target; optionally show its photos in the Library. */
+/** Open a Series in the inspector's Series tab; optionally show its photos in the Library. */
 export function editSeries(id: number, showPhotos: boolean): void {
   const s = st()
   if (showPhotos) s.setSource({ kind: 'series', id })
   s.set({ seriesTarget: id })
   s.setUi({ inspTab: 'series', inspOpen: true })
+}
+
+/** Open a Series in the Series module (used right after a new Series is made). */
+export function openSeriesModule(id: number): void {
+  const s = st()
+  s.set({ workspace: 'series', seriesTarget: id })
+}
+
+/** Show a Series' photos in the Library module. */
+export function showSeriesInLibrary(id: number): void {
+  const s = st()
+  s.set({ workspace: 'library', seriesTarget: id })
+  s.setSource({ kind: 'series', id })
 }
 
 /** New Set from everything shown in the current view (scope plus filters). */
@@ -270,13 +299,14 @@ export async function writeSidecars(): Promise<void> {
   if (!ids.length) return void st().toast('Select the photos whose data should be written', 'warn')
   const ok = await confirm(
     `Write sidecar files for ${ids.length.toLocaleString()} photo${ids.length === 1 ? '' : 's'}?`,
-    'Facets writes a small .xmp file beside each JPEG with its title, caption, rating, keywords and position. The JPEGs themselves are not changed. Existing .xmp files with the same name are replaced. Private keywords and private positions are left out; Internal tags are never written.',
+    'Facets writes a small .xmp file in the same folder as each JPEG (same name, .xmp ending) with its title, caption, rating, keywords and position. The JPEGs themselves are not changed. Existing .xmp files with the same name are replaced. Private keywords and private positions are left out; Internal tags are never written.',
     'Write sidecars'
   )
   if (!ok) return
   st().toast('Writing sidecar files…')
   try {
-    st().toast(await call<string>('writeSidecars', ids, false))
+    const report = await call<SidecarReport>('writeSidecars', ids, false)
+    st().openDialog('sidecarReport', { report })
   } catch (e) {
     st().toast((e as Error).message, 'error')
   }

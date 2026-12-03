@@ -13,6 +13,7 @@ import { ThumbQueue } from './services/thumbs'
 import { endExifTool } from './services/exif'
 import * as B from './services/backup'
 import { writeSidecars } from './services/sidecar'
+import type { SidecarReport } from '@shared/types'
 import type { EditableField } from '@shared/types'
 
 interface Prefs {
@@ -320,9 +321,10 @@ export class Api {
     this.attach(r.lib)
     return { state: this.state(), message: `Library rebuilt with ${r.rows.toLocaleString()} records. Thumbnails are being made again.` }
   }
-  async writeSidecars(ids: number[], includePrivate = false): Promise<string> {
+  /** 0.5.0: returns a report (how many written, which folders, what failed) instead of a one-line message. */
+  async writeSidecars(ids: number[], includePrivate = false): Promise<SidecarReport> {
     const r = await writeSidecars(this.need(), ids, { includePrivate })
-    return `${r.written.toLocaleString()} sidecar file${r.written === 1 ? '' : 's'} written${r.skipped.length ? `; ${r.skipped.length} skipped (${r.skipped[0].reason})` : ''}. The JPEGs were not changed.`
+    return { asked: ids.length, written: r.written, folders: r.folders, skipped: r.skipped }
   }
 
   setPosition(ids: number[], lat: number | null, lon: number | null): ActionResult {
@@ -373,6 +375,16 @@ export class Api {
         return id
       },
       () => `Created "${label}"${assignTo.length ? ` and added it to ${assignTo.length} photos` : ''}`
+    )
+  }
+  /** 0.5.0: loose keywords typed in Details go to Subject › Unsorted › <word>, reusing an entry of the same name. */
+  quickKeywords(ids: number[], words: string[]): ActionResult {
+    const clean = C.cleanKeywords(words)
+    return this.act(
+      'Quick keywords',
+      (tx, lib) => C.addQuickKeywords(tx, lib, ids, clean),
+      () => `${clean.length} keyword${clean.length === 1 ? '' : 's'} (${clean.join(', ')}) added to ${ids.length} photo${ids.length === 1 ? '' : 's'} under Subject › Unsorted`,
+      ids.length
     )
   }
   createPath(treeId: number, labels: string[], assignTo: number[] = []): ActionResult {

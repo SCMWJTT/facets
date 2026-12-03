@@ -99,7 +99,8 @@ export function Dialog({
   children,
   foot,
   wide,
-  onClose
+  onClose,
+  className
 }: {
   title: string
   sub?: ReactNode
@@ -107,6 +108,7 @@ export function Dialog({
   foot?: ReactNode
   wide?: boolean
   onClose: () => void
+  className?: string
 }) {
   useEffect(() => {
     const k = (e: KeyboardEvent): void => {
@@ -120,7 +122,7 @@ export function Dialog({
   }, [onClose])
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={'dialog' + (wide ? ' wide' : '')} role="dialog">
+      <div className={'dialog' + (wide ? ' wide' : '') + (className ? ' ' + className : '')} role="dialog">
         <h2>{title}</h2>
         {sub && <div className="sub">{sub}</div>}
         <div className="body">{children}</div>

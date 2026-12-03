@@ -96,7 +96,7 @@ function editMenu(): MenuItem[] {
     { sep: true },
     { label: 'Select All', key: 'Ctrl+A', onClick: cmd.selectAll },
     { label: 'Select None', key: 'Ctrl+D', onClick: () => s.select([]) },
-    { label: 'Invert Selection', onClick: cmd.invertSelection },
+    { label: 'Select Inverse', key: 'Ctrl+Shift+I', onClick: cmd.invertSelection },
     { sep: true },
     { label: 'Find', icon: 'search', key: 'Ctrl+F', onClick: cmd.focusSearch },
     { sep: true },

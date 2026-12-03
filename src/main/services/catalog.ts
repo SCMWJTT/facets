@@ -586,6 +586,23 @@ export function findOrCreatePath(tx: Tx, lib: Library, treeId: number, labels: s
   return parent
 }
 
+/** Quick keywords (0.5.0): trimmed, empty ones dropped, duplicates (ignoring case) kept once. */
+export function cleanKeywords(words: string[]): string[] {
+  return [...new Map(words.map((w) => w.trim()).filter(Boolean).map((w) => [w.toLowerCase(), w] as [string, string])).values()]
+}
+
+/** Assign loose keywords under Subject › Unsorted, creating an entry only when none of that name exists there. Returns how many. */
+export function addQuickKeywords(tx: Tx, lib: Library, ids: number[], words: string[]): number {
+  const tree = lib.db.prepare("SELECT id FROM trees WHERE key = 'subject'").get() as { id: number } | undefined
+  if (!tree) throw new Error('The Subject Facet is missing from this library.')
+  let n = 0
+  for (const w of cleanKeywords(words)) {
+    const id = findOrCreatePath(tx, lib, tree.id, ['Unsorted', w])
+    if (id) { assignNode(tx, lib, ids, id); n++ }
+  }
+  return n
+}
+
 export function updateNode(tx: Tx, id: number, patch: Partial<TNode>): void {
   const map: Record<string, string> = {
     label: 'label',

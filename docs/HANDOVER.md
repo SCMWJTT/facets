@@ -2,7 +2,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-Last updated: 3 December 2026, after release **0.4.0**.
+Last updated: 3 December 2026, after release **0.5.0**.
 © Cynmark Systems Limited.
 
 ---
@@ -28,12 +28,13 @@ Last updated: 3 December 2026, after release **0.4.0**.
 | 0.2.0 | Nov 2026 | Stages 2 and 3: Sets, Shoots, Photo IDs, five Facet trees, Hierarchies workspace, Classify, tree JSON/outline import–export, Series (records, editor, workspace, overlap warning, Series tab, Apply Series keywords), Registry |
 | 0.3.0 | 23 Nov 2026 | Working groups (T001…), first Map module, pinnable/resizable Locate map, Series short names (`SER-12: Short`), Series line on tiles, icon bar filter |
 | 0.4.0 | 1 Dec 2026 | Place Facet (sixth), Series parts (return visits) with representative photos, Secondary Facets, Details tab, wide inspector, editing table with Excel copy/paste, Map "Series" view, tile indicator row, JSON backup and restore, CSV export, XMP sidecars |
+| 0.5.0 | 3 Dec 2026 | Owner's working notes: Series tab stays put (no swapping), large preview in Details, quick keywords, Select Inverse everywhere, table column resize + tick column, light grey theme, filmstrip option, Series module in three resizable panes, Settings as one fixed window (Appearance, Files and exports, Shortcuts), sidecar report |
 
-All four installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.4.0`).
+All five installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.5.0`).
 
-**Agreed next build: 0.5.0, export to websites** (stage 7 in the brief). See section 10.
+**Agreed next build: 0.6.0, export to websites** (stage 7 in the brief). See section 10. (It was 0.5.0 until the owner's UI notes were done first.)
 
-Tests: **50 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **53 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -170,7 +171,7 @@ Tables: `meta settings photos photo_fts photo_rtree shoots series series_members
 - **Short name** (0.3.0): unique among live Series, at most 10 characters, suggested from the title, editable. Displayed everywhere as **`SER-12: Short`** (number from the `SER-000012` ID). The full ID never changes.
 - **Parts** (0.4.0): a return visit is Part 2, 3… of the same Series. Parts need not share a place. Each part has a label, notes and a **representative photo** (`series_parts.cover_photo_id`; defaults to the first member of the part). Part 1 always exists. Removing a part moves its photos back to Part 1.
 - Cover photo, featured photos (max 12), manual or capture-time member order, places, anchor, privacy, summary/narrative, slug (follows title until frozen), name history, overlap warning (> 80 % shared members + same primary or similar title).
-- **Navigator:** a flat list in number order, `SER-12  Short` (the Facet grouping was removed at the owner's request; it looked too complicated).
+- **Navigator:** a flat list in number order, `SER-12  Short` (the Facet grouping was removed at the owner's request; it looked too complicated). The **Series module** (0.5.0) does group them by Primary Facet, with rich rows.
 
 ### 5.3 Other concepts
 - **Sets:** saved working scopes (Set state remembered; duplicate, replace, archive).
@@ -181,7 +182,22 @@ Tables: `meta settings photos photo_fts photo_rtree shoots series series_members
 
 ---
 
-## 6. The interface as built (0.4.0)
+## 6. The interface as built (0.5.0)
+
+### 6.0 Changes in 0.5.0 (owner's working notes, 3 Dec 2026)
+- **Series tab no longer swaps.** The old `seriesTarget` "edit the Series instead" mode is gone. `seriesTarget` now only records which Series the Series tab and Series module show; clicking photos does not clear it. `useActiveSeries()` (Inspector.tsx) picks: the chosen Series if the selection is in it → else the selection's most common Series → else the Series being shown (source) → else the chosen one when nothing is selected. Series tab = chips (when the selection is in several Series) + "Add to Series" + a line saying how many selected photos are in it (Move to part, Add the others, remove) + Show its photos in the Library / Open in the Series module + the full `SeriesEditor`.
+- **Large preview** (`BigPreview` in Inspector.tsx) at the top of Details, `ui.showPreview`, `ui.previewH` (drag the bottom edge). Arrows step through the selection by changing `focusId` only; with one photo selected they select the next shown photo. The small Head is hidden while it shows.
+- **Quick keywords** (Details › Keywords): comma-separated → `api.quickKeywords` → `C.addQuickKeywords` puts them under **Subject › Unsorted › word** (Public, like a manual Add; same place the importer puts flat Lightroom keywords), reusing an entry of the same name ignoring case.
+- **Selection:** `cmd.displayedIds()` = what is on screen in the current module (`cmd.setDisplayed('map'|'series', ids)` from MapView and the Series module, otherwise the Library view). Ctrl+A, Ctrl+Shift+I (Select Inverse), Ctrl+D are global keys now. Toolbar tick button → `selectMenu()` (LibraryView.tsx). Select All no longer jumps to the Library.
+- **Editing table:** `ui.colWidths` per column (drag the grip on a heading's right edge; double-click resets; Settings › Appearance resets all). A tick column toggles rows in the selection; header tick selects all rows / clears.
+- **Light grey theme:** `ui.theme`, `html.light` overrides the CSS variables (end of styles.css). Not white, on purpose.
+- **Single view:** `ui.stripMode` 'rows' (grid, scrolls up) or 'film' (horizontal virtualised `Filmstrip`); switch on the strip handle or in Settings.
+- **Series module** (SeriesWorkspace.tsx): three panes, widths `ui.seriesListW`, `ui.seriesPhotosW` (splitters), editor fills the rest. Left: groups by Primary Facet, expandable (`ui.seriesOpen`), rows with thumbnail, `SER-n Short`, status, title, two-line summary, counts. Middle: `SeriesMembers` (the editor's Members block, big tiles, click/Ctrl-click selects, Cover/Rep/P2/featured marks, hover tools, drag between parts). Right: `SeriesEditor noMembers`. New Series (dialog) → `cmd.openSeriesModule(id)`. All "show photos" buttons say "in the Library".
+- **Settings:** one fixed-size window (860 × 640) with tabs down the left: Appearance (this computer, applies at once), Defaults, Import, Names, Map, Files and exports (explains where sidecars, backups and CSVs go), Library, Shortcuts. Opens on Appearance.
+- **Sidecars:** `writeSidecars` returns `SidecarReport` (`asked, written, folders[{folder,count,sample}], skipped`); a dialog lists folders with "Open folder" buttons. Files still go beside each JPEG.
+- UI preferences version is now `prefsVer` 5 (new keys have defaults; nothing reset). Library format unchanged (still 3).
+
+### 6.1 As built in 0.4.0 (still true unless changed above)
 
 - **Title bar:** Facets mark, menus (File, Edit, View, Organise, Tools, Help), undo/redo, Import, and module tabs on the right: **Library, Map, Series, Hierarchies, Registry, History** (Ctrl+1…6).
 - **Navigator (left):** Library (All photos, Needs attention, Not in a Shoot, Location unknown, Pending review), Working groups, Sets, Series, Locations, Shoots, Facets, other trees, Saved views. Drop photos onto Sets, Series and groups.
@@ -217,6 +233,12 @@ Tables: `meta settings photos photo_fts photo_rtree shoots series series_members
 
 | Date | Decision |
 |---|---|
+| 3 Dec 2026 | Owner's UI notes built first as 0.5.0; website export moves to 0.6.0 |
+| 3 Dec 2026 | Series stays a tab beside Details/Locate/Shoot and edits the whole Series; it must not swap back when photos are clicked |
+| 3 Dec 2026 | Quick keywords: comma-separated box in Details → Subject › Unsorted, moved or merged later |
+| 3 Dec 2026 | Select Inverse wanted often; Select All / Inverse act on whatever is displayed |
+| 3 Dec 2026 | Filmstrip is an option only; the scrolling rows stay the default |
+| 3 Dec 2026 | Series module: three resizable panes, Series grouped by Facet with rich rows; new Series opens there |
 | 3 Dec 2026 | This handover file becomes the first thing a new session reads |
 | 1 Dec 2026 | Export to websites (stage 7) comes next, before Legend import (stage 4) |
 | 1 Dec 2026 | Sidecars (option A) rather than writing into JPEGs |
@@ -246,7 +268,7 @@ The owner's core workflow, in his words: *select groups (often by where they are
 | 4 Legend import | **Not started** | Import Legend Library with mapping screen; note-cleanup assistant; Legend subgroups → Series (or Series parts) |
 | 5 Palettes and Locate | Locate done (states, small map); **Palettes not started** | Palettes panel and buttons (tables exist), "Suggest Locations" |
 | 6 Map workspace | Partly done (0.3.0/0.4.0) | Missing-location lane, timeline, clustering proposals, 100,000-photo performance check, Series anchors editing on the map |
-| 7 Privacy and export | Backups/CSV/sidecars done; **site export not started** | **Next build (0.5.0)**: see section 10 |
+| 7 Privacy and export | Backups/CSV/sidecars done; **site export not started** | **Next build (0.6.0)**: see section 10 |
 | 8 AI exchange | Not started | Package export, patch import with review |
 | 9 History and progress | History module (list + undo) exists | Historical revert with conflict preview, workflow progress per Set, Check Library, Find Duplicates, Ready checks |
 
@@ -254,9 +276,11 @@ Acceptance scenarios still to prove: 6 (privacy leak test), 7, 9 (100k map), 10 
 
 ---
 
-## 10. Next build: 0.5.0, export to websites
+## 10. Next build: 0.6.0, export to websites
 
-Agreed with the owner on 1 Dec 2026 ("Exports first"). Build from brief §22 plus the decisions above.
+Agreed with the owner on 1 Dec 2026 ("Exports first"); moved from 0.5.0 to 0.6.0 on 3 Dec 2026 when his UI notes were done first. Build from brief §22 plus the decisions above.
+
+**New target site: Fotografia** (`SCMWJTT/photo`, fotografia.cynmark.app), successor to Natura. Read its `docs/04_Content_Workflow_Series_and_Sidecars.md` before building: the owner drops one export folder into that repo's `incoming/` and pushes with GitHub Desktop; a GitHub Action ingests it. Its section 5.1 lists what the site asks of this export: **images in the export named by Photo ID** (`images/ASHW-00001.jpg`, long edge ≥ 2000 px, sRGB, GPS and camera serial stripped, copyright/creator kept), node descriptions and covers in `facets.json`, per-part data, content hashes per photo, stable sort keys, old slugs and names in `withdrawn.json`, and a site key `fotografia` separate from `natura`. The owner wants to discuss this workflow before it is built.
 
 1. **Site snapshot** (`facets-export/1`, per site): `manifest.json`, `photos.json`, `series.json`, `facets.json`, `locations.json`, `shoots.json`, `withdrawn.json`, local-only `private.json`, `export-report.txt`. Written atomically (temp folder then swap), keep the last 10. Only Ready/Published items selected for the site. Precision applied before writing. A second export with no edits is identical apart from its time stamp.
    - Extend the brief's `series.json` with **short name, `SER-n` label, parts** (number, label, representative photo, member IDs, position of the representative photo after precision) and **Secondary Facets**; include the **Place** Facet in `facets.json`.
@@ -268,8 +292,8 @@ Agreed with the owner on 1 Dec 2026 ("Exports first"). Build from brief §22 plu
 6. **Facets Web Data Standard** (a document for the owner's web author, to live in `docs/`): every file and field, with examples; how to build pages automatically from the data (Series pages with parts, Facet browse pages including Place, Location pages, gallery and Atlas markers, redirects from `withdrawn.json`); what never appears and why; versioning rules.
 7. Tests: privacy leak, repeat-export identical, snapshot vs sidecar, Atlas markers per part, Private Series absent.
 
-Open questions to ask the owner at the start of 0.5.0 (one short message, with recommendations):
-- Website image files: should Facets also write resized JPEGs for the site (recommended: yes, a fixed set of sizes named by Photo ID), or only the data files?
+Open questions to ask the owner at the start of 0.6.0 (one short message, with recommendations):
+- Website image files: Fotografia's docs ask for one 2000 px master per photo named by Photo ID, metadata stripped (recommended: yes, exactly that; the site makes smaller sizes).
 - Which photos count as "ready": everything in the Set he exports, or only photos marked Ready?
 
 ---
@@ -278,9 +302,10 @@ Open questions to ask the owner at the start of 0.5.0 (one short message, with r
 
 - Map tiles need an internet connection (street and satellite). Offline, markers still show.
 - Working groups live on one computer (localStorage), not in the library or backups.
-- In the Map module, Ctrl+A selects the Library view's photos, even when the main layer is a working group or Series.
 - The editing table cannot edit keywords or status (use Details); status may be made editable once Ready checks exist.
 - `Inspector.tsx` still contains the old `History` component (unused since the tab was removed); remove or reuse in stage 9.
+- The Series module has no inspector, so individual photo fields are edited back in the Library (double-click a photo there, or "Show in Library").
+- In the Map module Ctrl+A now selects the map's main layer (fixed in 0.5.0).
 - The 100,000-photo targets (§30) have been tested for import/filter (`tests/scale.test.ts`) but not for the Map module.
 - Restore keeps the backup's `library_id`; opening the original and the restored library at the same time is allowed (they are separate folders).
 - Sidecars overwrite an existing `<name>.xmp` of the same name.
@@ -298,6 +323,7 @@ Open questions to ask the owner at the start of 0.5.0 (one short message, with r
 | `tests/v030.test.ts` (3) | Short names (suggest, unique, ≤ 10, undo) and upgrading a format-1 library |
 | `tests/v040.test.ts` (7) | Place Facet (new and older libraries), Series parts and representative photos, Secondary limits, row edits, JSON backup → identical restore, CSV, sidecars without changing the JPEG |
 | `tests/paste.test.ts` (3) | Excel clipboard parsing, Filename matching, unmatched/ignored/invalid handling, fill-down |
+| `tests/v050.test.ts` (3) | Quick keywords (cleaning, Subject › Unsorted, reuse, undo); sidecar report folders and failures |
 
 Rule: every new feature that touches the data gets a test; every new library format gets an upgrade test from format 1.
 
@@ -306,7 +332,7 @@ Rule: every new feature that touches the data gets a test; every new library for
 ## 13. Starting the next session (checklist)
 
 1. Confirm access to `SCMWJTT/facets` (push) and `SCMWJTT/legend` (read). Clone, `npm ci` as in 3.2, `npm test`, `npm run build`.
-2. Read this file, then the parts of `docs/Facets_Requirements.md` the build needs (for 0.5.0: §14 privacy, §22 export, §26 storage, §29.1 tests 6, 10, 15).
+2. Read this file, then the parts of `docs/Facets_Requirements.md` the build needs (for 0.6.0: §14 privacy, §22 export, §26 storage, §29.1 tests 6, 10, 15), and `SCMWJTT/photo` docs/04 (Fotografia's side of the export).
 3. Ask the owner the open questions in section 10 (short, with recommendations), then build.
 4. Use the task list; check the app with screenshots (3.3); run tests; bump the version; release through CI (3.4); send the installer with a short plain-language summary of what changed and how to try it.
 5. **Update this file** before the session ends: status table, decisions log, stage plan, next build, known limitations.

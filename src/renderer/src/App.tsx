@@ -85,6 +85,8 @@ useStore.subscribe((now, prev) => {
 export function App() {
   const library = useStore((s) => s.library)
   const workspace = useStore((s) => s.workspace)
+  const theme = useStore((s) => s.ui.theme)
+  useEffect(() => { document.documentElement.classList.toggle('light', theme === 'light') }, [theme])
 
   useEffect(() => {
     void loadLibrary()
@@ -186,7 +188,10 @@ function useGlobalKeys(active: boolean) {
       if (ctrl && !e.shiftKey && !e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); s.set({ workspace: WORKSPACES[Number(e.key) - 1][0] }); return }
       if (ctrl && !e.shiftKey && k === 'z' && !typing) { e.preventDefault(); void cmd.undo(); return }
       if (ctrl && (k === 'y' || (e.shiftKey && k === 'z')) && !typing) { e.preventDefault(); void cmd.redo(); return }
-      if (ctrl && k === 'i') { e.preventDefault(); s.openDialog('import'); return }
+      if (ctrl && e.shiftKey && k === 'i' && !typing) { e.preventDefault(); cmd.invertSelection(); return }
+      if (ctrl && !e.shiftKey && k === 'a' && !typing && s.workspace !== 'hierarchies' && s.workspace !== 'registry' && s.workspace !== 'history') { e.preventDefault(); cmd.selectAll(); return }
+      if (ctrl && !e.shiftKey && k === 'd' && !typing) { e.preventDefault(); s.select([]); return }
+      if (ctrl && !e.shiftKey && k === 'i') { e.preventDefault(); s.openDialog('import'); return }
       if (ctrl && e.key === ',') { e.preventDefault(); s.openDialog('settings'); return }
       if (ctrl && k === 'f') { e.preventDefault(); cmd.focusSearch(); return }
       if (e.key === 'F11') { e.preventDefault(); bridge.window('fullscreen'); return }
@@ -246,8 +251,6 @@ function useKeys(order: number[]) {
       if (ctrl && e.shiftKey && k === 'c') { e.preventDefault(); cmd.copyFields(); return }
       if (ctrl && e.shiftKey && k === 'v') { e.preventDefault(); cmd.pasteFields(false); return }
       if (ctrl && e.altKey && k === 'v') { e.preventDefault(); cmd.pasteFields(true); return }
-      if (ctrl && k === 'a') { e.preventDefault(); s.select(order, s.focusId ?? order[0] ?? null); return }
-      if (ctrl && k === 'd') { e.preventDefault(); s.select([]); return }
       if (ctrl && !e.shiftKey && k === 'n') { e.preventDefault(); cmd.newShoot(); return }
       if (ctrl || e.altKey) return
       if (/^[0-5]$/.test(e.key)) { cmd.setRating(Number(e.key)); return }

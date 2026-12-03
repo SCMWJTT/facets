@@ -12,7 +12,7 @@ import { confirm, openMenuAt } from './ui'
 import * as cmd from '../commands'
 import { SHORT_MAX, seriesLabel, seriesNumber } from '@shared/shortname'
 
-export function SeriesEditor({ id, compact = false }: { id: number; compact?: boolean }) {
+export function SeriesEditor({ id, compact = false, noMembers = false }: { id: number; compact?: boolean; noMembers?: boolean }) {
   const s = useStore((st) => st.series.find((x) => x.id === id))
   const byId = useStore((st) => st.byId)
   const ctx = useCtx()
@@ -26,7 +26,7 @@ export function SeriesEditor({ id, compact = false }: { id: number; compact?: bo
         onCommit={(v) => void act('updateSeries', s.id, { summary: v })} />
       <Commit label="Narrative (paragraphs; *italic*, **bold**, # headings, links)" value={s.narrative} multiline rows={compact ? 6 : 10}
         onCommit={(v) => void act('updateSeries', s.id, { narrative: v })} />
-      <Members s={s} members={members} ctx={ctx} />
+      {!noMembers && <Members s={s} members={members} ctx={ctx} />}
       <Supporting s={s} ctx={ctx} />
       <Places s={s} ctx={ctx} />
       <Derived s={s} members={members} ctx={ctx} />
@@ -41,7 +41,6 @@ export function SeriesEditor({ id, compact = false }: { id: number; compact?: bo
         <button className="btn small ghost" onClick={async () => {
           if (await confirm(`Retire "${s.title}"?`, `Its ID ${s.publicId} is kept in the registry and never reused. The photos are not affected. You can undo this.`, 'Retire', true)) {
             await act('retireSeries', s.id)
-            useStore.getState().set({ seriesTarget: null })
           }
         }}><Icon name="trash" size={13} />Retire</button>
       </div>
@@ -197,8 +196,20 @@ function Places({ s, ctx }: { s: Series; ctx: Ctx }) {
   )
 }
 
-function Members({ s, members, ctx }: { s: Series; members: PhotoRow[]; ctx: Ctx }) {
+/** A Series' photos by part, with cover, representative, featured and remove buttons on each thumbnail.
+ *  Used in the editor and, larger, as the middle pane of the Series module. */
+export function SeriesMembers({ id }: { id: number }) {
+  const s = useStore((st) => st.series.find((x) => x.id === id))
+  const byId = useStore((st) => st.byId)
+  const ctx = useCtx()
+  if (!s) return null
+  const members = s.members.map((m) => byId.get(m)).filter((p): p is PhotoRow => !!p)
+  return <Members s={s} members={members} ctx={ctx} big />
+}
+
+function Members({ s, members, ctx, big = false }: { s: Series; members: PhotoRow[]; ctx: Ctx; big?: boolean }) {
   const [drag, setDrag] = useState<number | null>(null)
+  const selected = useStore((st) => st.selected)
   const partOf = new Map(s.members.map((id, i) => [id, s.memberParts[i] ?? 1]))
   const move = (from: number, to: number): void => {
     if (from === to) return
@@ -239,22 +250,26 @@ function Members({ s, members, ctx }: { s: Series; members: PhotoRow[]; ctx: Ctx
               <button className="iconbtn small" title="Select this part's photos" onClick={() => useStore.getState().select(list.map((p) => p.id))}><Icon name="check" size={13} /></button>
               {part.no !== 1 && <button className="iconbtn small" title="Remove this part (its photos go back to part 1)" onClick={() => void act('removeSeriesPart', s.id, part.no)}><Icon name="x" size={13} /></button>}
             </div>
-            <div className="member-strip">
+            <div className={'member-strip' + (big ? ' big' : '')}>
               {list.map((p) => {
                 const u = thumbUrl(p.id, p.thumbVer)
                 const featured = s.featured.includes(p.id)
                 const rep = part.coverPhotoId === p.id
                 return (
-                  <div key={p.id} className={'mem' + (drag === p.id ? ' dragging' : '')} draggable
+                  <div key={p.id} className={'mem' + (drag === p.id ? ' dragging' : '') + (selected.has(p.id) ? ' sel' : '')} draggable
                     onDragStart={(e) => { setDrag(p.id); e.dataTransfer.setData('text/plain', String(p.id)) }}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (drag !== null) move(drag, p.id); setDrag(null) }}
                     onDragEnd={() => setDrag(null)}
                     title={`${p.title || p.rawKey}${p.shootId ? ` · ${ctx.shoots.get(p.shootId)?.code}` : ''}${rep ? ' · representative of this part' : ''}`}
-                    onDoubleClick={() => { const st = useStore.getState(); st.setSource({ kind: 'series', id: s.id }); st.select([p.id], p.id) }}>
+                    onClick={(e) => { const st = useStore.getState(); if (e.ctrlKey || e.metaKey) { const n = new Set(st.selected); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); st.select(n, p.id) } else st.select([p.id], p.id) }}
+                    onDoubleClick={() => { const st = useStore.getState(); st.set({ seriesTarget: s.id }); st.setSource({ kind: 'series', id: s.id }); st.select([p.id], p.id) }}>
                     {u ? <img src={u} alt="" draggable={false} /> : <div className="ph" />}
                     {s.coverPhotoId === p.id && <span className="cover-mark" title="Series cover">Cover</span>}
                     {multi && rep && <span className="rep-mark" title="Representative photo of this part (shown on the map)">Rep</span>}
+                    {multi && <span className="part-mark" title={`Part ${part.no}${part.label ? ` · ${part.label}` : ''}`}>P{part.no}</span>}
+                    {featured && <span className="feat-mark" title="Featured"><Icon name="star" size={9} fill stroke={0} /></span>}
+                    {big && <span className="mem-cap">{p.title || p.publicId || p.rawKey}</span>}
                     <div className="mem-tools">
                       <button title="Make this the Series cover" onClick={() => void act('updateSeries', s.id, { coverPhotoId: p.id })}><Icon name="image" size={11} /></button>
                       <button className={rep ? 'on' : ''} title="Make this the representative photo of this part (shown on the map)" onClick={() => void act('updateSeriesPart', s.id, part.no, { coverPhotoId: p.id })}><Icon name="pinFill" size={11} fill stroke={0} /></button>
@@ -357,20 +372,21 @@ function SeriesHistory({ id }: { id: number }) {
   )
 }
 
-/** The inspector's Series tab when photos are the target: the wider Series each photo belongs to. */
-export function PhotoSeriesTab({ photos }: { photos: PhotoRow[] }) {
+/** The inspector's Series tab (0.5.0): edits the whole Series the selection belongs to and stays on it while you click
+ *  photos inside it. When the selection is in several Series, chips at the top choose which one. */
+export function PhotoSeriesTab({ photos, seriesId }: { photos: PhotoRow[]; seriesId: number | null }) {
   const series = useStore((st) => st.series)
-  const byId = useStore((st) => st.byId)
   const ctx = useCtx()
   const ids = photos.map((p) => p.id)
   const counts = new Map<number, number>()
   for (const p of photos) for (const sid of p.series) counts.set(sid, (counts.get(sid) ?? 0) + 1)
   const addMenu = (el: HTMLElement): void =>
     openMenuAt(el, [
-      { label: 'New Series from these photos…', icon: 'plus', key: 'Ctrl+Shift+N', onClick: cmd.newSeries },
+      { label: 'New Series from these photos…', icon: 'plus', key: 'Ctrl+Shift+N', onClick: cmd.newSeries, disabled: !ids.length },
       ...(series.length ? [{ sep: true } as const, { head: 'Add to an existing Series' }] : []),
       ...series.map((x) => ({
         label: `${seriesLabel(x)} · ${x.title}`,
+        disabled: !ids.length,
         sub: () => [
           ...x.parts.map((pt) => ({ label: `Part ${pt.no}${pt.label ? ` · ${pt.label}` : ''} (${pt.count})`, onClick: (): void => void act('addToSeries', x.id, ids, pt.no) })),
           { sep: true } as const,
@@ -378,71 +394,52 @@ export function PhotoSeriesTab({ photos }: { photos: PhotoRow[] }) {
         ]
       }))
     ])
+  const x = seriesId !== null ? ctx.series.get(seriesId) : undefined
+  const inIt = x ? ids.filter((id) => x.members.includes(id)) : []
+  const partOf = x ? new Map(x.members.map((id, i) => [id, x.memberParts[i] ?? 1])) : new Map<number, number>()
+  const myParts = [...new Set(inIt.map((id) => partOf.get(id)).filter((v): v is number => v !== undefined))]
   return (
     <>
-      <div className="row"><span className="grow muted" style={{ fontSize: 12 }}>{counts.size ? `${photos.length === 1 ? 'This photo is' : 'These photos are'} part of ${counts.size === 1 ? 'a wider Series' : `${counts.size} Series`}.` : 'A photo may be in several Series when the editorial purpose differs.'}</span>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        {[...counts.keys()].length > 1 && [...counts.entries()].map(([sid, n]) => {
+          const y = ctx.series.get(sid)
+          if (!y) return null
+          return (
+            <button key={sid} className={'ser-chip' + (sid === seriesId ? ' on' : '')} title={`${y.title} · ${n} of the selected photos`} onClick={() => useStore.getState().set({ seriesTarget: sid })}>
+              <span className="mono">SER-{seriesNumber(y.publicId)}</span> {y.shortName}<span className="n">{n}</span>
+            </button>
+          )
+        })}
+        <span className="grow" />
         <button className="btn small" onClick={(e) => addMenu(e.currentTarget)}><Icon name="plus" size={13} />Add to Series</button>
       </div>
-      {counts.size === 0 && <div className="muted">Not in any Series.</div>}
-      {[...counts.entries()].map(([sid, n]) => {
-        const x = ctx.series.get(sid)
-        if (!x) return null
-        const pn = x.primaryNodeId !== null ? ctx.nodeById.get(x.primaryNodeId) : undefined
-        const t = pn ? ctx.trees.find((tt) => tt.id === pn.treeId) : undefined
-        const partOf = new Map(x.members.map((id, i) => [id, x.memberParts[i] ?? 1]))
-        const myParts = [...new Set(ids.map((id) => partOf.get(id)).filter((v): v is number => v !== undefined))]
-        const cover = x.coverPhotoId ?? x.members[0]
-        const cp = cover ? byId.get(cover) : undefined
-        const cu = cp ? thumbUrl(cp.id, cp.thumbVer) : null
-        return (
-          <div key={sid} className="sercard">
-            <div className="sercard-head">
-              {cu ? <img src={cu} alt="" /> : <div className="ph" />}
-              <div className="grow" style={{ minWidth: 0 }}>
-                <div className="sercard-label"><span className="mono">SER-{seriesNumber(x.publicId)}</span> {x.shortName}</div>
-                <div className="t1">{x.title}</div>
-                <div className="muted" style={{ fontSize: 11.5 }}>
-                  {x.members.length} photo{x.members.length === 1 ? '' : 's'}{x.parts.length > 1 ? ` in ${x.parts.length} parts` : ''} · {x.privacy}
-                  {n < photos.length ? ` · ${n} of the ${photos.length} selected` : ''}
-                </div>
-              </div>
-            </div>
-            <div className="kv" style={{ gridTemplateColumns: '78px 1fr', fontSize: 12 }}>
-              <div>Primary</div>
-              <div>{pn ? <span style={{ color: t ? facetColor(t.key) : undefined }}>{t?.name} › {pathLabel(pn.id, ctx.nodeById).split(' › ').slice(-2).join(' › ')}</span> : <span className="muted">not chosen</span>}</div>
-              {x.secondary.length > 0 && <><div>Secondary</div><div>{x.secondary.map((nid) => ctx.nodeById.get(nid)?.label).join(', ')}</div></>}
-              {x.parts.length > 1 && <><div>{ids.length === 1 ? 'This photo' : 'Selected'}</div><div>{myParts.map((no) => { const pt = x.parts.find((q) => q.no === no); return `Part ${no}${pt?.label ? ` · ${pt.label}` : ''}` }).join(', ')}</div></>}
-            </div>
-            {x.summary && <div className="sercard-sum">{x.summary}</div>}
-            {x.parts.length > 1 && (
-              <div className="sercard-parts">
-                {x.parts.map((pt) => {
-                  const rp = pt.coverPhotoId ? byId.get(pt.coverPhotoId) : undefined
-                  const ru = rp ? thumbUrl(rp.id, rp.thumbVer) : null
-                  return (
-                    <button key={pt.no} className={'spart' + (myParts.includes(pt.no) ? ' mine' : '')} title={`Select part ${pt.no}${pt.label ? ` · ${pt.label}` : ''}`}
-                      onClick={() => useStore.getState().select(x.members.filter((id) => partOf.get(id) === pt.no))}>
-                      {ru ? <img src={ru} alt="" /> : <span className="ph" />}
-                      <span className="spart-n">{pt.no}</span>
-                      <span className="spart-c">{pt.count}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <button className="btn small" onClick={() => useStore.getState().setSource({ kind: 'series', id: sid })}><Icon name="image" size={13} />Show Series</button>
-              <button className="btn small ghost" onClick={() => useStore.getState().select(x.members)}><Icon name="check" size={13} />Select all</button>
-              <button className="btn small ghost" onClick={() => cmd.editSeries(sid, false)}><Icon name="pencil" size={13} />Edit</button>
-              {x.parts.length > 1 && (
-                <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, x.parts.map((pt) => ({ label: `Move to part ${pt.no}${pt.label ? ` · ${pt.label}` : ''}`, onClick: () => void act('setSeriesMemberPart', sid, ids, pt.no) })))}>Move to part…</button>
-              )}
+      {!x ? (
+        <div className="muted">{photos.length ? (photos.length === 1 ? 'This photo is' : 'These photos are') + ' not in any Series. Use Add to Series, or press Ctrl+Shift+N to start a new one.' : 'Select photos, or choose a Series in the navigator.'}</div>
+      ) : (
+        <>
+          {photos.length > 0 && (
+            <div className="sel-in-series">
+              <span>
+                {inIt.length === photos.length
+                  ? `${photos.length === 1 ? 'The selected photo is' : `All ${photos.length} selected photos are`} in this Series`
+                  : `${inIt.length} of the ${photos.length} selected photos are in this Series`}
+                {x.parts.length > 1 && myParts.length ? ` · ${myParts.map((no) => `Part ${no}`).join(', ')}` : ''}
+              </span>
               <span className="grow" />
-              <button className="iconbtn" title="Remove the selected photos from this Series" onClick={() => void act('removeFromSeries', sid, ids)}><Icon name="x" size={13} /></button>
+              {x.parts.length > 1 && inIt.length > 0 && (
+                <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, x.parts.map((pt) => ({ label: `Move to part ${pt.no}${pt.label ? ` · ${pt.label}` : ''}`, onClick: () => void act('setSeriesMemberPart', x.id, inIt, pt.no) })))}>Move to part…</button>
+              )}
+              {inIt.length < photos.length && <button className="btn small ghost" onClick={() => void act('addToSeries', x.id, ids.filter((id) => !inIt.includes(id)), 1)}>Add the others</button>}
+              {inIt.length > 0 && <button className="iconbtn" title="Remove the selected photos from this Series" onClick={() => void act('removeFromSeries', x.id, inIt)}><Icon name="x" size={13} /></button>}
             </div>
+          )}
+          <div className="row" style={{ gap: 6 }}>
+            <button className="btn small ghost" onClick={() => cmd.showSeriesInLibrary(x.id)}><Icon name="image" size={13} />Show its photos in the Library</button>
+            <button className="btn small ghost" onClick={() => cmd.openSeriesModule(x.id)}><Icon name="series" size={13} />Open in the Series module</button>
           </div>
-        )
-      })}
+          <SeriesEditor id={x.id} compact />
+        </>
+      )}
     </>
   )
 }
