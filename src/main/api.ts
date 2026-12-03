@@ -1,6 +1,6 @@
 declare const __BUILD_DATE__: string
 // Every request from the interface arrives here. Mutating calls run as one action and return a delta.
-import { BrowserWindow, dialog, shell, app } from 'electron'
+import { BrowserWindow, dialog, shell, app, net, safeStorage } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import type { ActionResult, AppInfo, DuplicateChoice, FieldEdit, LocationState, TNode, Tree, PasteSpec, SeriesPatch, Settings, Shoot } from '@shared/types'
@@ -15,6 +15,29 @@ import * as B from './services/backup'
 import { writeSidecars } from './services/sidecar'
 import type { SidecarReport } from '@shared/types'
 import type { EditableField } from '@shared/types'
+import type { CheckLine, SiteContents, SitePatch } from '@shared/types'
+import * as W from './services/sites'
+import { KeyStore, KEY_NAMES, type KeyName } from './services/keystore'
+import { GitHub, testGitHub, readSiteContents } from './services/publish/github'
+import { R2, testR2 } from './services/publish/r2'
+import type { FetchFn } from './services/publish/net'
+
+/** Electron's network stack (follows Windows proxy settings). */
+const netFetch: FetchFn = (url, init) => net.fetch(url, init as never)
+
+let keyStore: KeyStore | null = null
+/** Website access keys, encrypted by Windows, in %APPDATA%\Facets\sites-keys.json. */
+export function keys(): KeyStore {
+  if (!keyStore) {
+    keyStore = new KeyStore(path.join(app.getPath('userData'), 'sites-keys.json'), {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (t) => safeStorage.encryptString(t).toString('base64'),
+      decrypt: (b) => safeStorage.decryptString(Buffer.from(b, 'base64'))
+    })
+    W.setKeyReader((lib, site) => keyStore!.state(lib, site))
+  }
+  return keyStore
+}
 
 interface Prefs {
   recent: string[]
@@ -218,6 +241,7 @@ export class Api {
   }
 
   snapshot() {
+    keys()
     return C.snapshot(this.need())
   }
 
@@ -683,6 +707,106 @@ export class Api {
     out.touchedTables.add('sets')
     const message = `Redone: ${out.value}`
     return { ok: true, message, delta: C.deltaFor(lib, out, message) }
+  }
+
+  // ------------------------------------------------ websites (0.6.0)
+
+  private site(id: number) {
+    const s = W.readSites(this.need()).find((x) => x.id === id)
+    if (!s) throw new Error('That site no longer exists.')
+    return s
+  }
+
+  createSite(name: string, patch: SitePatch = {}): ActionResult {
+    keys()
+    return this.act('New site', (tx, lib) => W.createSite(tx, lib, name, patch), () => `Site ${name.trim()} added`)
+  }
+
+  updateSite(id: number, patch: SitePatch): ActionResult {
+    keys()
+    const before = this.site(id)
+    const res = this.act('Edit site', (tx, lib) => W.updateSite(tx, lib, id, patch), () => `${patch.name?.trim() || before.name} saved`)
+    const after = this.site(id)
+    if (after.key !== before.key) {
+      keys().rename(this.need().libraryId, before.key, after.key)
+      res.delta = { ...res.delta!, sites: W.readSites(this.need()) }
+    }
+    return res
+  }
+
+  retireSite(id: number, retired: boolean): ActionResult {
+    keys()
+    const s = this.site(id)
+    return this.act(retired ? 'Retire site' : 'Bring back site', (tx) => W.setSiteRetired(tx, id, retired), () => `${s.name} ${retired ? 'retired' : 'brought back'}`)
+  }
+
+  /** Save one access key for a site (encrypted on this computer; the library never sees it). */
+  setSiteKey(id: number, name: KeyName, value: string): ActionResult {
+    if (!KEY_NAMES.includes(name)) throw new Error('Unknown key.')
+    const lib = this.need()
+    const s = this.site(id)
+    keys().set(lib.libraryId, s.key, name, value)
+    return { ok: true, message: 'Key saved (encrypted on this computer)', delta: { sites: W.readSites(lib), canUndo: lib.undoLabel(), canRedo: lib.redoLabel() } }
+  }
+
+  removeSiteKey(id: number, name: KeyName): ActionResult {
+    const lib = this.need()
+    const s = this.site(id)
+    keys().remove(lib.libraryId, s.key, name)
+    return { ok: true, message: 'Key removed from this computer', delta: { sites: W.readSites(lib), canUndo: lib.undoLabel(), canRedo: lib.redoLabel() } }
+  }
+
+  private github(id: number): GitHub | null {
+    const s = this.site(id)
+    const token = keys().get(this.need().libraryId, s.key, 'github')
+    if (!token || !s.config.repo) return null
+    return new GitHub(s.config.repo, s.config.branch, token, netFetch)
+  }
+
+  /** Test connection: GitHub and the image store, one plain line per check. */
+  async testSite(id: number): Promise<{ github: CheckLine[]; images: CheckLine[] }> {
+    const s = this.site(id)
+    const lib = this.need()
+    const github: CheckLine[] = []
+    if (!s.config.repo) github.push({ ok: false, text: 'No repository set (for example SCMWJTT/photo).' })
+    else if (!keys().get(lib.libraryId, s.key, 'github')) github.push({ ok: false, text: 'No GitHub access key saved yet.' })
+    else github.push(...(await testGitHub(this.github(id)!)))
+    const images: CheckLine[] = []
+    if (s.config.imageStore === 'repository') images.push({ ok: null, text: 'Images are kept in the site repository (no image store to test).' })
+    else {
+      const idv = keys().get(lib.libraryId, s.key, 'r2Id')
+      const secret = keys().get(lib.libraryId, s.key, 'r2Secret')
+      const missing = [!s.config.endpoint && 'S3 address', !s.config.bucket && 'bucket', !idv && 'Access Key ID', !secret && 'Secret Access Key'].filter(Boolean)
+      if (missing.length) images.push({ ok: false, text: `Image store not ready: ${missing.join(', ')} missing.` })
+      else images.push(...(await testR2(new R2({ endpoint: s.config.endpoint, bucket: s.config.bucket, accessKeyId: idv!, secretAccessKey: secret! }, netFetch), s.config.folder, s.config.publicBase, netFetch)))
+    }
+    lib.log(`Test connection for ${s.key}: ${[...github, ...images].map((l) => (l.ok === false ? 'FAIL ' : '') + l.text).join(' | ')}`)
+    return { github, images }
+  }
+
+  /** What the site holds now, read straight from its repository. */
+  async siteContents(id: number): Promise<SiteContents> {
+    const gh = this.github(id)
+    if (!gh) return { read: false, message: 'Set the repository and save a GitHub access key first.', latest: null, publishedAt: null, photos: 0, images: 0, series: [], albums: [], history: [] }
+    return readSiteContents(gh)
+  }
+
+  tickPhotos(siteId: number, ids: number[], on: boolean): ActionResult {
+    const s = this.site(siteId)
+    return this.act(on ? `Publish on ${s.name}` : `Stop publishing on ${s.name}`, (tx, lib) => W.tickPhotos(tx, lib, siteId, ids, on),
+      (n) => `${n} photo${n === 1 ? '' : 's'} ${on ? 'ticked for' : 'unticked from'} ${s.name}`, ids.length)
+  }
+
+  tickSeries(siteId: number, ids: number[], on: boolean): ActionResult {
+    const s = this.site(siteId)
+    return this.act(on ? `Publish Series on ${s.name}` : `Stop publishing Series on ${s.name}`, (tx, lib) => W.tickSeries(tx, lib, siteId, ids, on),
+      (n) => `${n} Series ${on ? 'ticked for' : 'unticked from'} ${s.name}`)
+  }
+
+  tickSet(siteId: number, setId: number, on: boolean): ActionResult {
+    const s = this.site(siteId)
+    return this.act(on ? `Tick Set for ${s.name}` : `Untick Set from ${s.name}`, (tx, lib) => W.tickSet(tx, lib, siteId, setId, on),
+      (n) => `${n} photo${n === 1 ? '' : 's'} of the Set ${on ? 'ticked for' : 'unticked from'} ${s.name}`)
   }
 
   saveSettings(patch: Partial<Settings>): ActionResult {

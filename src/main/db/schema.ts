@@ -466,6 +466,61 @@ export const MIGRATIONS: string[] = [
     UNIQUE (series_id, part_no)
   );
   ALTER TABLE series_members ADD COLUMN part_no INTEGER NOT NULL DEFAULT 1;
+  `,
+  // ---- 4 (0.6.0): publishing to websites. Adds columns and tables only.
+  //   photo_sites / series_sites: a row exists while a photo or Series is ticked for a site or is live there.
+  //   ticked = chosen directly; state = selected (never live) | published (live) | withdrawn.
+  `
+  ALTER TABLE photo_sites ADD COLUMN ticked INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE photo_sites ADD COLUMN live_hash TEXT;
+  ALTER TABLE photo_sites ADD COLUMN live_image_hash TEXT;
+  ALTER TABLE photo_sites ADD COLUMN live_publish TEXT;
+  ALTER TABLE series_sites ADD COLUMN ticked INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE series_sites ADD COLUMN live_hash TEXT;
+  ALTER TABLE series_sites ADD COLUMN live_publish TEXT;
+  CREATE INDEX IF NOT EXISTS photo_sites_site ON photo_sites(site_id);
+  CREATE INDEX IF NOT EXISTS series_sites_site ON series_sites(site_id);
+  CREATE TABLE publishes (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL,
+    publish_id TEXT NOT NULL,                    -- P-0007, per site
+    created_at TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'building',      -- building | uploading | sending | processing | live | failed | rolled_back | rollback | by_hand
+    counts TEXT NOT NULL DEFAULT '{}',
+    note TEXT NOT NULL DEFAULT '',
+    commit_sha TEXT,
+    site_commit_sha TEXT,
+    report_url TEXT,
+    error TEXT,
+    rollback_of TEXT,
+    delivery_folder TEXT,
+    UNIQUE (site_id, publish_id)
+  );
+  CREATE TABLE publish_items (
+    id INTEGER PRIMARY KEY,
+    publish_id INTEGER NOT NULL,                 -- publishes.id
+    kind TEXT NOT NULL,                          -- photo | series
+    public_id TEXT NOT NULL,
+    change TEXT NOT NULL,                        -- new | changed | removed
+    hash TEXT
+  );
+  CREATE INDEX publish_items_publish ON publish_items(publish_id);
+  -- Feature tags: which photos are used in a long-form Feature written in the site repository.
+  CREATE TABLE features (
+    id INTEGER PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    retired INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE photo_features (
+    id INTEGER PRIMARY KEY,
+    photo_id INTEGER NOT NULL,
+    feature_id INTEGER NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (photo_id, feature_id)
+  );
   `
 ]
 

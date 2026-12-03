@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, Settings, Shoot, Snapshot } from '@shared/types'
+import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, Settings, Shoot, Site, Snapshot } from '@shared/types'
 
 export type Source =
   | { kind: 'all' }
@@ -209,6 +209,7 @@ export interface LibState {
   series: Series[]
   sets: PhotoSet[]
   imports: ImportRecord[]
+  sites: Site[]
   settings: Settings | null
   canUndo: string | null
   canRedo: string | null
@@ -287,6 +288,7 @@ export const useStore = create<LibState>((set, get) => ({
   series: [],
   sets: [],
   imports: [],
+  sites: [],
   settings: null,
   canUndo: null,
   canRedo: null,
@@ -326,6 +328,7 @@ export const useStore = create<LibState>((set, get) => ({
       series: s.series,
       sets: s.sets,
       imports: s.imports,
+      sites: s.sites ?? [],
       settings: s.settings,
       canUndo: s.canUndo,
       canRedo: s.canRedo,
@@ -359,6 +362,7 @@ export const useStore = create<LibState>((set, get) => ({
     if (d.series) patch.series = d.series
     if (d.sets) patch.sets = d.sets
     if (d.imports) patch.imports = d.imports
+    if (d.sites) patch.sites = d.sites
     if (d.settings) patch.settings = d.settings
     set(patch)
   },

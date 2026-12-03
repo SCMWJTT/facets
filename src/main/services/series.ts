@@ -42,6 +42,8 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
   const featured = group('SELECT series_id AS s, photo_id AS v FROM series_featured ORDER BY series_id, position')
   const supporting = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role IN ('supporting', 'secondary') ORDER BY id")
   const places = group('SELECT series_id AS s, node_id AS v FROM series_places ORDER BY id')
+  const sites = group('SELECT series_id AS s, site_id AS v FROM series_sites WHERE ticked = 1 ORDER BY site_id')
+  const sitesLive = group("SELECT series_id AS s, site_id AS v FROM series_sites WHERE state = 'published' ORDER BY site_id")
   return rows.map((r) => {
     const id = r.id as number
     const mem = members.get(id) ?? []
@@ -86,7 +88,9 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
       secondary: secondary.get(id) ?? [],
       featured: featured.get(id) ?? [],
       supporting: supporting.get(id) ?? [],
-      places: places.get(id) ?? []
+      places: places.get(id) ?? [],
+      sites: sites.get(id) ?? [],
+      sitesLive: sitesLive.get(id) ?? []
     }
   })
 }

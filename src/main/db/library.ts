@@ -57,8 +57,13 @@ export class LockedError extends Error {}
  * Records every change made inside one user operation so it can be undone and shown in history.
  * All writes to catalogue data go through this class.
  */
+/** Link tables whose changes do not count as editing the photo itself (its "modified" time stays put). */
+const NOT_CONTENT = new Set(['photo_sites'])
+
 export class Tx {
   touchedPhotos = new Set<number>()
+  /** Photos whose content changed (drives "changed since publish"); a subset of touchedPhotos. */
+  modifiedPhotos = new Set<number>()
   touchedTables = new Set<string>()
   private stmts = new Map<string, Database.Statement>()
   private insChange: Database.Statement
@@ -83,7 +88,10 @@ export class Tx {
 
   private note(tbl: string, photoId: number | null): void {
     this.touchedTables.add(tbl)
-    if (photoId !== null && photoId !== undefined) this.touchedPhotos.add(photoId)
+    if (photoId !== null && photoId !== undefined) {
+      this.touchedPhotos.add(photoId)
+      if (!NOT_CONTENT.has(tbl)) this.modifiedPhotos.add(photoId)
+    }
   }
 
   /** Set one field on one row. Returns true if the value changed. */
@@ -361,7 +369,7 @@ export class Library {
       if (changed === 0) {
         this.db.prepare('DELETE FROM operations WHERE id = ?').run(tx.opId)
       } else {
-        this.touchModified(tx.touchedPhotos)
+        this.touchModified(tx.modifiedPhotos)
         this.db
           .prepare('UPDATE operations SET targets = ?, result = ? WHERE id = ?')
           .run(
@@ -440,6 +448,7 @@ export class Library {
       new_value: string | null
     }[]
     const touchedPhotos = new Set<number>()
+    const modifiedPhotos = new Set<number>()
     const touchedTables = new Set<string>()
     const insertRow = (tbl: string, row: Record<string, unknown>): void => {
       const cols = Object.keys(row)
@@ -450,7 +459,10 @@ export class Library {
     this.db.transaction(() => {
       for (const c of changes) {
         touchedTables.add(c.tbl)
-        if (c.photo_id !== null) touchedPhotos.add(c.photo_id)
+        if (c.photo_id !== null) {
+          touchedPhotos.add(c.photo_id)
+          if (!NOT_CONTENT.has(c.tbl)) modifiedPhotos.add(c.photo_id)
+        }
         if (c.op === 'set') {
           const v = unjson(backwards ? c.old_value : c.new_value)
           this.db.prepare(`UPDATE ${c.tbl} SET ${c.field} = ? WHERE id = ?`).run(v as never, c.row_id)
@@ -461,7 +473,7 @@ export class Library {
         }
       }
       this.db.prepare('UPDATE operations SET undone = ? WHERE id = ?').run(backwards ? 1 : 0, opId)
-      this.touchModified(touchedPhotos)
+      this.touchModified(modifiedPhotos)
     })()
     const label = this.opLabel(opId) ?? ''
     return { value: label, touchedPhotos, touchedTables, opId }

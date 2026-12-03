@@ -82,7 +82,9 @@ export interface PhotoRow {
   privateNodes: number[] // the subset of nodes assigned in the Private domain
   sets: number[]
   series: number[]
-  sites: number[] // sites the photo has been published to
+  sites: number[] // sites the photo is live on (published there)
+  siteTicks: number[] // 0.6.0: sites the photo is ticked for directly
+  siteChanged: number[] // 0.6.0: live sites where the photo changed since it was published
 }
 
 /** Editable photo fields and their database columns. */
@@ -204,7 +206,8 @@ export interface Series {
   secondary: number[] // up to two Secondary Facet keywords, ranked below the Primary
   memberParts: number[] // part number of each member, in the same order as members
   parts: SeriesPart[] // always at least part 1
-
+  sites: number[] // 0.6.0: sites the Series is ticked for
+  sitesLive: number[] // 0.6.0: sites the Series is live on
 }
 
 /** Fields of a Series the editor can change. */
@@ -314,6 +317,76 @@ export interface LibraryInfo {
   photoCount: number
 }
 
+// ---------------------------------------------------------------- websites (0.6.0)
+
+export type ImageStore = 'r2' | 'repository'
+export type SizesPreset = 'standard' | 'large' | 'custom'
+export const SIZE_PRESETS: Record<Exclude<SizesPreset, 'custom'>, { label: string; sizes: number[] }> = {
+  standard: { label: 'Standard (2000, 1200, 600 px)', sizes: [2000, 1200, 600] },
+  large: { label: 'Large (3000, 1600, 800 px)', sizes: [3000, 1600, 800] }
+}
+/** Position accuracy choices: decimals of latitude and longitude. */
+export const ACCURACY: [number, string][] = [
+  [6, 'Full accuracy (as recorded)'],
+  [3, 'About 100 m (3 decimals)'],
+  [2, 'About 1 km (2 decimals)']
+]
+
+/** Everything a site needs except its keys (keys live encrypted on this computer, never in the library). */
+export interface SiteConfig {
+  url: string // https://fotografia.cynmark.app
+  repo: string // SCMWJTT/photo
+  branch: string // main
+  localRepo: string // optional: the site's folder on this computer (default for Save to folder)
+  imageStore: ImageStore
+  bucket: string // cynmark-images
+  folder: string // fotografia
+  publicBase: string // https://img.cynmark.app/fotografia
+  endpoint: string // https://<account>.r2.cloudflarestorage.com
+  sizesPreset: SizesPreset
+  sizes: number[]
+  quality: number
+  elevation: boolean
+  askBeforeRemoving: boolean
+}
+
+export interface SiteKeyState {
+  github: string | null // last four characters of the saved key, or null when none
+  r2Id: string | null
+  r2Secret: string | null
+}
+
+export interface Site {
+  id: number
+  key: string // fotografia
+  name: string // Fotografia
+  decimals: number // 6, 3 or 2
+  trees: string[] // tree keys to publish; empty = all Facet trees
+  retired: boolean
+  config: SiteConfig
+  keys: SiteKeyState
+}
+
+export type SitePatch = Partial<Pick<Site, 'key' | 'name' | 'decimals' | 'trees'>> & { config?: Partial<SiteConfig> }
+
+export interface CheckLine {
+  ok: boolean | null // null = not checked or not applicable
+  text: string
+}
+
+/** What a site currently holds, read from its repository. */
+export interface SiteContents {
+  read: boolean // false when the site could not be read
+  message: string
+  latest: string | null
+  publishedAt: string | null
+  photos: number
+  images: number
+  series: { id: string; label: string; title: string; parts: { no: number; label: string; count: number }[]; count: number }[]
+  albums: { tree: string; name: string; nodes: { id: string; label: string; depth: number; photoCount: number }[] }[]
+  history: { id: string; at: string; added: number; changed: number; removed: number; rollbackOf: unknown }[]
+}
+
 export interface Snapshot {
   photos: PhotoRow[]
   trees: Tree[]
@@ -323,6 +396,7 @@ export interface Snapshot {
   sets: PhotoSet[]
   imports: ImportRecord[]
   settings: Settings
+  sites: Site[]
   canUndo: string | null
   canRedo: string | null
 }
@@ -338,6 +412,7 @@ export interface Delta {
   sets?: PhotoSet[]
   imports?: ImportRecord[]
   settings?: Settings
+  sites?: Site[]
   full?: boolean // the interface should reload everything
   canUndo: string | null
   canRedo: string | null

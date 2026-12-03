@@ -424,7 +424,6 @@ function Locate({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
   const [eleText, setEleText] = useState('')
   useEffect(() => setEleText(ele.value === null ? '' : String(Math.round(ele.value * 10) / 10)), [idKey, ele.value])
   const precision = shared(photos, (p) => p.precision)
-  const showEle = shared(photos, (p) => p.showElevation)
   const locState = shared(photos, (p) => p.locationState)
   const hasCamera = photos.some((p) => p.camLat !== null)
   const locH = ctx.trees.find((h) => h.hasPosition)
@@ -496,18 +495,20 @@ function Locate({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
         </div>
         <div className="grow">
-          <div className="label">Publishing precision</div>
+          <div className="label" title="How the position is published on websites. Site setting: at the accuracy chosen for each site in Settings › Sites (elevation too, when the site publishes it).">Position on websites</div>
           <div className="seg">
-            {(['exact', 'rounded', 'approximate', 'hidden'] as const).map((v) => (
-              <button key={v} className={precision.value === v ? 'on' : ''} onClick={() => void act('editFields', ids, [{ field: 'precision', value: v }], 'Precision')}>
-                {v.charAt(0).toUpperCase() + v.slice(1)}
-              </button>
-            ))}
+            {([['rounded', 'Site setting'], ['approximate', 'Approximate'], ['hidden', 'Hidden']] as const).map(([v, l]) => {
+              const cur = precision.value === 'exact' ? 'rounded' : precision.value
+              return (
+                <button key={v} className={!precision.mixed && cur === v ? 'on' : ''}
+                  title={v === 'rounded' ? "Published at the site's accuracy" : v === 'approximate' ? "Published at the photo's Location entry, not its own position" : 'No position published'}
+                  onClick={() => void act('editFields', ids, [{ field: 'precision', value: v }], 'Position on websites')}>
+                  {l}
+                </button>
+              )
+            })}
           </div>
         </div>
-      </div>
-      <div>
-        <label className="check"><input type="checkbox" checked={!!showEle.value} ref={(el) => { if (el) el.indeterminate = showEle.mixed }} onChange={(e) => void act('editFields', ids, [{ field: 'showElevation', value: e.target.checked }], 'Show elevation')} />Publish elevation</label>
       </div>
       <div>
         <div className="label">Location state {locState.mixed && <span className="hint">multiple values</span>}</div>

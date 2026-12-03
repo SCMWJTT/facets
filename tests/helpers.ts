@@ -22,3 +22,11 @@ export async function makeJpeg(file: string, tags: Record<string, unknown>, colo
     await et.end()
   }
 }
+
+/** Undo the format-4 (0.6.0) additions in a closed library file, so it looks like a 0.4/0.5 library. */
+export function stripFormat4(db: import('better-sqlite3').Database): void {
+  for (const c of ['ticked', 'live_hash', 'live_image_hash', 'live_publish']) db.exec(`ALTER TABLE photo_sites DROP COLUMN ${c}`)
+  for (const c of ['ticked', 'live_hash', 'live_publish']) db.exec(`ALTER TABLE series_sites DROP COLUMN ${c}`)
+  for (const t of ['publishes', 'publish_items', 'features', 'photo_features']) db.exec(`DROP TABLE ${t}`)
+  db.exec('DROP INDEX IF EXISTS photo_sites_site; DROP INDEX IF EXISTS series_sites_site')
+}
