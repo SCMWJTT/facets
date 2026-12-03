@@ -2,7 +2,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-Last updated: 3 December 2026, after release **0.5.0**.
+Last updated: 3 December 2026, after release **0.5.0** and the 0.6.0 publishing specification.
 © Cynmark Systems Limited.
 
 ---
@@ -32,7 +32,7 @@ Last updated: 3 December 2026, after release **0.5.0**.
 
 All five installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.5.0`).
 
-**Agreed next build: 0.6.0, export to websites** (stage 7 in the brief). See section 10. (It was 0.5.0 until the owner's UI notes were done first.)
+**Agreed next build: 0.6.0, publishing to websites** (stage 7 in the brief), fully specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md`. See section 10.
 
 Tests: **53 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
 
@@ -234,6 +234,8 @@ Tables: `meta settings photos photo_fts photo_rtree shoots series series_members
 | Date | Decision |
 |---|---|
 | 3 Dec 2026 | Owner's UI notes built first as 0.5.0; website export moves to 0.6.0 |
+| 3 Dec 2026 | Website content types: Albums, Series (Atlas = their map view), Features (written in the site repository, not in Facets) |
+| 3 Dec 2026 | Publishing: per-site tick, no Ready step, Facets makes all files and commits them to GitHub itself, every publish can be rolled back; written as a reusable standard (Web_Content_Standard.md, also in SCMWJTT/photo) |
 | 3 Dec 2026 | Series stays a tab beside Details/Locate/Shoot and edits the whole Series; it must not swap back when photos are clicked |
 | 3 Dec 2026 | Quick keywords: comma-separated box in Details → Subject › Unsorted, moved or merged later |
 | 3 Dec 2026 | Select Inverse wanted often; Select All / Inverse act on whatever is displayed |
@@ -276,25 +278,22 @@ Acceptance scenarios still to prove: 6 (privacy leak test), 7, 9 (100k map), 10 
 
 ---
 
-## 10. Next build: 0.6.0, export to websites
+## 10. Next build: 0.6.0, publishing to websites
 
-Agreed with the owner on 1 Dec 2026 ("Exports first"); moved from 0.5.0 to 0.6.0 on 3 Dec 2026 when his UI notes were done first. Build from brief §22 plus the decisions above.
+**Specified on 3 Dec 2026. Build from [Facets_0.6_Publishing_Spec.md](Facets_0.6_Publishing_Spec.md) and [Web_Content_Standard.md](Web_Content_Standard.md).** They replace the earlier export plan (brief §22 and the list that stood here) wherever they differ.
 
-**New target site: Fotografia** (`SCMWJTT/photo`, fotografia.cynmark.app), successor to Natura. Read its `docs/04_Content_Workflow_Series_and_Sidecars.md` before building: the owner drops one export folder into that repo's `incoming/` and pushes with GitHub Desktop; a GitHub Action ingests it. Its section 5.1 lists what the site asks of this export: **images in the export named by Photo ID** (`images/ASHW-00001.jpg`, long edge ≥ 2000 px, sRGB, GPS and camera serial stripped, copyright/creator kept), node descriptions and covers in `facets.json`, per-part data, content hashes per photo, stable sort keys, old slugs and names in `withdrawn.json`, and a site key `fotografia` separate from `natura`. The owner wants to discuss this workflow before it is built.
+In short:
 
-1. **Site snapshot** (`facets-export/1`, per site): `manifest.json`, `photos.json`, `series.json`, `facets.json`, `locations.json`, `shoots.json`, `withdrawn.json`, local-only `private.json`, `export-report.txt`. Written atomically (temp folder then swap), keep the last 10. Only Ready/Published items selected for the site. Precision applied before writing. A second export with no edits is identical apart from its time stamp.
-   - Extend the brief's `series.json` with **short name, `SER-n` label, parts** (number, label, representative photo, member IDs, position of the representative photo after precision) and **Secondary Facets**; include the **Place** Facet in `facets.json`.
-   - The Atlas contract (§22.3) becomes: one marker **per Series part** with representative photo, title, short name and count (the owner wants the website map to mirror the Facets Map Series view).
-2. **Privacy audit** (Tools › Privacy Audit): must pass before writing; Private names, home places, exact positions, Private Series and Internal tags appear in no deployable file, slug or file name (acceptance test 6, automated).
-3. **Set sidecar** (File › Export Set Sidecar): same structure for one Set, `"partial": true`.
-4. **Legend-compatible export** (`legend-export/1`) so the current Natura site keeps working during the transition.
-5. **Sites** (Tools › Sites…): site list (Natura first), which photos/Series go to which site, publish states; **Promote Internal tags** to Public.
-6. **Facets Web Data Standard** (a document for the owner's web author, to live in `docs/`): every file and field, with examples; how to build pages automatically from the data (Series pages with parts, Facet browse pages including Place, Location pages, gallery and Atlas markers, redirects from `withdrawn.json`); what never appears and why; versioning rules.
-7. Tests: privacy leak, repeat-export identical, snapshot vs sidecar, Atlas markers per part, Private Series absent.
+- **Three content types** on the websites: **Albums** (photos sorted by keyword, built automatically from the Facet trees), **Series** (curated; the website Atlas shows one marker per Series part), **Features** (in-depth articles written in the site repository; Facets does not manage them).
+- **Choosing:** a per-site tick on Series (brings their members), photos and Sets. No separate Ready step; checks run before sending. Unticking removes at the next publish, after confirmation.
+- **Facets makes everything:** the data files (`facets-export/1`), the 2000/1200/600 px images (metadata stripped, named by Photo ID, cached) and public sidecars.
+- **One button:** the new **Publish** module sends the delivery as one commit to `incoming/<Publish ID>/` in the site repository (`SCMWJTT/photo` for Fotografia) with a repository-only GitHub key stored encrypted on the PC; it watches the site's job and reports "Live". **Save to folder** is the fallback.
+- **Rollback:** every publish is tagged on the site; Publish › History › Roll the site back to here triggers the site's rollback job.
+- **Reusable:** the standard is written for anyone with a site set up the same way. Fotografia (`SCMWJTT/photo` docs/06) is the reference site.
+- Stages: 0.6.0-a (Sites settings, ticks, icons), 0.6.0-b (Publish module, images, Save to folder), 0.6.0 (GitHub sending, history, rollback). Library format 4, additions only.
+- The Legend-compatible export and Promote Internal tags are no longer part of 0.6.0 (spec §11).
 
-Open questions to ask the owner at the start of 0.6.0 (one short message, with recommendations):
-- Website image files: Fotografia's docs ask for one 2000 px master per photo named by Photo ID, metadata stripped (recommended: yes, exactly that; the site makes smaller sizes).
-- Which photos count as "ready": everything in the Set he exports, or only photos marked Ready?
+The Fotografia site is **not built yet** (no code, no Cloudflare project). Facets 0.6.0 can be built first: until the site's receiving job exists, deliveries wait in `incoming/` and Facets says so.
 
 ---
 
@@ -332,7 +331,7 @@ Rule: every new feature that touches the data gets a test; every new library for
 ## 13. Starting the next session (checklist)
 
 1. Confirm access to `SCMWJTT/facets` (push) and `SCMWJTT/legend` (read). Clone, `npm ci` as in 3.2, `npm test`, `npm run build`.
-2. Read this file, then the parts of `docs/Facets_Requirements.md` the build needs (for 0.6.0: §14 privacy, §22 export, §26 storage, §29.1 tests 6, 10, 15), and `SCMWJTT/photo` docs/04 (Fotografia's side of the export).
+2. Read this file, then `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md` (they win over the brief), then brief §14 privacy and §26 storage. Fotografia's side: `SCMWJTT/photo` docs/06.
 3. Ask the owner the open questions in section 10 (short, with recommendations), then build.
 4. Use the task list; check the app with screenshots (3.3); run tests; bump the version; release through CI (3.4); send the installer with a short plain-language summary of what changed and how to try it.
 5. **Update this file** before the session ends: status table, decisions log, stage plan, next build, known limitations.

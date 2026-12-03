@@ -2,6 +2,7 @@
 
 Start with **docs/HANDOVER.md**: current status, decisions that change the brief, build and release steps, and the next build. Then read docs/Facets_Requirements.md (the original brief) before writing code. Where they disagree, HANDOVER.md is newer and wins.
 
+- Publishing to websites (0.6.0): **docs/Facets_0.6_Publishing_Spec.md** and **docs/Web_Content_Standard.md** (the contract; an identical copy is in `SCMWJTT/photo`; change both together).
 - Reference implementation: SCMWJTT/legend (copy its interface and engine as described in section 2.3).
 - Work in the stages of section 29; deliver each stage as an installer (Facets-Setup-x.y.z.exe).
 - The owner does not run apps from npm. Never break an existing library: migrations only add.

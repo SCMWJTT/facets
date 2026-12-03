@@ -1,0 +1,476 @@
+# Facets Web Content Standard
+
+**Version 1.0, 3 December 2026.** Export format `facets-export/1`. © Cynmark Systems Limited.
+
+This file is identical in two repositories: `SCMWJTT/facets` (the app that writes the content) and `SCMWJTT/photo` (Fotografia, the first site that reads it). If one copy changes, change the other in the same session.
+
+It is the contract between a cataloguing app (Facets) and any website built to receive its content. Anyone who catalogues photographs in Facets and sets up a site repository the same way can publish with it. Nothing here is specific to Fotografia, Trinidad and Tobago, or one owner's keyword trees.
+
+---
+
+## 1. Principles
+
+1. **Three kinds of content, one source of truth for each.** Albums and Series come from Facets. Features are written in the site repository. A site never invents or edits Facets data; Facets never edits Features.
+2. **One button.** The owner prepares content in Facets and presses Publish. Facets makes every file the site needs (data, image sizes, sidecars) and delivers them to the site repository in one commit. The site processes the delivery and rebuilds itself. Nobody runs a command.
+3. **Deny by default.** Only data that is explicitly Public, chosen for that site, and passes the checks leaves the owner's computer. The most restrictive setting always wins.
+4. **Permanent identities.** Photo IDs, Series IDs and node IDs never change and are never reused. Titles, slugs and names can change; old ones are kept for redirects.
+5. **Every publish can be undone.** Each successful publish is recorded and tagged on the site; the site can be returned to any earlier publish (section 11).
+6. **Additive versions.** Version 1.x only adds fields. A site must ignore fields it does not know. A breaking change becomes `facets-export/2`.
+
+---
+
+## 2. The content model
+
+### 2.1 Three content types
+
+| | **Albums** | **Series** | **Features** |
+|---|---|---|---|
+| In one line | Photos *sorted* by keyword | Photos *curated* into a story of a visit or subject | A topic *written* in depth |
+| What it is | Every Public node of a Facet tree that has published photos becomes an Album. Built automatically | An editorial collection made in Facets: title, summary, narrative, cover, featured photos, ordered members, parts (return visits), one Primary Facet | An article about a place, a thing or an activity, heavily written and illustrated, drawing on any Albums, Series, places and single photos |
+| Made in | Facets (keywording) | Facets (Series editor) | The site repository (Markdown and illustration files), outside Facets |
+| Writing needed | None; the node's description becomes the Album introduction | Light: summary and narrative | Heavy |
+| Site pages | One page per Album, nested as the tree is | One page per Series, plus the **Atlas** | One page per Feature |
+| Links | To Series that use the keyword | To its Albums and Places | To anything, by ID |
+
+**The Atlas is a view, not a content type.** It shows Series on a map: one marker per Series part that has a public position, with the part's representative photo, title, short label and count. Individual photos can show as a second layer. A Series with no public position still has its page; it is just not on the map. Sites without a map lose nothing.
+
+### 2.2 Supporting objects
+
+| Object | What it is | Site use |
+|---|---|---|
+| **Photo** | One published image, identified by its Photo ID | Photo page; member of Albums, Series, Features |
+| **Facet tree** | A classification tree. Facets ships six: Subject, Activity, Event, People, Theme, Place. Owners may rename, extend or hide trees; a site reads whatever trees the export lists | Album hierarchy |
+| **Node** | One entry in a tree (for example Subject › Living things › Plants › Cocoa), with label, aliases, short code, description, cover photo and cross-references | Album page |
+| **Place** | A node in the Place tree: a named place of interest (Maracas Bay) | Album; Feature subject; Atlas labels |
+| **Location** | The geographic tree (Country › Island or Region › Area › Locality › Site) and coordinates. Separate from Place. Optional | Atlas, "where" facts |
+| **Shoot** | The outing a photo came from (code `ASHW`). Provenance only | May be shown as a fact; not a content type |
+
+Sets and working groups in Facets are working tools. They never appear on a site.
+
+---
+
+## 3. Identifiers and addresses
+
+| Identifier | Pattern | Example | Rule |
+|---|---|---|---|
+| Photo ID | Shoot code (4 capitals or digits) + `-` + 5 or more digits | `ASHW-00001` | Never changes, never reused. The only public name of a photo |
+| Series ID | `SER-` + 6 digits | `SER-000014` | Never changes, never reused |
+| Series label | `SER-` + number + `: ` + short name (≤ 10 characters, unique) | `SER-14: Cocoa` | Short name can change |
+| Series slug | lower-case words from the title | `cocoa-estates-of-the-northern-range` | Frozen at first publication; earlier slugs kept |
+| Node ID | tree prefix + `-` + 4 or more digits | `subj-0142`, `act-0077`, `evt-`, `ppl-`, `thm-`, `plc-`, `loc-` | Never changes, never reused |
+| Node slug | lower-case label | `cocoa` | Album path is the chain of slugs |
+| Feature slug | chosen by the author | `pepper-in-moruga` | Folder name in the site repository |
+| Publish ID | `P-` + 4 digits, per site | `P-0007` | One per publish or rollback. Facets takes the next number after the site's latest (read from the site's ledger), so rollbacks never cause a clash |
+| Raw key | camera file name | `20130115-GZ3A7589` | **Never leaves the owner's computer** |
+
+Recommended public addresses (a site may choose others, but must keep them stable):
+
+| Page | Address |
+|---|---|
+| Photo | `/photo/ASHW-00001/` |
+| Series | `/series/<series slug>/` |
+| Album | `/albums/<tree slug>/<node slug>/<node slug>/` |
+| Feature | `/features/<feature slug>/` |
+| Atlas | `/atlas/` (optional `?series=SER-000014&part=2`) |
+
+---
+
+## 4. Privacy rules (both sides enforce them)
+
+- **Domains:** every node and every keyword assignment is Public, Private or Internal. Only Public may be published. Private = never anywhere (names, homes, exact private positions). Internal = provisional or machine tags, never published until promoted.
+- **Privacy on objects:** a photo or Series set to Private or Internal is never published. **A Private Series is absent as a whole**: no ID, title, membership or link. A photo inside it may still be published on its own merits, with nothing about that Series.
+- **People flag** on a photo: People-tree names on it are published only if both the node and the assignment are Public.
+- **Private-place flag** on a photo: forces its position hidden and drops its Place and Location below the region level.
+- **Position:** each photo has a location state and a publishing precision. The export carries the position **after precision**:
+
+| Precision | Published position |
+|---|---|
+| exact | rounded to the site's `decimals` setting (default 3 decimals, about 100 m). Never more decimals than the site allows |
+| rounded | rounded to 2 decimals (about 1 km) |
+| approximate | the photo's Location node position, if Public; otherwise none |
+| hidden | none |
+
+  Location states `hidden`, `not_retained`, `unknown`, `missing_gps`, `not_applicable` always publish no position.
+- **Elevation** only when the photo's "publish elevation" is on.
+- **Raw keys, source file paths, camera serial numbers and exact positions** are never in any published file, file name, image metadata or text field.
+- **Private file:** Facets keeps a local `private.json` (Photo ID → raw key, source file, exact position) for its own records. It is **never** part of a delivery.
+
+---
+
+## 5. Choosing what is published
+
+### 5.1 The site tick
+
+Each site defined in Facets has a tick ("Publish on: Fotografia"). It can be set on:
+
+| On | Effect |
+|---|---|
+| A **Series** | The Series and all its members are chosen for the site |
+| A **photo** | That photo is chosen, whether or not it is in a chosen Series |
+| A **Set** | Every photo currently in the Set is ticked (a one-off action, not a live link) |
+
+There is no separate "Ready" step: the tick is the decision. Facets' status field follows publishing (`published` once live, `withdrawn` after removal).
+
+### 5.2 What goes into a delivery
+
+A photo is **eligible** when it is chosen for the site (directly or through a chosen Series), has a Photo ID, its own privacy is not Private or Internal, and its file is present.
+A Series is **eligible** when it is chosen, Public, and has at least one eligible member.
+Albums are derived: every Public node that has at least one eligible photo, with its Public ancestors.
+
+### 5.3 Checks before sending
+
+| Check | Result |
+|---|---|
+| Privacy audit (section 4) fails | **Blocks** the publish |
+| Photo without a Photo ID, or its file is missing | **Blocks** that photo; listed |
+| Series without a cover, or a Series part without a representative photo when the Series has several parts | Warning; Facets uses the first member |
+| Photo without alt text, title or caption | Warning |
+| Album node without a description | Warning |
+| Series whose Primary Facet node is not Public | **Blocks** that Series |
+
+### 5.4 Removal
+
+Unticking a Series or photo, making it Private, or retiring it removes it at the next publish. Facets lists what will be removed and asks for confirmation. The removal is recorded in `withdrawn.json` with a redirect (a photo to its first published Series, else its first Album; a Series to the Album of its Primary Facet).
+
+---
+
+## 6. The delivery (one publish)
+
+Facets writes one folder per publish and commits it to the site repository at `incoming/<Publish ID>/`:
+
+```
+incoming/P-0007/
+  manifest.json        what this delivery is (always)
+  photos.json          every eligible photo, complete (always)
+  series.json          every eligible Series, complete (always)
+  facets.json          trees and the Public nodes in use (always)
+  locations.json       Public Location nodes in use (always)
+  shoots.json          Shoots of eligible photos (always)
+  withdrawn.json       everything removed since the site's last publish (always; may be empty)
+  images/2000/ASHW-00001.jpg     image sizes, only for photos that are new or whose image changed
+  images/1200/ASHW-00001.jpg
+  images/600/ASHW-00001.jpg
+  xmp/ASHW-00001.xmp             public-safe sidecar, only for photos that are new or changed
+```
+
+- **Data files are always complete** for the site (the full current picture), so the site can replace its data wholesale. They are small.
+- **Images and sidecars are incremental**: only what the site does not already have. Facets learns what the site has by reading the site's ledger `content/published.json` (section 10) before building the delivery. If the ledger is missing, Facets sends everything.
+- A delivery never contains `private.json`, an export report, raw files, Facets backups or anything Private.
+
+### 6.1 `manifest.json`
+
+```json
+{
+  "format": "facets-export/1",
+  "standard": "1.0",
+  "publishId": "P-0007",
+  "previousPublishId": "P-0006",
+  "site": { "key": "fotografia", "name": "Fotografia", "url": "https://fotografia.cynmark.app" },
+  "app": { "name": "Facets", "version": "0.6.0" },
+  "createdAt": "2026-12-10T14:32:05-04:00",
+  "complete": true,
+  "counts": { "photos": 412, "series": 18, "nodes": 236, "locations": 41, "shoots": 22, "withdrawn": 3 },
+  "images": { "sizes": [2000, 1200, 600], "format": "jpeg", "sent": 37 },
+  "imageHashes": { "ASHW-00001": "sha256:…", "…": "…" },
+  "recordHashes": { "photo:ASHW-00001": "sha256:…", "series:SER-000014": "sha256:…" },
+  "privacyAudit": { "passed": true, "checkedAt": "2026-12-10T14:32:04-04:00" },
+  "note": "Owner's optional note for this publish"
+}
+```
+
+`imageHashes` lists **every** published photo (not only those sent), so the site always knows the full image set. A hash is of the 2000 px file as written. `recordHashes` hash each record's JSON as written, so a site can tell exactly what changed.
+
+### 6.2 `photos.json`
+
+An array, ordered by Photo ID.
+
+```json
+{
+  "id": "ASHW-00001",
+  "name": "2026-02-18-ash-wednesday-ASHW-00001",
+  "previousNames": [],
+  "title": "Ash Wednesday, Port of Spain",
+  "caption": "One or two sentences.",
+  "note": "Long editorial text. Paragraphs, *italic*, **bold**.",
+  "alt": "What is visible, for screen readers.",
+  "rating": 4,
+  "captured": "2026-02-18T09:14:22",
+  "year": 2026,
+  "width": 2000, "height": 1333,
+  "aspect": 1.5004,
+  "camera": { "body": "Canon EOS 5D Mark III", "lens": "EF24-105mm f/4L IS USM", "focal": 47, "aperture": 8, "shutter": "1/250", "iso": 200 },
+  "rights": { "creator": "…", "copyright": "© 2026 …", "licence": "All rights reserved", "credit": "…" },
+  "position": { "lat": 10.657, "lon": -61.517, "precision": "exact", "elevation": null },
+  "shoot": "ASHW",
+  "facets": {
+    "subject": ["subj-0142"],
+    "activity": [],
+    "event": ["evt-0009"],
+    "people": [],
+    "theme": [],
+    "place": ["plc-0031"]
+  },
+  "location": "loc-0107",
+  "series": [{ "id": "SER-000014", "part": 1, "order": 3 }],
+  "sortKey": "2026-02-18T09:14:22|ASHW-00001",
+  "imageHash": "sha256:…"
+}
+```
+
+- `facets` holds only the **chosen** nodes per tree, Public only; ancestors are implied and found in `facets.json`. Trees the owner added appear under their own key.
+- `position` is `null` when no position may be published. Coordinates are already reduced (section 4).
+- `series` lists only eligible Series.
+- Text fields use "Markdown-light": paragraphs separated by a blank line, `*italic*`, `**bold**`, links `[text](https://…)`. No HTML.
+
+### 6.3 `series.json`
+
+```json
+{
+  "id": "SER-000014",
+  "label": "SER-14: Cocoa",
+  "shortName": "Cocoa",
+  "slug": "cocoa-estates-of-the-northern-range",
+  "previousSlugs": [],
+  "title": "Cocoa estates of the Northern Range",
+  "summary": "About 240 characters, for cards and map pop-ups.",
+  "narrative": "Long text, Markdown-light, may use # headings.",
+  "primary": "subj-0142",
+  "secondary": ["plc-0031"],
+  "supporting": ["act-0077", "thm-0004"],
+  "themeRationale": "",
+  "cover": "ASHW-00004",
+  "featured": ["ASHW-00004", "ASHW-00011"],
+  "members": ["ASHW-00001", "ASHW-00004", "ASHW-00011"],
+  "parts": [
+    { "no": 1, "label": "First visit", "notes": "", "representative": "ASHW-00004",
+      "members": ["ASHW-00001", "ASHW-00004"], "count": 2,
+      "position": { "lat": 10.72, "lon": -61.29 }, "dates": { "from": "2013-01-15", "to": "2013-01-15" } },
+    { "no": 2, "label": "2016 visit", "notes": "", "representative": "ASHW-00011",
+      "members": ["ASHW-00011"], "count": 1, "position": null, "dates": { "from": "2016-03-01", "to": "2016-03-01" } }
+  ],
+  "places": ["loc-0107"],
+  "anchor": { "lat": 10.72, "lon": -61.29, "mode": "approximate" },
+  "dates": { "from": "2013-01-15", "to": "2016-03-01", "label": "" },
+  "writeup": "",
+  "sources": "",
+  "sortKey": "SER-000014"
+}
+```
+
+- `members` is the editorial order (capture time or manual, as set in Facets). Part `members` keep that order.
+- A part's `position` is its representative photo's published position, else the Series anchor (after precision), else `null`. **Atlas markers use part positions.**
+- `anchor` is `null` when the anchor is hidden or absent.
+
+### 6.4 `facets.json`
+
+```json
+{
+  "trees": [
+    { "key": "subject", "name": "Subject", "question": "What is shown?", "icon": "leaf", "levels": ["Group", "Subgroup", "Family", "Species"], "order": 1 }
+  ],
+  "nodes": [
+    { "id": "subj-0142", "tree": "subject", "parent": "subj-0040", "label": "Cocoa", "slug": "cocoa",
+      "path": ["subj-0003", "subj-0040", "subj-0142"], "aliases": ["Theobroma cacao"], "shortCode": "",
+      "description": "Album introduction, Markdown-light.", "cover": "ASHW-00004", "order": 12,
+      "crossRefs": ["act-0077"], "photoCount": 23, "seriesCount": 2 }
+  ]
+}
+```
+
+Only Public nodes that are used (by an eligible photo or Series) and their Public ancestors. A cross-reference to a node that is not published is left out.
+
+### 6.5 `locations.json`
+
+Same shape as a node, tree `location`, with `position` (after the site's precision) and `level` (Country, Island or Region, Area, Locality, Site). Private Location nodes are left out together with their descendants.
+
+### 6.6 `shoots.json`
+
+`[{ "code": "ASHW", "name": "Ash Wednesday 2026", "slug": "ash-wednesday-2026", "dates": { "from": "2026-02-18", "to": "2026-02-18" }, "photoCount": 31 }]`. Shoots set to Private publish only their code.
+
+### 6.7 `withdrawn.json`
+
+```json
+[
+  { "type": "photo", "id": "ASHW-00017", "names": ["2026-02-18-ash-wednesday-ASHW-00017"], "redirect": "/series/cocoa-estates-of-the-northern-range/" },
+  { "type": "series", "id": "SER-000009", "slugs": ["old-slug"], "redirect": "/albums/subject/living-things/plants/" }
+]
+```
+
+Also lists renames: a Series whose slug changed appears with `"type": "slug"` and its old and new address.
+
+---
+
+## 7. Images
+
+| Item | Rule |
+|---|---|
+| Source | The JPEG Facets imported (Lightroom's export) |
+| Sizes | Long edge 2000, 1200 and 600 px by default; set per site. Never enlarged |
+| File names | `images/<size>/<Photo ID>.jpg` |
+| Colour | sRGB |
+| Quality | JPEG quality 82 (mozjpeg), progressive |
+| Orientation | Applied to the pixels (no rotation tag left) |
+| Metadata kept | Copyright, creator, title, Photo ID (`dc:identifier`) |
+| Metadata removed | **All GPS**, camera and lens serial numbers, owner name fields other than creator, original file name, raw key, Lightroom history, thumbnails |
+| Hash | sha256 of the 2000 px file as written |
+
+A site may make further sizes or formats (WebP, AVIF) from the 2000 px file.
+
+---
+
+## 8. Sidecar files (`xmp/<Photo ID>.xmp`)
+
+A public-safe XMP file per photo so other tools and other sites can read the description without the JSON. It is a **copy for portability; `photos.json` is authoritative**.
+
+| XMP tag | Content |
+|---|---|
+| `dc:identifier` | Photo ID |
+| `dc:title`, `photoshop:Headline` | Title |
+| `dc:description` | Caption |
+| `xmpDM:logComment` | Note |
+| `Iptc4xmpCore:AltTextAccessibility` | Alt text |
+| `xmp:Rating` | Rating |
+| `dc:creator`, `dc:rights`, `xmpRights:UsageTerms`, `photoshop:Credit` | Rights |
+| `dc:subject` | Public leaf labels |
+| `lr:hierarchicalSubject` | Public paths, tree name first, `|` separated: `Subject|Living things|Plants|Cocoa` |
+| `exif:GPSLatitude`, `exif:GPSLongitude` | The **published** position only (after precision); absent if none |
+
+Different from the sidecar File › Write Sidecar Files writes beside the original JPEGs on the owner's computer: that one is for the owner's own tools and carries the exact position.
+
+---
+
+## 9. Features (written in the site repository)
+
+### 9.1 Where they live
+
+```
+features/<feature slug>/
+  index.md            text with front matter
+  illustrations/      diagrams, drawings, maps, charts (SVG, WebP, PNG)
+  data/               optional data files for interactive plates
+```
+
+The owner writes or receives them as files and pushes with GitHub Desktop. Facets is not involved.
+
+### 9.2 Front matter
+
+```yaml
+---
+title: Pepper in Moruga
+summary: About 240 characters for cards.
+cover: ASHW-00004            # a Photo ID
+date: 2026-12-10
+status: published            # draft = built only in local preview
+topics:                      # what it is about (any of these)
+  series: [SER-000014]
+  nodes: [subj-0142, plc-0031, act-0077]
+  photos: [ASHW-00011]
+  area: { lat: 10.1, lon: -61.3, radiusKm: 15 }   # optional: everything published in this area
+sources:
+  - "Author, title, year"
+---
+```
+
+### 9.3 Embedding content in the text
+
+| Write | Shows |
+|---|---|
+| `{{photo ASHW-00004}}` | One photo, linked to its page, caption from Facets |
+| `{{photo ASHW-00004 "Own caption"}}` | Same, with a caption written for the Feature |
+| `{{photos ASHW-00001 ASHW-00004 ASHW-00011}}` | A row of photos |
+| `{{series SER-000014}}` | A Series card (cover, title, summary, link) |
+| `{{album subj-0142}}` | An Album card, or `{{album subj-0142 grid=8}}` for its first 8 photos by rating |
+| `{{map series=SER-000014}}`, `{{map nodes=plc-0031}}`, `{{map area}}` | A small map of those items |
+| `{{illustration pepper-cross-section.svg "Caption"}}` | A file from `illustrations/`, labelled as an illustration |
+
+### 9.4 Rules
+
+- Photographs, sourced material and illustrations stay distinguishable on the page (illustrations are labelled).
+- A reference to something not published (or later withdrawn) does not break the build: it is left out of the page and listed in the build report. A Feature with a missing cover uses its first available photo.
+- Albums, Series and photo pages list the Features that reference them ("Read more").
+
+---
+
+## 10. Delivery to the site repository
+
+### 10.1 What the owner sets up once (per site, in Facets › Settings › Sites)
+
+| Setting | Example |
+|---|---|
+| Site key and name | `fotografia`, Fotografia |
+| Site address | `https://fotografia.cynmark.app` |
+| Repository and branch | `SCMWJTT/photo`, `main` |
+| Access key | A GitHub fine-grained personal access token for **that repository only**, with Contents: read and write, Actions: read and write, Metadata: read. Stored encrypted by Windows on the owner's computer, never in the library or exports |
+| Position decimals | 3 |
+| Image sizes | 2000, 1200, 600 |
+| Trees to publish | all Facet trees, or a chosen list |
+| Removals | ask before removing (default) |
+
+### 10.2 What Facets does when the owner presses Publish
+
+1. Reads the site's ledger `content/published.json` and its latest publish from the repository.
+2. Works out the eligible content (section 5.2) and the differences: new, changed, removed.
+3. Runs the checks (section 5.3). Shows a summary: "37 new photos, 2 changed, 1 Series new, 3 removed; 4 warnings". Blocking problems stop here, listed in plain words.
+4. On confirmation, builds the delivery (section 6) in a local folder (kept: the last 10 deliveries per site).
+5. Sends it as **one commit** to the branch, adding only `incoming/<Publish ID>/` (Git Data API: blobs, tree, commit, branch update). Large deliveries (over about 1,500 files or 500 MB) are sent as several commits to the same folder, the manifest last.
+6. Watches the site's processing run and reports the result: "Live: P-0007, 37 new photos…", with a link to the site and the processing report. If the site refuses the delivery, Facets shows the site's reason and marks the publish failed; nothing is marked published.
+7. Records the publish in its history (Publish ID, time, counts, result, the site's commit) and marks photos and Series published.
+
+**Fallback:** "Save to folder" writes the same delivery into any folder (for example the site repository's local `incoming\` folder) for the owner to push with GitHub Desktop. The site treats it the same way.
+
+### 10.3 What the receiving site does with `incoming/`
+
+Recommended job names: `.github/workflows/receive.yml` and `.github/workflows/rollback.yml` (Facets' connection test looks for them). Both run in one queue so they never overlap.
+
+1. Runs on any push that adds files under `incoming/`.
+2. Waits until the delivery's `manifest.json` is present (it is written last).
+3. Refuses a delivery (and reports why) if: the format is unknown; `private.json` or any raw-key pattern is present; a coordinate has more decimals than allowed; anything Private or Internal appears; an image is missing for a new photo; `previousPublishId` does not match the site's latest publish (a stale delivery).
+4. Replaces its data with the delivery's data files; adds and replaces images and sidecars; deletes images of withdrawn photos; adds redirects.
+5. Writes the ledger `content/published.json`:
+
+```json
+{
+  "site": "fotografia",
+  "latest": "P-0007",
+  "publishedAt": "2026-12-10T14:41:12-04:00",
+  "images": { "ASHW-00001": "sha256:…" },
+  "records": { "photo:ASHW-00001": "sha256:…" },
+  "history": [ { "id": "P-0007", "at": "…", "commit": "…", "photos": 412, "series": 18, "added": 37, "changed": 2, "removed": 3, "rollbackOf": null } ]
+}
+```
+
+6. Removes the processed `incoming/<Publish ID>/` folder, commits the result in **one commit** with the message `Publish P-0007: 37 new, 2 changed, 3 removed`, and **tags** it `publish-P-0007`.
+7. The host then rebuilds the site from that commit.
+
+Processing the same delivery twice changes nothing.
+
+---
+
+## 11. Undoing a publish (rollback)
+
+| Situation | What to do | Effect |
+|---|---|---|
+| The live site looks wrong right after a publish and needs to go back **now** | Cloudflare › Workers & Pages › the project › Deployments › an earlier deployment › **Rollback** | Instant. Temporary: the next build replaces it |
+| Return the site's content to an earlier publish **properly** | Facets › Publish › History › **Roll the site back to P-0006** (or GitHub › Actions › "Roll back" › Run workflow, enter `P-0006`) | The site's rollback workflow restores `content/` and the images exactly as they were at tag `publish-P-0006`, commits `Rollback to P-0006 (undoes P-0007)`, tags it `publish-P-0008` with `rollbackOf: "P-0007"` in the ledger, and the site rebuilds |
+| A code or design change broke the build | Nothing: a failed build never replaces the live site. Fix the code, or revert that commit in GitHub Desktop (History › right-click › Revert changes in commit) | The live site stays on the last good build |
+
+After a rollback, Facets reads the ledger at the next Publish and sees the site's real state: anything the rollback removed shows as "new" or "changed" again, so nothing is lost on the Facets side.
+
+Features are files in the repository: they are covered by ordinary Git history and by the code rollback above, not by content rollback.
+
+---
+
+## 12. Setting up a new site to this standard (for anyone)
+
+1. A repository with the receiving workflow (section 10.3), the rollback workflow (section 11) and a static site generator that reads `content/` and `features/`. Fotografia is the reference implementation.
+2. A host that builds from the repository on each push (Cloudflare Pages is the reference).
+3. In Facets: Settings › Sites › Add site, with the settings in section 10.1, then **Test connection**.
+4. Tick Series and photos for the site, press Publish.
+
+---
+
+## 13. Change log
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 3 Dec 2026 | First version: three content types (Albums, Series, Features), the site tick, delivery by commit to `incoming/`, image sizes and public sidecars made by Facets, the ledger, rollback |
