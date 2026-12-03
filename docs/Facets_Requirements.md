@@ -1,5 +1,7 @@
 # FACETS: Workflow and Requirements Specification
 
+> **Note (Dec 2026):** this is the original brief. Decisions taken since (Place as a sixth Facet, Series short names and parts, working groups, the editing table, backups and sidecars, and the build order) are recorded in `docs/HANDOVER.md`, which takes precedence where the two differ.
+
 **Version 1.0 (complete brief for a new build), 19 November 2026**
 **Owner:** Cynmark Systems Limited. © Cynmark Systems Limited, all rights reserved. The application and its concept belong to Cynmark Systems Limited.
 **Product name:** Facets

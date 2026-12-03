@@ -1,8 +1,9 @@
 # Facets
 
-Build instructions for this repository are in docs/Facets_Requirements.md. Read all of it before writing code.
+Start with **docs/HANDOVER.md**: current status, decisions that change the brief, build and release steps, and the next build. Then read docs/Facets_Requirements.md (the original brief) before writing code. Where they disagree, HANDOVER.md is newer and wins.
 
 - Reference implementation: SCMWJTT/legend (copy its interface and engine as described in section 2.3).
 - Work in the stages of section 29; deliver each stage as an installer (Facets-Setup-x.y.z.exe).
 - The owner does not run apps from npm. Never break an existing library: migrations only add.
+- The owner is not a programmer: short, plain-language answers. Update docs/HANDOVER.md at the end of every session.
 - © Cynmark Systems Limited.

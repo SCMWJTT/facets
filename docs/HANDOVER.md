@@ -1,0 +1,312 @@
+# Facets: project handover
+
+**Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
+
+Last updated: 3 December 2026, after release **0.4.0**.
+© Cynmark Systems Limited.
+
+---
+
+## 1. The owner and how to work with him
+
+- The owner (Wilmark, Cynmark Systems Limited, Trinidad and Tobago) is **not a programmer**. Keep answers **short and in plain language**. Give one recommended path, not a list of alternatives. No jargon (say "the right-hand panel", not "the inspector component").
+- He **never runs anything from npm or a terminal**. Every deliverable is a Windows installer, `Facets-Setup-x.y.z.exe`, sent to him as a file.
+- He tests by using the app on his own photo library (Trinidad and Tobago nature, agriculture and culture photos, shot 2013 onward on a Canon 5D Mark III, edited in Lightroom). His workflow is **Filter → Lightroom → Facets → website (Natura, natura.cynmark.app)**.
+- **Never break an existing library.** Migrations only add (new tables, new columns, new rows). Every upgrade makes a backup first. Older libraries must open in newer versions.
+- **Never change image files.** Facets reads JPEGs; the only files it writes beside them are `.xmp` sidecars, and only when asked.
+- **Never change the Legend repository** (`SCMWJTT/legend`). It is reference material only. Facets installs and runs beside Legend without affecting it.
+- He follows his workflow rather than the stage numbers in the brief, and he says so. Build what he asks for, in the order he asks, and keep the stage plan (section 9 below) updated.
+- When a request is ambiguous and the choice matters (for example writing into files vs. sidecars), ask one short question with a recommendation. If he says "go ahead" without answering, use the recommendation and say which one you used.
+
+---
+
+## 2. Status at a glance
+
+| Version | Date | What it delivered |
+|---|---|---|
+| 0.1.0 | Nov 2026 | Stage 1, Foundation: schema, import, grid/table/single views, tiles, icon legend, menus, installer, CI |
+| 0.2.0 | Nov 2026 | Stages 2 and 3: Sets, Shoots, Photo IDs, five Facet trees, Hierarchies workspace, Classify, tree JSON/outline import–export, Series (records, editor, workspace, overlap warning, Series tab, Apply Series keywords), Registry |
+| 0.3.0 | 23 Nov 2026 | Working groups (T001…), first Map module, pinnable/resizable Locate map, Series short names (`SER-12: Short`), Series line on tiles, icon bar filter |
+| 0.4.0 | 1 Dec 2026 | Place Facet (sixth), Series parts (return visits) with representative photos, Secondary Facets, Details tab, wide inspector, editing table with Excel copy/paste, Map "Series" view, tile indicator row, JSON backup and restore, CSV export, XMP sidecars |
+
+All four installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.4.0`).
+
+**Agreed next build: 0.5.0, export to websites** (stage 7 in the brief). See section 10.
+
+Tests: **50 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
+
+---
+
+## 3. Build, test and release
+
+### 3.1 Repositories and tools
+- App repo: `SCMWJTT/facets` (push to `main` directly; that is how all releases so far were made).
+- Reference: `SCMWJTT/legend` (read only).
+- Stack: Electron + electron-vite + React 18 + zustand + TypeScript. `better-sqlite3` (bundled N-API prebuilds incl. win32-x64), `sharp` (thumbnails), `exiftool-vendored` (metadata read; sidecar write), Leaflet + leaflet.markercluster (maps), `@tanstack/react-virtual` (grid and table).
+- Node 22 in CI.
+
+### 3.2 Local development (Linux sandbox)
+```bash
+cd facets
+npm_config_nodedir=$(dirname $(dirname $(readlink -f $(which node)))) npm ci   # node-gyp needs local headers
+npx tsc --noEmit -p tsconfig.json     # type check
+npm test                              # vitest, 50 tests; temp data goes to tests/tmp (git-ignored)
+npm run build                         # electron-vite build into out/
+```
+A local Windows installer cannot be built in the sandbox (wine's `wineboot` crashes). **Always build installers in CI.**
+
+### 3.3 Looking at the app without a screen (screenshots)
+The main process has a test harness (`src/main/index.ts`):
+```bash
+FACETS_LIBRARY=/tmp/shot/Demo.facetslib \
+FACETS_SHOT=/tmp/shot/out.png FACETS_SHOT_JS=/tmp/shot/script.js \
+FACETS_SHOT_DELAY=2500 FACETS_SHOT_AFTER=3000 \
+xvfb-run -a -s "-screen 0 1600x1000x24" npx electron --no-sandbox out/main/index.js
+rm -f /tmp/shot/Demo.facetslib/library.lock
+```
+- `FACETS_SHOT_JS` runs in the window before the capture; its return value is printed as `[shot-js] …`.
+- In that script: `window.__facets` is the zustand store (`getState()`, `setSource`, `select`, `setUi`, `set`, `applyDelta`…). `window.facets.call(method, ...args)` calls the main-process API and returns `{ ok, value | error }`; apply `value.delta` with `applyDelta` after a changing call.
+- Make a demo library by importing a few JPEGs, or copy an existing `.facetslib` folder. Map tiles do not load in the sandbox (no internet); markers still draw.
+
+### 3.4 Releasing an installer
+1. Bump `"version"` in `package.json` (and add a README section).
+2. Commit with the attribution lines below, push to `main`.
+3. Start the build:
+   ```bash
+   gh api -X POST repos/SCMWJTT/facets/actions/workflows/build.yml/dispatches -f ref=main
+   id=$(gh run list --repo SCMWJTT/facets --limit 1 --json databaseId -q '.[0].databaseId')
+   gh run watch $id --repo SCMWJTT/facets --exit-status
+   ```
+   The workflow (`.github/workflows/build.yml`, windows-latest) runs `npm ci`, `npm test`, `npm run dist`, and publishes a Release `v<version>` with the installer.
+4. Download it and send it to the owner:
+   ```bash
+   curl -sSL -o Facets-Setup-X.Y.Z.exe https://github.com/SCMWJTT/facets/releases/download/vX.Y.Z/Facets-Setup-X.Y.Z.exe
+   ```
+   (Pushing tags and downloading Actions artifacts are blocked from the sandbox; the Release route works.)
+
+Commit messages end with:
+```
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: <the current session link>
+```
+
+### 3.5 Installer
+`electron-builder.yml`: appId `app.cynmark.facets`, NSIS per-user, `artifactName: Facets-Setup-${version}.${ext}`. `build/installer.nsh` asks on uninstall whether to remove `%APPDATA%\Facets` (default No; skipped on update). Installs over the previous version.
+
+---
+
+## 4. Architecture
+
+### 4.1 Processes and files
+| Area | File | Responsibility |
+|---|---|---|
+| Main | `src/main/index.ts` | App start (`app.setName('Facets')`), window, IPC bridge, screenshot harness |
+| | `src/main/api.ts` | Every method the interface can call. Changing methods go through `act()` → `Library.action()` and return an `ActionResult` with a `delta` |
+| | `src/main/db/schema.ts` | `MIGRATIONS[]` (one SQL string per library format version) and `SCHEMA_VERSION` |
+| | `src/main/db/library.ts` | Open/create/upgrade, Legend-library refusal, locking, backups, `action()` with persistent undo/redo, default settings |
+| | `src/main/services/catalog.ts` | Photos, trees, nodes, Sets, Shoots, field edits, positions, default trees (`FACET_TREES`), shoot proposals |
+| | `src/main/services/series.ts` | Series: IDs, short names, members, parts, featured, supporting/secondary, places, overlap warnings, registry |
+| | `src/main/services/taxonomy.ts` | Tree JSON import/export, cross-references, tidy report |
+| | `src/main/services/importer.ts` | Folder import, re-read metadata, Filter manifest |
+| | `src/main/services/thumbs.ts` | Thumbnail queue (grid and preview sizes) |
+| | `src/main/services/exif.ts` | ExifTool read; `writeXmpSidecar` |
+| | `src/main/services/backup.ts` | JSON backup/restore, CSV export, `nodePaths` |
+| | `src/main/services/sidecar.ts` | XMP sidecar writer |
+| Shared | `src/shared/types.ts` | All shared types (`PhotoRow`, `Series`, `SeriesPart`, `Tree`, `TNode`, `PHOTO_FIELDS`, `LOCATION_STATES`…) |
+| | `src/shared/shortname.ts` | Series short names, `seriesNumber`, `seriesLabel` ("SER-12: Short") |
+| | `src/shared/naming.ts` | Slugs and naming helpers |
+| Renderer | `src/renderer/src/store.ts` | zustand store: data snapshot, source, filters, selection, UI prefs (`facets.ui` in localStorage, `prefsVer` 4), working groups |
+| | `logic.ts` | Filtering (`filterPhotos`, `useVisible`), context (`useCtx`), tile icons (`TILE_ICONS`, `iconHit`), required-field checks |
+| | `commands.ts` | Menu/keyboard commands (selection, Sets, Shoots, Series, working groups, backups, sidecars) |
+| | `paste.ts` | Editing-table columns, Excel clipboard parsing, paste plan (pure, tested) |
+| | `App.tsx` | Title bar, modules, keyboard shortcuts, workspace layout, splitters |
+| | `components/*` | `LibraryView` (grid, single view, tiles, icon bar), `EditTable`, `Navigator`, `Inspector`, `SeriesEditor` (+ `PhotoSeriesTab`), `SeriesWorkspace`, `MapView` (Map module), `MapPanel` (small Locate map), `Explorer` (Hierarchies), `Registry`, `MenuBar`, `Dialogs`, `Dialogs2`, `NodePicker`, `Icon`, `ui` (menus, prompts, Dialog), `StatusBar`, `Welcome` |
+| | `styles.css` | All styling (Legend's design tokens; 0.3.0 and 0.4.0 blocks at the end) |
+
+### 4.2 How a change flows
+1. Interface calls `act('method', …)` (renderer `api.ts`) → IPC → `Api.method` → `this.act(label, fn, message, bulkCount)`.
+2. `Library.action(label, fn, opts)` opens a transaction and passes a `Tx`. Writes go through `tx.set / tx.insert / tx.delete` so every change is recorded in `operations` and `changes` (persistent undo/redo, survives restart). `tx.touchedPhotos` / `tx.touchedTables` decide what is sent back.
+3. The result carries a `delta` (changed photos, trees, Series…) that the renderer merges with `applyDelta`. Things issued outside undo: Photo IDs (`id_registry`) and Series IDs (`meta.next_series` + `series_registry`), so an ID is never reused.
+4. Big changes (> 500 photos) take a backup first.
+
+### 4.3 Library and settings
+- A library is a folder `Name.facetslib/` holding `library.sqlite`, `thumbs/`, `backups/`, `logs/`, `exports/`.
+- `meta.format = 'facets-library/1'`, `meta.library_id` (uuid), `meta.schema_version`.
+- App settings: `%APPDATA%\Facets\`. Interface preferences: `localStorage['facets.ui']`. Working groups: `localStorage['facets.groups.<library path>']` (per computer, not in the library).
+- Legend libraries are refused before any write (`Library.isLegend`).
+
+### 4.4 Library format versions (migrations only add)
+| Format | Version | Adds |
+|---|---|---|
+| 1 | 0.1.0 | The whole data model (Appendix B of the brief) |
+| 2 | 0.3.0 | `series.short_name` (existing Series get one on upgrade) |
+| 3 | 0.4.0 | `series_parts` table; `series_members.part_no` (default 1) |
+Also on open: missing Facet trees are added (`addMissingFacets`, used for Place). Tests cover upgrading format 1 → 3.
+
+Tables: `meta settings photos photo_fts photo_rtree shoots series series_members series_featured series_nodes series_places series_fts series_parts trees nodes node_closure node_xrefs photo_nodes sets set_members saved_views palettes palette_buttons sites photo_sites series_sites id_registry series_registry name_history aliases imports exports operations changes ai_batches ai_proposals progress`. Tables for Palettes, sites, AI and progress exist but are not used yet.
+
+---
+
+## 5. The model as built (including changes to the brief)
+
+### 5.1 Facets: six, plus Location
+| Tree | Key | ID prefix | Question |
+|---|---|---|---|
+| Subject | `subject` | `subj-` | What is shown? |
+| Activity | `activity` | `act-` | What is being done? |
+| Event | `event` | `evt-` | Which occasion? |
+| People | `people` | `ppl-` | Who is the focus? (names Private by default) |
+| Theme | `theme` | `thm-` | What bigger idea? (Primary needs a written rationale) |
+| **Place** | `place` | `plc-` | **Which place is this about?** (added 0.4.0) |
+| Location | `location` | `loc-` | Where on the map (separate, optional; not a Facet) |
+
+- **Place vs Location (owner's decision, 24 Nov 2026):** Location is geography (coordinates, country › region › area, the map pin). Place is the named place of interest (Maracas Bay, Pitch Lake). Most of his interest is in Place. A Place entry can be cross-referenced to a Location entry. Subject is the kind of thing (Lighthouses); Place is the particular place (Galera Point).
+- Place starter top levels: Beaches and coast; Parks and reserves; Rivers and waterfalls; Towns and villages; Estates and farms; Landmarks and heritage sites; Markets and public spaces.
+- Lightroom keyword root "Place" maps to the Place tree (`keywordRoots` in library settings).
+- Photography technique (aerial, macro…) is **not** a Facet; if needed later it is a separate optional tree that can never be a Primary.
+
+### 5.2 Series
+- Each Series has exactly one **Primary Facet** keyword (its home; "This Series exists mainly to document ___"), up to **two Secondary Facets** (0.4.0; stored as `series_nodes.role = 'secondary'`), and any number of supporting keywords.
+- **Short name** (0.3.0): unique among live Series, at most 10 characters, suggested from the title, editable. Displayed everywhere as **`SER-12: Short`** (number from the `SER-000012` ID). The full ID never changes.
+- **Parts** (0.4.0): a return visit is Part 2, 3… of the same Series. Parts need not share a place. Each part has a label, notes and a **representative photo** (`series_parts.cover_photo_id`; defaults to the first member of the part). Part 1 always exists. Removing a part moves its photos back to Part 1.
+- Cover photo, featured photos (max 12), manual or capture-time member order, places, anchor, privacy, summary/narrative, slug (follows title until frozen), name history, overlap warning (> 80 % shared members + same primary or similar title).
+- **Navigator:** a flat list in number order, `SER-12  Short` (the Facet grouping was removed at the owner's request; it looked too complicated).
+
+### 5.3 Other concepts
+- **Sets:** saved working scopes (Set state remembered; duplicate, replace, archive).
+- **Shoots:** capture provenance, codes like `MALM`; propose Shoots by time gap and distance.
+- **Working groups** (0.3.0): quick temporary selections T001, T002… (Ctrl+T), shown in the navigator, used as the main or secondary layers on the Map; can be saved as a Set. Stored per computer.
+- **Domains:** public / private / internal on keyword assignments. Lightroom keywords arrive as Internal (dashed chips). "Promote to Public" is still to come (stage 7).
+- **Location states:** known, missing GPS, intentionally unknown/hidden/not kept.
+
+---
+
+## 6. The interface as built (0.4.0)
+
+- **Title bar:** Facets mark, menus (File, Edit, View, Organise, Tools, Help), undo/redo, Import, and module tabs on the right: **Library, Map, Series, Hierarchies, Registry, History** (Ctrl+1…6).
+- **Navigator (left):** Library (All photos, Needs attention, Not in a Shoot, Location unknown, Pending review), Working groups, Sets, Series, Locations, Shoots, Facets, other trees, Saved views. Drop photos onto Sets, Series and groups.
+- **Library centre:**
+  - Grid with tiles: icons along the top-left (hover for meaning), three footer lines (title, Photo ID, **"Series: SER-12: Short" / "Series: 12, 24" / "Series: None"**), stars on line 1, **indicator row on line 2**: keyword-count circle (click → Details at Keywords), Sets count (click → menu), status dot. The blue Series badge from 0.3.0 was **removed** in 0.4.0 at the owner's request.
+  - **Icon bar** above the grid: every icon with meaning and count; click to show only photos with it.
+  - **Editing table** (Table view, key T): Filename first (fixed), chosen columns (Columns… menu, built-in and saved layouts: Editorial, Alt text and people, Rights, Position, Keywords). Editable: title, caption, description (`note`), alt text, rating, people, creator, copyright, licence, credit line, latitude, longitude. Read only: Photo ID, captured, Shoot, Series, location state, status, keyword trees, full path. Rows: "This view" or "Selected" (a snapshot; entering the table with several photos selected shows just those). Keys: type to edit, Enter saves and moves down, Tab across, Esc cancels, Delete clears, Ctrl+C copies (with a header row) for Excel, Ctrl+V pastes. **Paste matches rows by Filename** (also Photo ID or raw key), ignores read-only columns, skips unchanged values, rejects invalid ratings/numbers, and shows a preview before applying as one undo step. A single pasted value fills the active column for every selected row.
+  - Single view with a resizable strip that can hold several rows of thumbnails.
+- **Right panel (inspector):** tabs **Details** (Describe and Keywords together), **Locate**, **Shoot**, **Series**. The History tab was removed (History stays as a module). Width can be dragged up to 75 % of the window, or toggled with the arrow button; when wider than 620 px, Details shows two columns. A Series target shows the Series editor instead (parts with labels, drag between parts, representative-photo pin button, Secondary star on supporting keywords).
+  - **Series tab:** for any selected photo(s), each Series they belong to: cover, `SER-n: Short`, title, counts, Primary and Secondary, which part, summary, part thumbnails (click to select), Show Series, Select all, Edit, Move to part, remove; "Add to Series" menu (existing part or new part).
+  - **Locate tab:** in the Library, a small map with a **pin button** (stops auto-zoom) and a **drag bar** for its height. In the Map module the small map is replaced by a **preview of the selected photo**.
+- **Map module:** the grid is replaced by a map; navigator and inspector stay.
+  - Main layer: the current Library view, a working group, or **Series** (one square thumbnail per Series part with its photo count and `SER-n·part` label, coloured by Primary Facet; Facet filter). Thumbnails grow with zoom and cluster when zoomed out.
+  - Also show: other working groups as coloured pins; "All photos" as grey dots; in Series view, "Other photos in view" as small markers merged into numbered clusters (click a cluster to zoom; click a single marker to select it and show it in Locate).
+  - Tools: move/select (click, Ctrl adds), box select (or Shift+drag), place (click to position the selection), zoom to main group, zoom to selection, Map/Satellite. A strip of selected photos at the bottom can be dragged onto Series, Sets or groups; New group and New Series buttons.
+- **File menu additions (0.4.0):** Back Up Everything (JSON), Export Spreadsheet (CSV) › All / Selected, Write Sidecar Files (.xmp) for Selection, Restore from Backup. Items for later stages are shown disabled with their stage number.
+- **Shortcuts:** Ctrl+1…6 modules, Ctrl+Z/Y undo/redo, Ctrl+I import, Ctrl+F search, Ctrl+, settings, Ctrl+N new Shoot, Ctrl+Shift+N new Series, Ctrl+T new working group, Ctrl+A/D select all/none, G/T/E grid/table/single, Tab hide panels, F facets columns, F11 full screen, Ctrl+Shift+C/V copy/paste fields.
+
+---
+
+## 7. Files Facets writes
+
+| What | Format | Notes |
+|---|---|---|
+| Tree file | `facets-taxonomy/1` JSON | Structure only; re-import matches by ID then label/alias. Used to reuse keyword trees across test libraries |
+| JSON backup | `facets-backup/1` | `tables`: every user table as `{columns, rows}` (derived tables like FTS, R-tree and closure are rebuilt); `photos`: readable summary (ignored on restore). History optional. Restore builds a new library folder, accepts older backups (row objects) and older formats, resets thumbnails. Contains Private data: never publish |
+| CSV | UTF-8 with BOM, CRLF | One row per photo: Filename, Photo ID, Title, Caption, Description, Alt text, Rating, Status, Captured, Latitude, Longitude, Location state, Shoot, Series (with part), one column per tree (full paths joined with "; "), Full path. Not a full backup |
+| XMP sidecar | `<name>.xmp` beside the JPEG | Title, Headline, Description (caption), Rating, Subject (leaf keywords), `lr:HierarchicalSubject` (`Tree|Path|…`), alt text, Identifier (Photo ID), GPS unless private/hidden. Private keywords left out by default; Internal never written. **Lightroom Classic does not read sidecars for JPEGs** (only RAW); digiKam, Bridge and darktable do. Writing into the JPEG itself ("option B") was offered and not chosen |
+
+---
+
+## 8. Decisions log (changes to the brief, newest first)
+
+| Date | Decision |
+|---|---|
+| 3 Dec 2026 | This handover file becomes the first thing a new session reads |
+| 1 Dec 2026 | Export to websites (stage 7) comes next, before Legend import (stage 4) |
+| 1 Dec 2026 | Sidecars (option A) rather than writing into JPEGs |
+| 1 Dec 2026 | Full JSON backup + CSV export + restore added (owner wants to be able to rebuild the system) |
+| 1 Dec 2026 | Editing table follows the selection or the Series; Excel round trip matched by Filename with preview |
+| 1 Dec 2026 | Inspector tabs: Details (Describe + Classify), Locate, Shoot, Series. History tab dropped. Panel can be much wider |
+| 1 Dec 2026 | Series parts with representative photos; map shows a thumbnail + count per part; Secondary Facets (max 2) |
+| 1 Dec 2026 | Tile Series badge removed; indicator row (keyword count, Sets, status) added |
+| 1 Dec 2026 | In the Map module the Locate tab shows the photo, not a map |
+| 24 Nov 2026 | **Place** becomes the sixth Facet, independent of Location |
+| 23 Nov 2026 | Series short names (≤ 10, unique), shown as `SER-12: Short`; navigator lists Series flat by number |
+| 23 Nov 2026 | Working groups (T001…) and the Map module built early, following the owner's workflow (select groups → create Series → sort and characterise) |
+| 23 Nov 2026 | Icon bar with counts that filters by icon |
+| Nov 2026 | Modules as distinct tabs on the right of the title bar; fewer menus; no "Photos" word after "Facets" |
+
+The owner's core workflow, in his words: *select groups (often by where they are), create Series, sort them and add characteristics by selecting groups; develop editorial material for Sets and prepare them to publish online; then edit a few individual images of those Series in Details.* It must handle **1,000+ photos at a time without struggling**.
+
+---
+
+## 9. Stage plan: what is done and what remains
+
+| Stage (brief §29) | State | Remaining |
+|---|---|---|
+| 1 Foundation | Done | — |
+| 2 Sets, Shoots, Facets | Done (now six Facets) | — |
+| 3 Series | Done, extended (short names, parts, Secondary) | — |
+| 4 Legend import | **Not started** | Import Legend Library with mapping screen; note-cleanup assistant; Legend subgroups → Series (or Series parts) |
+| 5 Palettes and Locate | Locate done (states, small map); **Palettes not started** | Palettes panel and buttons (tables exist), "Suggest Locations" |
+| 6 Map workspace | Partly done (0.3.0/0.4.0) | Missing-location lane, timeline, clustering proposals, 100,000-photo performance check, Series anchors editing on the map |
+| 7 Privacy and export | Backups/CSV/sidecars done; **site export not started** | **Next build (0.5.0)**: see section 10 |
+| 8 AI exchange | Not started | Package export, patch import with review |
+| 9 History and progress | History module (list + undo) exists | Historical revert with conflict preview, workflow progress per Set, Check Library, Find Duplicates, Ready checks |
+
+Acceptance scenarios still to prove: 6 (privacy leak test), 7, 9 (100k map), 10 (Atlas Series marker), 12 (migration), 14 (historical revert), 15 (snapshot vs sidecar).
+
+---
+
+## 10. Next build: 0.5.0, export to websites
+
+Agreed with the owner on 1 Dec 2026 ("Exports first"). Build from brief §22 plus the decisions above.
+
+1. **Site snapshot** (`facets-export/1`, per site): `manifest.json`, `photos.json`, `series.json`, `facets.json`, `locations.json`, `shoots.json`, `withdrawn.json`, local-only `private.json`, `export-report.txt`. Written atomically (temp folder then swap), keep the last 10. Only Ready/Published items selected for the site. Precision applied before writing. A second export with no edits is identical apart from its time stamp.
+   - Extend the brief's `series.json` with **short name, `SER-n` label, parts** (number, label, representative photo, member IDs, position of the representative photo after precision) and **Secondary Facets**; include the **Place** Facet in `facets.json`.
+   - The Atlas contract (§22.3) becomes: one marker **per Series part** with representative photo, title, short name and count (the owner wants the website map to mirror the Facets Map Series view).
+2. **Privacy audit** (Tools › Privacy Audit): must pass before writing; Private names, home places, exact positions, Private Series and Internal tags appear in no deployable file, slug or file name (acceptance test 6, automated).
+3. **Set sidecar** (File › Export Set Sidecar): same structure for one Set, `"partial": true`.
+4. **Legend-compatible export** (`legend-export/1`) so the current Natura site keeps working during the transition.
+5. **Sites** (Tools › Sites…): site list (Natura first), which photos/Series go to which site, publish states; **Promote Internal tags** to Public.
+6. **Facets Web Data Standard** (a document for the owner's web author, to live in `docs/`): every file and field, with examples; how to build pages automatically from the data (Series pages with parts, Facet browse pages including Place, Location pages, gallery and Atlas markers, redirects from `withdrawn.json`); what never appears and why; versioning rules.
+7. Tests: privacy leak, repeat-export identical, snapshot vs sidecar, Atlas markers per part, Private Series absent.
+
+Open questions to ask the owner at the start of 0.5.0 (one short message, with recommendations):
+- Website image files: should Facets also write resized JPEGs for the site (recommended: yes, a fixed set of sizes named by Photo ID), or only the data files?
+- Which photos count as "ready": everything in the Set he exports, or only photos marked Ready?
+
+---
+
+## 11. Known limitations and loose ends
+
+- Map tiles need an internet connection (street and satellite). Offline, markers still show.
+- Working groups live on one computer (localStorage), not in the library or backups.
+- In the Map module, Ctrl+A selects the Library view's photos, even when the main layer is a working group or Series.
+- The editing table cannot edit keywords or status (use Details); status may be made editable once Ready checks exist.
+- `Inspector.tsx` still contains the old `History` component (unused since the tab was removed); remove or reuse in stage 9.
+- The 100,000-photo targets (§30) have been tested for import/filter (`tests/scale.test.ts`) but not for the Map module.
+- Restore keeps the backup's `library_id`; opening the original and the restored library at the same time is allowed (they are separate folders).
+- Sidecars overwrite an existing `<name>.xmp` of the same name.
+- Menu items for later stages are visible but disabled, each showing its stage number.
+
+---
+
+## 12. Tests
+
+| File | Covers |
+|---|---|
+| `tests/core.test.ts` (17) | Library create/open/upgrade, Legend refusal, import matching and variants, IDs, trees and node IDs through rename/move/merge, undo/redo across restart, field edits |
+| `tests/stage23.test.ts` (17) | Sets, Shoots, codes, Series rules, overlap, taxonomy import/export, cross-references, re-read metadata, Filter manifest |
+| `tests/scale.test.ts` (3) | Large-library import and filtering performance |
+| `tests/v030.test.ts` (3) | Short names (suggest, unique, ≤ 10, undo) and upgrading a format-1 library |
+| `tests/v040.test.ts` (7) | Place Facet (new and older libraries), Series parts and representative photos, Secondary limits, row edits, JSON backup → identical restore, CSV, sidecars without changing the JPEG |
+| `tests/paste.test.ts` (3) | Excel clipboard parsing, Filename matching, unmatched/ignored/invalid handling, fill-down |
+
+Rule: every new feature that touches the data gets a test; every new library format gets an upgrade test from format 1.
+
+---
+
+## 13. Starting the next session (checklist)
+
+1. Confirm access to `SCMWJTT/facets` (push) and `SCMWJTT/legend` (read). Clone, `npm ci` as in 3.2, `npm test`, `npm run build`.
+2. Read this file, then the parts of `docs/Facets_Requirements.md` the build needs (for 0.5.0: §14 privacy, §22 export, §26 storage, §29.1 tests 6, 10, 15).
+3. Ask the owner the open questions in section 10 (short, with recommendations), then build.
+4. Use the task list; check the app with screenshots (3.3); run tests; bump the version; release through CI (3.4); send the installer with a short plain-language summary of what changed and how to try it.
+5. **Update this file** before the session ends: status table, decisions log, stage plan, next build, known limitations.
