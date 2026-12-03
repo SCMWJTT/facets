@@ -2,7 +2,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-Last updated: 3 December 2026, after release **0.5.0** and the 0.6.0 publishing specification.
+Last updated: 3 December 2026, after test build **0.6.0-a** (websites: sites, ticks, connection test). Next: 0.6.0-b.
 © Cynmark Systems Limited.
 
 ---
@@ -29,12 +29,13 @@ Last updated: 3 December 2026, after release **0.5.0** and the 0.6.0 publishing 
 | 0.3.0 | 23 Nov 2026 | Working groups (T001…), first Map module, pinnable/resizable Locate map, Series short names (`SER-12: Short`), Series line on tiles, icon bar filter |
 | 0.4.0 | 1 Dec 2026 | Place Facet (sixth), Series parts (return visits) with representative photos, Secondary Facets, Details tab, wide inspector, editing table with Excel copy/paste, Map "Series" view, tile indicator row, JSON backup and restore, CSV export, XMP sidecars |
 | 0.5.0 | 3 Dec 2026 | Owner's working notes: Series tab stays put (no swapping), large preview in Details, quick keywords, Select Inverse everywhere, table column resize + tick column, light grey theme, filmstrip option, Series module in three resizable panes, Settings as one fixed window (Appearance, Files and exports, Shortcuts), sidecar report |
+| 0.6.0-a | 3 Dec 2026 | Websites, test build 1: library format 4; Settings › Sites (presets, accuracy, elevation, R2 image store, encrypted keys), Test connection (GitHub + R2), What's on the site; the site tick on Series, photos and Sets; globe icon and icon-bar filters; Websites section in the navigator. Released as a GitHub pre-release |
 
-All five installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.5.0`).
+All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.5.0`, then `v0.6.0-a`, marked pre-release; the workflow marks any version with a hyphen as pre-release).
 
 **Agreed next build: 0.6.0, publishing to websites** (stage 7 in the brief), fully specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md`. See section 10.
 
-Tests: **53 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **66 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -142,6 +143,7 @@ Claude-Session: <the current session link>
 | 1 | 0.1.0 | The whole data model (Appendix B of the brief) |
 | 2 | 0.3.0 | `series.short_name` (existing Series get one on upgrade) |
 | 3 | 0.4.0 | `series_parts` table; `series_members.part_no` (default 1) |
+| 4 | 0.6.0-a | `photo_sites` / `series_sites` gain `ticked`, `live_hash`, (`live_image_hash`), `live_publish`; new `publishes`, `publish_items`, `features`, `photo_features` |
 Also on open: missing Facet trees are added (`addMissingFacets`, used for Place). Tests cover upgrading format 1 → 3.
 
 Tables: `meta settings photos photo_fts photo_rtree shoots series series_members series_featured series_nodes series_places series_fts series_parts trees nodes node_closure node_xrefs photo_nodes sets set_members saved_views palettes palette_buttons sites photo_sites series_sites id_registry series_registry name_history aliases imports exports operations changes ai_batches ai_proposals progress`. Tables for Palettes, sites, AI and progress exist but are not used yet.
@@ -233,6 +235,11 @@ Tables: `meta settings photos photo_fts photo_rtree shoots series series_members
 
 | Date | Decision |
 |---|---|
+| 3 Dec 2026 (pm) | **Standard 1.2** (both repositories): position accuracy and elevation are **site settings**; Fotografia publishes full accuracy (6 decimals) and elevation; never GPS inside image files; camera details kept in images and sidecars; Feature tags (`features.json`); duplicate warning. Per-photo precision is Site setting / Approximate / Hidden (`exact` and `rounded` both mean "site setting") |
+| 3 Dec 2026 (pm) | **Images in Cloudflare R2 from the first publish** (photo docs/07), versioned names; R2 moved into 0.6.0 |
+| 3 Dec 2026 (pm) | Facets reads what is on the site from GitHub (no local copy); direct commit, no pull requests; image sizes are per-site presets; Series need only be Public to tick (no shortcut); sites added by the owner (nothing seeded); keys in Facets' settings on the PC |
+| 3 Dec 2026 (pm) | Eligibility uses the photo's **own** privacy only: a Private Shoot or a Private Series does not block a photo (standard 4 and 6.6). Ticking does not change a photo's "modified" time (`photo_sites` is not content) |
+| 3 Dec 2026 (pm) | Feature-tagged photos still appear in Albums, Series and the Atlas; the tag only marks use in a long-form Feature |
 | 3 Dec 2026 | Owner's UI notes built first as 0.5.0; website export moves to 0.6.0 |
 | 3 Dec 2026 | Website content types: Albums, Series (Atlas = their map view), Features (written in the site repository, not in Facets) |
 | 3 Dec 2026 | Publishing: per-site tick, no Ready step, Facets makes all files and commits them to GitHub itself, every publish can be rolled back; written as a reusable standard (Web_Content_Standard.md, also in SCMWJTT/photo) |
@@ -295,6 +302,21 @@ In short:
 
 The Fotografia site is **not built yet** (no code, no Cloudflare project). Facets 0.6.0 can be built first: until the site's receiving job exists, deliveries wait in `incoming/` and Facets says so.
 
+### 10.1 Progress in 0.6.0 (spec §0 and §9 are the plan)
+
+**0.6.0-a, done (3 Dec 2026):**
+- Engine: `services/sites.ts` (site rows, `normaliseConfig`, `tickPhotos` / `tickSeries` / `tickSet`, `markLive`), `services/keystore.ts` (`KeyStore` with an injected `Crypt`; the app uses Electron `safeStorage`; file `%APPDATA%\Facets\sites-keys.json`, keyed `<library id>:<site key>`, names `github`, `r2Id`, `r2Secret`), `services/publish/net.ts` (SigV4 signing, tested against Amazon's published example), `publish/github.ts` (`GitHub` client over REST with injected fetch, `testGitHub`, `readSiteContents`, `albumTree`), `publish/r2.ts` (`R2` client: HEAD/GET/PUT/DELETE, `testR2`). The app passes Electron `net.fetch`.
+- Api: `createSite`, `updateSite` (renames keys when the site key changes; key frozen after a live publish), `retireSite`, `setSiteKey`, `removeSiteKey`, `testSite`, `siteContents`, `tickPhotos`, `tickSeries`, `tickSet`. Snapshot and delta carry `sites`.
+- Data on rows: `PhotoRow.siteTicks` (ticked directly), `sites` (live), `siteChanged` (live and modified since `published_at`); `Series.sites` (ticked), `sitesLive`.
+- Interface: `components/Websites.tsx` (Series and photo tick rows, `SitesPage`, `SiteGuideDialog`); Settings gains a **Sites** tab; Tools › Sites…; Help › Setting up a website; navigator **Websites** section (`Source` kind `site` with views all/new/changed/remove/live/blocked; `logic.ts` `siteState`, `siteCounts`, `globeState`, `publishBlock`); tile icon `web` (globe) and bar-only filters `webnew`, `webchg`, `webdel` (`TILE_ICONS[].bar`). Old `pub`/`chg` icons removed.
+- Locate tab: "Position on websites" = Site setting / Approximate / Hidden; per-photo "Publish elevation" removed (site setting).
+
+**0.6.0-b, next:** Publish module (tab after Series), checks incl. duplicates, Feature tags (tables exist), records (`photos.json` etc. per standard 1.2), image making with cache, public sidecars, Save to folder, **Check a delivery…**, sample delivery `samples/P-0001/` in this repository for the site session.
+
+**0.6.0:** R2 upload, GitHub sending (Git Data API), watching, history, rollback trigger, Remove images now.
+
+Sandbox note: `safeStorage` is not available under xvfb, so keys cannot be saved in screenshots; on Windows it uses DPAPI.
+
 ---
 
 ## 11. Known limitations and loose ends
@@ -323,6 +345,7 @@ The Fotografia site is **not built yet** (no code, no Cloudflare project). Facet
 | `tests/v040.test.ts` (7) | Place Facet (new and older libraries), Series parts and representative photos, Secondary limits, row edits, JSON backup → identical restore, CSV, sidecars without changing the JPEG |
 | `tests/paste.test.ts` (3) | Excel clipboard parsing, Filename matching, unmatched/ignored/invalid handling, fill-down |
 | `tests/v050.test.ts` (3) | Quick keywords (cleaning, Subject › Unsorted, reuse, undo); sidecar report folders and failures |
+| `tests/v060a.test.ts` (13) | Format 3 → 4 upgrade; sites (defaults, presets, accuracy, key frozen after publish, undo); ticks on photos, Series (Public only), Sets, retired sites; ticking is not an edit; changed since publish; key store; SigV4 example; R2 test with a fake bucket; GitHub test and site contents against a fake server |
 
 Rule: every new feature that touches the data gets a test; every new library format gets an upgrade test from format 1.
 
