@@ -13,6 +13,7 @@ import * as cmd from '../commands'
 import * as D2 from './Dialogs2'
 import { PastePreviewDialog } from './EditTable'
 import { SitesPage, SiteGuideDialog } from './Websites'
+import { FeaturesDialog, DeliveryCheckDialog } from './Publish'
 
 export function Dialogs() {
   const d = useStore((s) => s.dialog)
@@ -34,6 +35,8 @@ export function Dialogs() {
     case 'legend': return <IconLegendDialog close={close} />
     case 'thumbs': return <ThumbsDialog close={close} />
     case 'siteGuide': return <SiteGuideDialog close={close} />
+    case 'features': return <FeaturesDialog close={close} />
+    case 'deliveryCheck': return <DeliveryCheckDialog close={close} report={d.props!.report as never} />
     case 'glossary': return <GlossaryDialog close={close} />
     case 'workflow': return <WorkflowDialog close={close} />
     case 'paste': return <PasteDialog close={close} />
@@ -361,7 +364,7 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
           </div>
           <div className="hsec">
             <div className="hname">Websites</div>
-            <div style={{ fontSize: 12.5 }}>Websites are set up in <b>Settings › Sites</b>. The Publish module (next test build) makes the image sizes and public sidecars, and sends them with the site data. Each publish is also kept in the library's <span className="mono">exports\sites</span> folder.</div>
+            <div style={{ fontSize: 12.5 }}>Websites are set up in <b>Settings › Sites</b>. The <b>Publish</b> module makes the image sizes and public sidecars and sends them with the site data. The last 10 deliveries per site are kept in the library's <span className="mono">exports\sites</span> folder (Publish › Check a delivery).</div>
           </div>
         </>
       )}

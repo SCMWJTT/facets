@@ -319,7 +319,7 @@ const activeSites = () => st().sites.filter((x) => !x.retired)
 
 /** Right-click photos › Websites › Publish on … / Stop publishing on … */
 function websitesMenuEntry(): MenuItem[] {
-  return [{ sep: true }, { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(sel()) }]
+  return [{ sep: true }, { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(sel()) }, { label: 'Feature tags', icon: 'tag', sub: () => photoFeaturesMenu(sel()) }]
 }
 
 export function photoSitesMenu(ids: number[]): MenuItem[] {
@@ -363,4 +363,18 @@ export function seriesSitesMenu(seriesId: number): MenuItem[] {
 
 export function openSites(): void {
   st().openDialog('settings', { tab: 'sites' })
+}
+
+export function photoFeaturesMenu(ids: number[]): MenuItem[] {
+  const feats = st().features.filter((f) => !f.retired)
+  const photos = ids.map((id) => st().byId.get(id)).filter((p): p is NonNullable<typeof p> => !!p)
+  return [
+    { head: 'Tag for a Feature' },
+    ...feats.map((f) => {
+      const all = photos.length > 0 && photos.every((p) => p.features.includes(f.id))
+      return { label: f.title, icon: all ? 'check' : 'tag', onClick: () => void act('tagFeature', f.id, ids, !all) }
+    }),
+    ...(feats.length ? [{ sep: true } as MenuItem] : []),
+    { label: 'Manage Feature tags…', icon: 'settings', onClick: () => st().openDialog('features') }
+  ]
 }

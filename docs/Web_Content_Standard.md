@@ -453,7 +453,7 @@ sources:
 2. Works out the eligible content (section 5.2) and the differences: new, changed, removed.
 3. Runs the checks (section 5.3). Shows a summary: "37 new photos, 2 changed, 1 Series new, 3 removed; 4 warnings". Blocking problems stop here, listed in plain words.
 4. On confirmation, builds the delivery (section 6) in a local folder (kept: the last 10 deliveries per site). With image store `r2`, uploads the missing images to the bucket and checks them (section 7.1) before going on.
-5. Sends it as **one commit** to the branch, adding only `incoming/<Publish ID>/` (Git Data API: blobs, tree, commit, branch update). Large deliveries (over about 1,500 files or 500 MB) are sent as several commits to the same folder, the manifest last.
+5. Sends it as **one commit** to the branch, adding only `incoming/<Publish ID>/` (Git Data API: blobs, tree, commit, branch update; the tree is built in parts with the manifest in the last part). A delivery still **waiting** in `incoming/` (the site has not processed it yet) is removed in the same commit: the new delivery supersedes it, because its data files are complete and its sidecars and images are worked out against the ledger. Its Publish ID is the next after the site's latest, any waiting delivery and Facets' own history.
 6. Watches the site's processing run and reports the result: "Live: P-0007, 37 new photos…", with a link to the site and the processing report. If the site refuses the delivery, Facets shows the site's reason and marks the publish failed; nothing is marked published.
 7. Records the publish in its history (Publish ID, time, counts, result, the site's commit) and marks photos and Series published.
 

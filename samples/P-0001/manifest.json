@@ -1,0 +1,62 @@
+{
+  "format": "facets-export/1",
+  "standard": "1.2",
+  "publishId": "P-0001",
+  "previousPublishId": null,
+  "site": {
+    "key": "fotografia",
+    "name": "Fotografia",
+    "url": "https://fotografia.cynmark.app"
+  },
+  "app": {
+    "name": "Facets",
+    "version": "0.6.0"
+  },
+  "createdAt": "2026-12-04T09:00:00-04:00",
+  "complete": true,
+  "counts": {
+    "photos": 5,
+    "series": 1,
+    "nodes": 5,
+    "locations": 3,
+    "shoots": 1,
+    "withdrawn": 0,
+    "features": 1
+  },
+  "position": {
+    "decimals": 6,
+    "elevation": true
+  },
+  "images": {
+    "sizes": [
+      2000,
+      1200,
+      600
+    ],
+    "format": "jpeg",
+    "sent": 5,
+    "store": "r2",
+    "base": "https://img.cynmark.app/fotografia",
+    "naming": "<size>/<id>-<hash8>.jpg"
+  },
+  "imageHashes": {
+    "NRES-00001": "sha256:9c0f0c977198e26fe89ac38ee88111b820675cf4cc3f2890dc31fe57179d2bcb",
+    "NRES-00002": "sha256:f1b6a066f24581d657b439c3b0c246b2ffa1886957bc61ede77cffb298f5ea22",
+    "NRES-00003": "sha256:a94e9076d1bc7861700db9d486f7f426fbb8d6647ebf6cd98223ed4589ba93ef",
+    "NRES-00004": "sha256:b575de8335afe3b2e65e78599da46c74737bd0f8bc1e72ae8ebb4bfd67137a27",
+    "NRES-00005": "sha256:78dd556dac69edcf027297320afa08f82bf0c1acde249f0277b008248186f2b9"
+  },
+  "recordHashes": {
+    "photo:NRES-00001": "sha256:eb1957843366bc0bf0fd2f466e3706e0e9165f32657798aa68095facc91dc00f",
+    "photo:NRES-00002": "sha256:6e381e1931abe644f458c96ee1c57c49cdc7c4f0eb8c78fcd6604245d9bf264e",
+    "photo:NRES-00003": "sha256:237bc3abbd6ecdbd0cc1b8230b94343de0f6a181b74c2c543b87829c55385edd",
+    "photo:NRES-00004": "sha256:aaa8074b7af363bb84121b7a014415310a96f4dd9d346430c001198e070ce251",
+    "photo:NRES-00005": "sha256:b5ed7f62b65c90b930232b95acd1ef91e01785554cb7ed7aade7ad464ba60e0d",
+    "series:SER-000001": "sha256:195a834316ba4e792b1662cb1048d7cf0d619182c2b82cca5b7b9aa6b334a092"
+  },
+  "privacyAudit": {
+    "passed": true,
+    "checkedAt": "2026-12-04T09:00:00-04:00"
+  },
+  "note": "Sample delivery made by the Facets tests"
+}

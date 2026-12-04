@@ -1,0 +1,117 @@
+// Makes samples/P-0001: a small delivery in the Web Content Standard 1.2 shape, for the website session.
+// Runs only when FACETS_SAMPLE=1 (not part of the normal test run).
+import fs from 'fs'
+import path from 'path'
+import { describe, it } from 'vitest'
+import sharp from 'sharp'
+import { ExifTool } from 'exiftool-vendored'
+import { Library } from '../src/main/db/library'
+import * as C from '../src/main/services/catalog'
+import * as S from '../src/main/services/series'
+import * as W from '../src/main/services/sites'
+import * as Fe from '../src/main/services/features'
+import { runImport } from '../src/main/services/importer'
+import { selectContent } from '../src/main/services/publish/build'
+import { prepare, deliveryFiles, writeDeliveryFolder, r2Key } from '../src/main/services/publish/delivery'
+import { makeImages } from '../src/main/services/publish/images'
+import { freshDir } from './helpers'
+
+const run = process.env.FACETS_SAMPLE === '1' ? describe : describe.skip
+
+run('sample delivery', () => {
+  it('writes samples/P-0001', async () => {
+    const et = new ExifTool({ maxProcs: 1 })
+    const root = freshDir('sample')
+    const pics = path.join(root, 'pics')
+    fs.mkdirSync(pics)
+    const shots: [string, string, string, number, number, [number, number, number], string][] = [
+      ['20130115-GZ3A7589', 'Cocoa pods on the tree', '2013:01:15 09:14:22', 10.7231456, -61.2914321, [86, 120, 62], 'Ripe pods hang from the trunk of a Trinitario cocoa tree.'],
+      ['20130115-GZ3A7602', 'Drying house', '2013:01:15 10:02:10', 10.7235111, -61.2909876, [140, 98, 60], 'Beans dry on sliding trays under a rolling roof.'],
+      ['20130115-GZ3A7611', 'Estate road', '2013:01:15 11:40:05', 10.7198765, -61.2954321, [70, 110, 140], 'The road climbs through immortelle shade trees.'],
+      ['20160301-GZ3A1204', 'Fermenting boxes', '2016:03:01 08:30:00', 10.7240021, -61.2899912, [120, 70, 50], 'Wet beans ferment for six days in cedar boxes.'],
+      ['20160301-GZ3A1219', 'Maracas Bay at dusk', '2016:03:01 18:05:44', 10.7577123, -61.4384456, [60, 70, 120], 'The bay from the North Coast Road lookout.']
+    ]
+    for (const [raw, title, when, lat, lon, [r, g, b], cap] of shots) {
+      const f = path.join(pics, `${raw}.jpg`)
+      await sharp({ create: { width: 2400, height: 1600, channels: 3, background: { r, g, b } } })
+        .composite([{ input: Buffer.from(`<svg width="2400" height="1600"><circle cx="900" cy="800" r="420" fill="rgba(255,255,255,.28)"/><rect x="1500" y="300" width="600" height="1000" rx="60" fill="rgba(0,0,0,.18)"/></svg>`) }])
+        .jpeg({ quality: 85 }).toFile(f)
+      await et.write(f, { Title: title, Description: cap, DateTimeOriginal: when, GPSLatitude: lat, GPSLatitudeRef: 'N', GPSLongitude: lon, GPSLongitudeRef: 'W', GPSAltitude: 120.4, GPSAltitudeRef: 0, Model: 'Canon EOS 5D Mark III', LensModel: 'EF24-105mm f/4L IS USM', FNumber: 8, ISO: 200, ExposureTime: '1/250', FocalLength: 47, Creator: 'Sample Photographer', Rights: '© Sample Photographer' } as never, ['-overwrite_original'])
+    }
+    await et.end()
+    const lib = Library.create(path.join(root, 'Sample.facetslib'))
+    C.ensureDefaultTrees(lib)
+    const r = await runImport(lib, { folder: pics, recursive: false })
+    if ('needsChoice' in r) throw new Error('dup')
+    const ids = C.readPhotos(lib).sort((a, b) => a.rawKey.localeCompare(b.rawKey)).map((p) => p.id)
+    lib.action('shoot', (tx) => { const s = C.createShoot(tx, lib, 'Northern Range estates', 'NRES', ids); tx.set('shoots', s, 'privacy', 'public') })
+    lib.action('names', (tx) => C.assignNames(tx, lib, ids))
+    const tree = (k: string): number => C.readTrees(lib).find((t) => t.key === k)!.id
+    const n: Record<string, number> = {}
+    lib.action('nodes', (tx) => {
+      n.living = C.createNode(tx, lib, tree('subject'), null, 'Living things')
+      n.plants = C.createNode(tx, lib, tree('subject'), n.living, 'Plants')
+      n.cocoa = C.createNode(tx, lib, tree('subject'), n.plants, 'Cocoa')
+      tx.set('nodes', n.cocoa, 'description', 'Cocoa (*Theobroma cacao*) grown under shade on the estates of the Northern Range.')
+      tx.set('nodes', n.living, 'description', 'Plants and animals.')
+      tx.set('nodes', n.plants, 'description', 'Trees, crops and flowers.')
+      n.processing = C.createNode(tx, lib, tree('activity'), null, 'Cocoa processing')
+      tx.set('nodes', n.processing, 'description', 'Fermenting, drying and sorting beans.')
+      n.maracas = C.createNode(tx, lib, tree('place'), null, 'Maracas Bay')
+      tx.set('nodes', n.maracas, 'description', 'A bay on the north coast of Trinidad.')
+      const trinidad = C.readNodes(lib).find((x) => x.label === 'Trinidad')!.id
+      n.northern = C.createNode(tx, lib, tree('location'), trinidad, 'Northern Range')
+      tx.set('nodes', n.northern, 'lat', 10.72)
+      tx.set('nodes', n.northern, 'lon', -61.3)
+    })
+    lib.action('assign', (tx) => {
+      C.assignNode(tx, lib, ids.slice(0, 4), n.cocoa)
+      C.assignNode(tx, lib, [ids[1], ids[3]], n.processing)
+      C.assignNode(tx, lib, [ids[4]], n.maracas)
+      C.assignNode(tx, lib, ids, n.northern)
+      C.applyEdits(tx, ids, [{ field: 'alt', value: 'A sample photograph' }, { field: 'licence', value: 'All rights reserved' }])
+    })
+    const sid = lib.action('site', (tx) => W.createSite(tx, lib, 'Fotografia', { config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo', bucket: 'cynmark-images', folder: 'fotografia', publicBase: 'https://img.cynmark.app/fotografia', endpoint: 'https://example.r2.cloudflarestorage.com' } })).value
+    const ser = lib.action('s', (tx) => S.createSeries(tx, lib, { title: 'Cocoa estates of the Northern Range', primaryNodeId: n.cocoa, photoIds: ids.slice(0, 4) })).value!
+    lib.action('s', (tx) => {
+      S.updateSeries(tx, lib, ser, { privacy: 'public', summary: 'Two visits to a working cocoa estate above Maracas Valley, in 2013 and 2016.', narrative: 'The estate still ferments and dries its beans by hand.\n\n# The second visit\n\nIn 2016 the **fermenting boxes** were rebuilt in cedar.', coverPhotoId: ids[0], dateLabel: '2013 and 2016' })
+      S.addPart(tx, lib, ser, [ids[3]], '2016 visit')
+      S.updatePart(tx, lib, ser, 1, { label: 'First visit', coverPhotoId: ids[0] })
+      S.updatePart(tx, lib, ser, 2, { coverPhotoId: ids[3] })
+      S.setFeatured(tx, lib, ser, ids[0], true)
+      S.setSupporting(tx, lib, ser, n.processing, true)
+      S.setPlace(tx, lib, ser, n.northern, true)
+    })
+    const feat = lib.action('f', (tx) => Fe.createFeature(tx, lib, 'Cocoa: from pod to bean')).value
+    lib.action('tag', (tx) => Fe.tagFeature(tx, lib, feat, [ids[0], ids[3], ids[1]], true))
+    lib.action('tick', (tx) => { W.tickSeries(tx, lib, sid, [ser], true); W.tickPhotos(tx, lib, sid, [ids[4]], true) })
+    const site = W.readSites(lib).find((x) => x.id === sid)!
+    const { images } = await makeImages(lib, site, selectContent(lib, site).photos)
+    const p = prepare(lib, site, null, images)
+    if (!p.audit.passed) throw new Error(p.audit.problems.join('; '))
+    const { files } = deliveryFiles(p, { appVersion: '0.6.0', note: 'Sample delivery made by the Facets tests', createdAt: '2026-12-04T09:00:00-04:00' }, images)
+    const out = path.resolve(__dirname, '..', 'samples', 'P-0001')
+    fs.rmSync(path.resolve(__dirname, '..', 'samples'), { recursive: true, force: true })
+    writeDeliveryFolder(out, files)
+    // The images as they would be in R2, for local preview: samples/r2/<site folder>/<size>/<id>-<hash8>.jpg
+    for (const ph of p.content.photos) {
+      const m = images.get(ph.id)!
+      for (const size of site.config.sizes) {
+        const key = r2Key(site, size, ph.publicId!, m.hash)
+        const target = path.resolve(__dirname, '..', 'samples', 'r2', ...key.split('/'))
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.copyFileSync(m.files[size], target)
+      }
+    }
+    fs.writeFileSync(path.resolve(__dirname, '..', 'samples', 'README.md'), `# Sample delivery (Web Content Standard 1.2)
+
+Made by Facets' tests (\`tests/sample.test.ts\`, run with \`FACETS_SAMPLE=1\`). © Cynmark Systems Limited.
+
+- \`P-0001/\`: a complete first delivery for **Fotografia** with image store \`r2\`: 5 photos (one Shoot \`NRES\`), one Public Series with two parts (\`SER-1\`), Albums in Subject, Activity and Place, one Location branch, one Feature tag, full-accuracy positions with elevation, camera details, public sidecars. It is what Facets commits to \`incoming/P-0001/\`.
+- \`r2/\`: the image files as they would sit in the R2 bucket (\`<site folder>/<size>/<Photo ID>-<hash8>.jpg\`), so a site can be previewed locally by serving this folder in place of \`https://img.cynmark.app\`.
+
+The pictures are synthetic (flat colours). Camera file names never appear anywhere; Facets' privacy check passed.
+`)
+    lib.close()
+  }, 120000)
+})

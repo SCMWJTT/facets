@@ -2,7 +2,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-Last updated: 3 December 2026, after test build **0.6.0-a** (websites: sites, ticks, connection test). Next: 0.6.0-b.
+Last updated: 4 December 2026, after release **0.6.0** (publishing to websites, complete). The owner chose one release instead of testing 0.6.0-b separately.
 © Cynmark Systems Limited.
 
 ---
@@ -29,13 +29,14 @@ Last updated: 3 December 2026, after test build **0.6.0-a** (websites: sites, ti
 | 0.3.0 | 23 Nov 2026 | Working groups (T001…), first Map module, pinnable/resizable Locate map, Series short names (`SER-12: Short`), Series line on tiles, icon bar filter |
 | 0.4.0 | 1 Dec 2026 | Place Facet (sixth), Series parts (return visits) with representative photos, Secondary Facets, Details tab, wide inspector, editing table with Excel copy/paste, Map "Series" view, tile indicator row, JSON backup and restore, CSV export, XMP sidecars |
 | 0.5.0 | 3 Dec 2026 | Owner's working notes: Series tab stays put (no swapping), large preview in Details, quick keywords, Select Inverse everywhere, table column resize + tick column, light grey theme, filmstrip option, Series module in three resizable panes, Settings as one fixed window (Appearance, Files and exports, Shortcuts), sidecar report |
+| 0.6.0 | 4 Dec 2026 | Publishing to websites, complete: Publish module (summary, New/Changed/Removed/Blocked/Warnings, note, Publish, Save to folder), checks incl. duplicates, privacy audit, image sizes with cache, public sidecars, R2 upload, one GitHub commit, watching the site, history, rollback trigger, Remove images now, Check a delivery, Feature tags, status-bar progress |
 | 0.6.0-a | 3 Dec 2026 | Websites, test build 1: library format 4; Settings › Sites (presets, accuracy, elevation, R2 image store, encrypted keys), Test connection (GitHub + R2), What's on the site; the site tick on Series, photos and Sets; globe icon and icon-bar filters; Websites section in the navigator. Released as a GitHub pre-release |
 
-All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.5.0`, then `v0.6.0-a`, marked pre-release; the workflow marks any version with a hyphen as pre-release).
+All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.5.0`, then `v0.6.0-a` (pre-release) and `v0.6.0`; the workflow marks any version with a hyphen as pre-release).
 
 **Agreed next build: 0.6.0, publishing to websites** (stage 7 in the brief), fully specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md`. See section 10.
 
-Tests: **66 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **82 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -311,9 +312,19 @@ The Fotografia site is **not built yet** (no code, no Cloudflare project). Facet
 - Interface: `components/Websites.tsx` (Series and photo tick rows, `SitesPage`, `SiteGuideDialog`); Settings gains a **Sites** tab; Tools › Sites…; Help › Setting up a website; navigator **Websites** section (`Source` kind `site` with views all/new/changed/remove/live/blocked; `logic.ts` `siteState`, `siteCounts`, `globeState`, `publishBlock`); tile icon `web` (globe) and bar-only filters `webnew`, `webchg`, `webdel` (`TILE_ICONS[].bar`). Old `pub`/`chg` icons removed.
 - Locate tab: "Position on websites" = Site setting / Approximate / Hidden; per-photo "Publish elevation" removed (site setting).
 
-**0.6.0-b, next:** Publish module (tab after Series), checks incl. duplicates, Feature tags (tables exist), records (`photos.json` etc. per standard 1.2), image making with cache, public sidecars, Save to folder, **Check a delivery…**, sample delivery `samples/P-0001/` in this repository for the site session.
+**0.6.0, done (4 Dec 2026)** (0.6.0-b was folded in at the owner's request):
+- `services/publish/build.ts`: `selectContent` (eligibility, standard 5.2: own privacy only; Series need Public, a Public Primary Facet in a published tree, and an eligible member), `publishedPosition` (site accuracy; approximate = Location node; private place = none and Location cut to the region level, Place dropped), `buildRecords` (photos, series, facets, locations, shoots, features exactly per standard 6), `diffAgainst` (ledger), `buildWithdrawn` (redirects, slug renames), `runChecks` (warnings incl. duplicates), `privacyAudit` (camera file names, local paths, unpublished node references, decimals, Private items, private.json), `nextPublishId`.
+- `publish/images.ts`: `makeImages` (sharp: rotate, fit inside, sRGB with ICC, mozjpeg progressive, EXIF IFD0/IFD2 camera details and rights, small XMP with Photo ID; nothing else, so no GPS or serials), cache in `<library>\cache\publish\<key>\` (key = source hash + sizes + quality + embedded metadata + `IMAGE_RECIPE`), `lookupImages`, `publicSidecar` (standard 8 XMP, hand-written).
+- `publish/delivery.ts`: `prepare`, `deliveryFiles` (manifest last), `writeDeliveryFolder`, `pruneDeliveries` (10 kept), `r2Key`/`publicUrl`, `checkDelivery` (repository images read locally; R2 images fetched from the public address, a sample of 12).
+- `publish/github.ts` `Sender`: `waiting`, `filesUnder`, `commit` (binary as blobs, text inline in trees, 400 entries per tree part chained on base_tree, manifest last, ref update with three tries if the branch moved), `runsFor`, `dispatchRollback`. `publish/r2.ts`: `listKeys`.
+- `publish/run.ts` `Publisher`: `preview`, `publish` (build › local copy › R2 upload and HEAD check › one commit replacing waiting deliveries › watch `receive.yml` runs for the commit, then ledger or `reports/<id>-refused.md`), `refresh`, `saveToFolder` (R2 sites upload images first), `history`, `rollbackPreview`, `rollback`, `removeImagesNow`, `check`; `syncLive` brings `photo_sites`/`series_sites` in line with the ledger (not undoable; freezes Series slugs once live).
+- Feature tags: `services/features.ts`; `PhotoRow.features`; snapshot/delta `features`.
+- Interface: `components/Publish.tsx` (`PublishWorkspace`, `DeliveryCheckDialog`, `FeaturesDialog`, `PhotoFeatures`, `PublishStrip`); workspace `publish`; Tools › Publish / Check a delivery / Feature tags; right-click photos › Feature tags; closing during a publish asks.
+- `tests/v060.test.ts` (16) and `tests/sample.test.ts` (makes `samples/`, only with `FACETS_SAMPLE=1`; also copied to `SCMWJTT/photo/samples/`).
 
-**0.6.0:** R2 upload, GitHub sending (Git Data API), watching, history, rollback trigger, Remove images now.
+**Not yet seen against the real services:** GitHub and R2 were tested against fakes in `tests/v060.test.ts`. The first real publish is the true test; if anything fails, nothing is committed and the error is in the history and `facets.log`.
+
+**Next:** the Fotografia site session (photo docs/06), so deliveries are processed instead of waiting; then the owner's findings from real publishing.
 
 Sandbox note: `safeStorage` is not available under xvfb, so keys cannot be saved in screenshots; on Windows it uses DPAPI.
 
@@ -345,6 +356,7 @@ Sandbox note: `safeStorage` is not available under xvfb, so keys cannot be saved
 | `tests/v040.test.ts` (7) | Place Facet (new and older libraries), Series parts and representative photos, Secondary limits, row edits, JSON backup → identical restore, CSV, sidecars without changing the JPEG |
 | `tests/paste.test.ts` (3) | Excel clipboard parsing, Filename matching, unmatched/ignored/invalid handling, fill-down |
 | `tests/v050.test.ts` (3) | Quick keywords (cleaning, Subject › Unsorted, reuse, undo); sidecar report folders and failures |
+| `tests/v060.test.ts` (16) | Eligibility, positions (full, 3 decimals, approximate, private place), determinism, differences and withdrawals, Feature tags, image cache and metadata (camera kept, no GPS or serials), delivery and sidecars, privacy audit, repository-store delivery and Check a delivery (also a tampered one), publishing against a fake GitHub + R2 (waiting, live, refused, failed upload, branch moved, Save to folder, Remove images now, rollback dispatch) |
 | `tests/v060a.test.ts` (13) | Format 3 → 4 upgrade; sites (defaults, presets, accuracy, key frozen after publish, undo); ticks on photos, Series (Public only), Sets, retired sites; ticking is not an edit; changed since publish; key store; SigV4 example; R2 test with a fake bucket; GitHub test and site contents against a fake server |
 
 Rule: every new feature that touches the data gets a test; every new library format gets an upgrade test from format 1.

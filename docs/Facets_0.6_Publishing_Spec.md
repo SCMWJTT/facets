@@ -1,6 +1,6 @@
 # Facets 0.6.0: publishing to websites (build specification)
 
-Version 1.1, 3 December 2026. Agreed with the owner in the sessions of 3 Dec 2026. **Section 0 (amendments of the afternoon) wins over the rest of this document.** © Cynmark Systems Limited.
+Version 1.1, 3 December 2026. **Built and released as Facets 0.6.0 on 4 December 2026** (0.6.0-b folded in; see HANDOVER §10.1). Agreed with the owner in the sessions of 3 Dec 2026. **Section 0 (amendments of the afternoon) wins over the rest of this document.** © Cynmark Systems Limited.
 
 Read with **[Web_Content_Standard.md](Web_Content_Standard.md)** (the contract with the websites; the same file is in `SCMWJTT/photo`). This document says how Facets implements its side. Where this document and the brief (`Facets_Requirements.md` §22) disagree, this one wins.
 

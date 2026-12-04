@@ -11,6 +11,7 @@ import { LibraryView } from './components/LibraryView'
 import { Inspector } from './components/Inspector'
 import { Explorer } from './components/Explorer'
 import { Registry } from './components/Registry'
+import { PublishWorkspace } from './components/Publish'
 import { SeriesWorkspace } from './components/SeriesWorkspace'
 import { Dialogs } from './components/Dialogs'
 import { PickerHost } from './components/NodePicker'
@@ -118,6 +119,7 @@ export function App() {
       {workspace === 'hierarchies' && <div className="main"><div className="grow" style={{ minWidth: 0 }}><Explorer /></div></div>}
       {workspace === 'registry' && <div className="main"><div className="grow" style={{ minWidth: 0 }}><Registry /></div></div>}
       {workspace === 'series' && <SeriesWorkspace />}
+      {workspace === 'publish' && <PublishWorkspace />}
       {workspace === 'history' && <Coming icon="history" title="History" stage={9} text="Every operation, with filters, a preview and revert with conflict checks. Every change is already being recorded, so this history will reach back to today. Undo and redo work now (Ctrl+Z, Ctrl+Y)." />}
       <StatusBar />
       <Dialogs />
@@ -189,7 +191,7 @@ function useGlobalKeys(active: boolean) {
       if (ctrl && !e.shiftKey && k === 'z' && !typing) { e.preventDefault(); void cmd.undo(); return }
       if (ctrl && (k === 'y' || (e.shiftKey && k === 'z')) && !typing) { e.preventDefault(); void cmd.redo(); return }
       if (ctrl && e.shiftKey && k === 'i' && !typing) { e.preventDefault(); cmd.invertSelection(); return }
-      if (ctrl && !e.shiftKey && k === 'a' && !typing && s.workspace !== 'hierarchies' && s.workspace !== 'registry' && s.workspace !== 'history') { e.preventDefault(); cmd.selectAll(); return }
+      if (ctrl && !e.shiftKey && k === 'a' && !typing && s.workspace !== 'hierarchies' && s.workspace !== 'registry' && s.workspace !== 'history' && s.workspace !== 'publish') { e.preventDefault(); cmd.selectAll(); return }
       if (ctrl && !e.shiftKey && k === 'd' && !typing) { e.preventDefault(); s.select([]); return }
       if (ctrl && !e.shiftKey && k === 'i') { e.preventDefault(); s.openDialog('import'); return }
       if (ctrl && e.key === ',') { e.preventDefault(); s.openDialog('settings'); return }

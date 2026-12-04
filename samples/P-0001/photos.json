@@ -1,0 +1,291 @@
+[
+  {
+    "id": "NRES-00001",
+    "name": "2013-01-15-northern-range-estates-NRES-00001",
+    "previousNames": [],
+    "title": "Cocoa pods on the tree",
+    "caption": "Ripe pods hang from the trunk of a Trinitario cocoa tree.",
+    "note": "",
+    "alt": "A sample photograph",
+    "rating": 0,
+    "captured": "2013-01-15T09:14:22",
+    "year": 2013,
+    "width": 2000,
+    "height": 1333,
+    "aspect": 1.5004,
+    "camera": {
+      "body": "Canon EOS 5D Mark III",
+      "lens": "EF24-105mm f/4L IS USM",
+      "focal": 47,
+      "aperture": 8,
+      "shutter": "1/250",
+      "iso": 200
+    },
+    "rights": {
+      "creator": "Sample Photographer",
+      "copyright": "© Sample Photographer",
+      "licence": "All rights reserved",
+      "credit": ""
+    },
+    "position": {
+      "lat": 10.723146,
+      "lon": -61.291432,
+      "precision": "site",
+      "elevation": 120.4
+    },
+    "shoot": "NRES",
+    "facets": {
+      "subject": [
+        "subj-0013"
+      ],
+      "activity": [],
+      "event": [],
+      "people": [],
+      "theme": [],
+      "place": []
+    },
+    "location": "loc-0004",
+    "series": [
+      {
+        "id": "SER-000001",
+        "part": 1,
+        "order": 1
+      }
+    ],
+    "features": [
+      "cocoa-from-pod-to-bean"
+    ],
+    "sortKey": "2013-01-15T09:14:22|NRES-00001",
+    "imageHash": "sha256:9c0f0c977198e26fe89ac38ee88111b820675cf4cc3f2890dc31fe57179d2bcb"
+  },
+  {
+    "id": "NRES-00002",
+    "name": "2013-01-15-northern-range-estates-NRES-00002",
+    "previousNames": [],
+    "title": "Drying house",
+    "caption": "Beans dry on sliding trays under a rolling roof.",
+    "note": "",
+    "alt": "A sample photograph",
+    "rating": 0,
+    "captured": "2013-01-15T10:02:10",
+    "year": 2013,
+    "width": 2000,
+    "height": 1333,
+    "aspect": 1.5004,
+    "camera": {
+      "body": "Canon EOS 5D Mark III",
+      "lens": "EF24-105mm f/4L IS USM",
+      "focal": 47,
+      "aperture": 8,
+      "shutter": "1/250",
+      "iso": 200
+    },
+    "rights": {
+      "creator": "Sample Photographer",
+      "copyright": "© Sample Photographer",
+      "licence": "All rights reserved",
+      "credit": ""
+    },
+    "position": {
+      "lat": 10.723511,
+      "lon": -61.290988,
+      "precision": "site",
+      "elevation": 120.4
+    },
+    "shoot": "NRES",
+    "facets": {
+      "subject": [
+        "subj-0013"
+      ],
+      "activity": [
+        "act-0009"
+      ],
+      "event": [],
+      "people": [],
+      "theme": [],
+      "place": []
+    },
+    "location": "loc-0004",
+    "series": [
+      {
+        "id": "SER-000001",
+        "part": 1,
+        "order": 2
+      }
+    ],
+    "features": [
+      "cocoa-from-pod-to-bean"
+    ],
+    "sortKey": "2013-01-15T10:02:10|NRES-00002",
+    "imageHash": "sha256:f1b6a066f24581d657b439c3b0c246b2ffa1886957bc61ede77cffb298f5ea22"
+  },
+  {
+    "id": "NRES-00003",
+    "name": "2013-01-15-northern-range-estates-NRES-00003",
+    "previousNames": [],
+    "title": "Estate road",
+    "caption": "The road climbs through immortelle shade trees.",
+    "note": "",
+    "alt": "A sample photograph",
+    "rating": 0,
+    "captured": "2013-01-15T11:40:05",
+    "year": 2013,
+    "width": 2000,
+    "height": 1333,
+    "aspect": 1.5004,
+    "camera": {
+      "body": "Canon EOS 5D Mark III",
+      "lens": "EF24-105mm f/4L IS USM",
+      "focal": 47,
+      "aperture": 8,
+      "shutter": "1/250",
+      "iso": 200
+    },
+    "rights": {
+      "creator": "Sample Photographer",
+      "copyright": "© Sample Photographer",
+      "licence": "All rights reserved",
+      "credit": ""
+    },
+    "position": {
+      "lat": 10.719877,
+      "lon": -61.295432,
+      "precision": "site",
+      "elevation": 120.4
+    },
+    "shoot": "NRES",
+    "facets": {
+      "subject": [
+        "subj-0013"
+      ],
+      "activity": [],
+      "event": [],
+      "people": [],
+      "theme": [],
+      "place": []
+    },
+    "location": "loc-0004",
+    "series": [
+      {
+        "id": "SER-000001",
+        "part": 1,
+        "order": 3
+      }
+    ],
+    "features": [],
+    "sortKey": "2013-01-15T11:40:05|NRES-00003",
+    "imageHash": "sha256:a94e9076d1bc7861700db9d486f7f426fbb8d6647ebf6cd98223ed4589ba93ef"
+  },
+  {
+    "id": "NRES-00004",
+    "name": "2016-03-01-northern-range-estates-NRES-00004",
+    "previousNames": [],
+    "title": "Fermenting boxes",
+    "caption": "Wet beans ferment for six days in cedar boxes.",
+    "note": "",
+    "alt": "A sample photograph",
+    "rating": 0,
+    "captured": "2016-03-01T08:30:00",
+    "year": 2016,
+    "width": 2000,
+    "height": 1333,
+    "aspect": 1.5004,
+    "camera": {
+      "body": "Canon EOS 5D Mark III",
+      "lens": "EF24-105mm f/4L IS USM",
+      "focal": 47,
+      "aperture": 8,
+      "shutter": "1/250",
+      "iso": 200
+    },
+    "rights": {
+      "creator": "Sample Photographer",
+      "copyright": "© Sample Photographer",
+      "licence": "All rights reserved",
+      "credit": ""
+    },
+    "position": {
+      "lat": 10.724002,
+      "lon": -61.289991,
+      "precision": "site",
+      "elevation": 120.4
+    },
+    "shoot": "NRES",
+    "facets": {
+      "subject": [
+        "subj-0013"
+      ],
+      "activity": [
+        "act-0009"
+      ],
+      "event": [],
+      "people": [],
+      "theme": [],
+      "place": []
+    },
+    "location": "loc-0004",
+    "series": [
+      {
+        "id": "SER-000001",
+        "part": 2,
+        "order": 4
+      }
+    ],
+    "features": [
+      "cocoa-from-pod-to-bean"
+    ],
+    "sortKey": "2016-03-01T08:30:00|NRES-00004",
+    "imageHash": "sha256:b575de8335afe3b2e65e78599da46c74737bd0f8bc1e72ae8ebb4bfd67137a27"
+  },
+  {
+    "id": "NRES-00005",
+    "name": "2016-03-01-northern-range-estates-NRES-00005",
+    "previousNames": [],
+    "title": "Maracas Bay at dusk",
+    "caption": "The bay from the North Coast Road lookout.",
+    "note": "",
+    "alt": "A sample photograph",
+    "rating": 0,
+    "captured": "2016-03-01T18:05:44",
+    "year": 2016,
+    "width": 2000,
+    "height": 1333,
+    "aspect": 1.5004,
+    "camera": {
+      "body": "Canon EOS 5D Mark III",
+      "lens": "EF24-105mm f/4L IS USM",
+      "focal": 47,
+      "aperture": 8,
+      "shutter": "1/250",
+      "iso": 200
+    },
+    "rights": {
+      "creator": "Sample Photographer",
+      "copyright": "© Sample Photographer",
+      "licence": "All rights reserved",
+      "credit": ""
+    },
+    "position": {
+      "lat": 10.757712,
+      "lon": -61.438446,
+      "precision": "site",
+      "elevation": 120.4
+    },
+    "shoot": "NRES",
+    "facets": {
+      "subject": [],
+      "activity": [],
+      "event": [],
+      "people": [],
+      "theme": [],
+      "place": [
+        "plc-0008"
+      ]
+    },
+    "location": "loc-0004",
+    "series": [],
+    "features": [],
+    "sortKey": "2016-03-01T18:05:44|NRES-00005",
+    "imageHash": "sha256:78dd556dac69edcf027297320afa08f82bf0c1acde249f0277b008248186f2b9"
+  }
+]

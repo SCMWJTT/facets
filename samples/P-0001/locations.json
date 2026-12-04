@@ -1,0 +1,68 @@
+[
+  {
+    "id": "loc-0001",
+    "tree": "location",
+    "parent": null,
+    "label": "Trinidad and Tobago",
+    "slug": "trinidad-and-tobago",
+    "path": [
+      "loc-0001"
+    ],
+    "aliases": [],
+    "shortCode": "",
+    "description": "",
+    "cover": null,
+    "order": 1,
+    "crossRefs": [],
+    "photoCount": 0,
+    "seriesCount": 0,
+    "position": null,
+    "level": "Country"
+  },
+  {
+    "id": "loc-0002",
+    "tree": "location",
+    "parent": "loc-0001",
+    "label": "Trinidad",
+    "slug": "trinidad",
+    "path": [
+      "loc-0001",
+      "loc-0002"
+    ],
+    "aliases": [],
+    "shortCode": "",
+    "description": "",
+    "cover": null,
+    "order": 1,
+    "crossRefs": [],
+    "photoCount": 0,
+    "seriesCount": 0,
+    "position": null,
+    "level": "Island or Region"
+  },
+  {
+    "id": "loc-0004",
+    "tree": "location",
+    "parent": "loc-0002",
+    "label": "Northern Range",
+    "slug": "northern-range",
+    "path": [
+      "loc-0001",
+      "loc-0002",
+      "loc-0004"
+    ],
+    "aliases": [],
+    "shortCode": "",
+    "description": "",
+    "cover": null,
+    "order": 1,
+    "crossRefs": [],
+    "photoCount": 0,
+    "seriesCount": 0,
+    "position": {
+      "lat": 10.72,
+      "lon": -61.3
+    },
+    "level": "Area"
+  }
+]

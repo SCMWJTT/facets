@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PhotoWebsites } from './Websites'
+import { PhotoFeatures } from './Publish'
 import type { EditableField, HistoryEntry, PhotoRow, TextMode } from '@shared/types'
 import { LOCATION_STATES } from '@shared/types'
 import { act, call, thumbUrl } from '../api'
@@ -179,6 +180,7 @@ function Details({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
         <div className="sec-title">Describe</div>
         <Describe photos={photos} />
         <PhotoWebsites photos={photos} ctx={ctx} />
+        <PhotoFeatures photos={photos} />
       </div>
       <div className="dcol" ref={kw}>
         <div className="sec-title">Keywords</div>

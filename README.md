@@ -100,3 +100,16 @@ The first of three test builds for publishing to websites (Fotografia first).
 - **Globe icon** on thumbnails (outline: ticked, filled: live, amber dot: changed, red: to remove) and icon bar filters; a **Websites** section in the left panel with New, Changed, To remove, Live and Blocked.
 - Locate tab: "Position on websites" is now Site setting / Approximate / Hidden (elevation follows the site).
 - Library format 4 (adds only; a backup is made before the upgrade).
+
+## Version 0.6.0: publishing to websites
+
+Everything from 0.6.0-a, plus the whole publishing workflow:
+
+- **Publish** module (tab after Series): each site with its last publish; a plain summary ("37 new photos, 2 changed, 1 new Series, 3 to remove…"); lists of New, Changed, Removed, Blocked and Warnings (missing alt text, titles, captions, Album descriptions, covers, part representatives, **possible duplicates** shown side by side); a note; **Publish to Fotografia** and **Save to folder…**.
+- One button: checks and privacy audit › image sizes made once and cached (camera details kept inside, all GPS removed) › **upload to R2** with versioned names and a check at the public address › **one commit** to `incoming/<Publish ID>/` in the site repository (a waiting delivery is replaced) › the site's answer (live, or refused with its reason). Progress shows in the module and in the status bar; closing Facets during a publish asks first.
+- **History** per site: each publish with counts, result, the site's report; **Roll the site back to here** (with a confirmation naming what is undone); Check this delivery; Open its folder.
+- **Check a delivery…** (Tools or Publish): opens any delivery folder and says whether it is right: contents, hashes, positions, sidecars, no camera file names, image sizes and no GPS inside images (fetched from the public address for an R2 site).
+- **Feature tags** (Details, right-click › Feature tags, Tools › Feature tags…): mark photos used in a long-form Feature; they are published as usual and listed in `features.json`.
+- **Remove images now** (Removed list) deletes a withdrawn photo's files from R2 at once.
+- Facets reads the site's ledger at every check and keeps the globe icons in step with what is really live (also after a rollback).
+- The last 10 deliveries per site are kept in the library's `exports\sites\<site>` folder. A sample delivery is in `samples/`.

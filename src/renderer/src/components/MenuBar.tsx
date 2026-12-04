@@ -1,4 +1,5 @@
 // The menu bar in the title bar (requirements 24.2). Compact text buttons with Alt access keys.
+import { runCheck } from './Publish'
 import { useEffect, useRef } from 'react'
 import { seriesLabel } from '@shared/shortname'
 import { LOCATION_STATES } from '@shared/types'
@@ -27,6 +28,7 @@ export const WORKSPACES: [Workspace, string][] = [
   ['library', 'Library'],
   ['map', 'Map'],
   ['series', 'Series'],
+  ['publish', 'Publish'],
   ['hierarchies', 'Hierarchies'],
   ['registry', 'Registry'],
   ['history', 'History']
@@ -67,7 +69,9 @@ function fileMenu(): MenuItem[] {
     { label: 'Export All Trees (JSON)…', onClick: async () => { const p = await call<string | null>('exportTaxonomy', null); if (p) st().toast(`Saved ${p}`) } },
     { label: 'Read Filter Manifest…', onClick: () => void act('readFilterManifest') },
     { sep: true },
-    later('Publish to a website', 7, 'next build'),
+    { label: 'Publish to a website…', icon: 'send', onClick: () => st().set({ workspace: 'publish' }) },
+    { label: 'Check a delivery…', icon: 'check', onClick: () => void runCheck() },
+    { label: 'Feature tags…', icon: 'tag', onClick: () => st().openDialog('features') },
     later('Export AI Package…', 8),
     later('Import AI Patch…', 8),
     { sep: true },

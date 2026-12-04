@@ -1,0 +1,80 @@
+[
+  {
+    "id": "SER-000001",
+    "label": "SER-1: Cocoa",
+    "shortName": "Cocoa",
+    "slug": "cocoa-estates-of-the-northern-range",
+    "previousSlugs": [],
+    "title": "Cocoa estates of the Northern Range",
+    "summary": "Two visits to a working cocoa estate above Maracas Valley, in 2013 and 2016.",
+    "narrative": "The estate still ferments and dries its beans by hand.\n\n# The second visit\n\nIn 2016 the **fermenting boxes** were rebuilt in cedar.",
+    "primary": "subj-0013",
+    "secondary": [],
+    "supporting": [
+      "act-0009"
+    ],
+    "themeRationale": "",
+    "cover": "NRES-00001",
+    "featured": [
+      "NRES-00001"
+    ],
+    "members": [
+      "NRES-00001",
+      "NRES-00002",
+      "NRES-00003",
+      "NRES-00004"
+    ],
+    "parts": [
+      {
+        "no": 1,
+        "label": "First visit",
+        "notes": "",
+        "representative": "NRES-00001",
+        "members": [
+          "NRES-00001",
+          "NRES-00002",
+          "NRES-00003"
+        ],
+        "count": 3,
+        "position": {
+          "lat": 10.723146,
+          "lon": -61.291432
+        },
+        "dates": {
+          "from": "2013-01-15",
+          "to": "2013-01-15"
+        }
+      },
+      {
+        "no": 2,
+        "label": "2016 visit",
+        "notes": "",
+        "representative": "NRES-00004",
+        "members": [
+          "NRES-00004"
+        ],
+        "count": 1,
+        "position": {
+          "lat": 10.724002,
+          "lon": -61.289991
+        },
+        "dates": {
+          "from": "2016-03-01",
+          "to": "2016-03-01"
+        }
+      }
+    ],
+    "places": [
+      "loc-0004"
+    ],
+    "anchor": null,
+    "dates": {
+      "from": "2013-01-15",
+      "to": "2016-03-01",
+      "label": "2013 and 2016"
+    },
+    "writeup": "",
+    "sources": "",
+    "sortKey": "SER-000001"
+  }
+]

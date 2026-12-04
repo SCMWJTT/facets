@@ -1,0 +1,147 @@
+{
+  "trees": [
+    {
+      "key": "subject",
+      "name": "Subject",
+      "question": "What is the main thing shown?",
+      "icon": "subject",
+      "levels": [],
+      "order": 1
+    },
+    {
+      "key": "activity",
+      "name": "Activity",
+      "question": "What is being done?",
+      "icon": "activity",
+      "levels": [],
+      "order": 2
+    },
+    {
+      "key": "event",
+      "name": "Event",
+      "question": "Which specific occasion?",
+      "icon": "event",
+      "levels": [],
+      "order": 3
+    },
+    {
+      "key": "people",
+      "name": "People",
+      "question": "Who is the focus?",
+      "icon": "people",
+      "levels": [],
+      "order": 4
+    },
+    {
+      "key": "theme",
+      "name": "Theme",
+      "question": "Which larger idea?",
+      "icon": "theme",
+      "levels": [],
+      "order": 5
+    },
+    {
+      "key": "place",
+      "name": "Place",
+      "question": "Which place is this about? The named place of interest, not its map position.",
+      "icon": "place",
+      "levels": [],
+      "order": 6
+    }
+  ],
+  "nodes": [
+    {
+      "id": "subj-0011",
+      "tree": "subject",
+      "parent": null,
+      "label": "Living things",
+      "slug": "living-things",
+      "path": [
+        "subj-0011"
+      ],
+      "aliases": [],
+      "shortCode": "",
+      "description": "Plants and animals.",
+      "cover": null,
+      "order": 8,
+      "crossRefs": [],
+      "photoCount": 4,
+      "seriesCount": 1
+    },
+    {
+      "id": "subj-0012",
+      "tree": "subject",
+      "parent": "subj-0011",
+      "label": "Plants",
+      "slug": "plants",
+      "path": [
+        "subj-0011",
+        "subj-0012"
+      ],
+      "aliases": [],
+      "shortCode": "",
+      "description": "Trees, crops and flowers.",
+      "cover": null,
+      "order": 1,
+      "crossRefs": [],
+      "photoCount": 4,
+      "seriesCount": 1
+    },
+    {
+      "id": "subj-0013",
+      "tree": "subject",
+      "parent": "subj-0012",
+      "label": "Cocoa",
+      "slug": "cocoa",
+      "path": [
+        "subj-0011",
+        "subj-0012",
+        "subj-0013"
+      ],
+      "aliases": [],
+      "shortCode": "",
+      "description": "Cocoa (*Theobroma cacao*) grown under shade on the estates of the Northern Range.",
+      "cover": null,
+      "order": 1,
+      "crossRefs": [],
+      "photoCount": 4,
+      "seriesCount": 1
+    },
+    {
+      "id": "act-0009",
+      "tree": "activity",
+      "parent": null,
+      "label": "Cocoa processing",
+      "slug": "cocoa-processing",
+      "path": [
+        "act-0009"
+      ],
+      "aliases": [],
+      "shortCode": "",
+      "description": "Fermenting, drying and sorting beans.",
+      "cover": null,
+      "order": 9,
+      "crossRefs": [],
+      "photoCount": 2,
+      "seriesCount": 1
+    },
+    {
+      "id": "plc-0008",
+      "tree": "place",
+      "parent": null,
+      "label": "Maracas Bay",
+      "slug": "maracas-bay",
+      "path": [
+        "plc-0008"
+      ],
+      "aliases": [],
+      "shortCode": "",
+      "description": "A bay on the north coast of Trinidad.",
+      "cover": null,
+      "order": 8,
+      "crossRefs": [],
+      "photoCount": 1,
+      "seriesCount": 0
+    }
+  ]
+}

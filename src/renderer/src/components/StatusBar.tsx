@@ -1,4 +1,5 @@
 import { call } from '../api'
+import { PublishStrip } from './Publish'
 import { useStore } from '../store'
 import { create } from 'zustand'
 
@@ -16,6 +17,7 @@ export function StatusBar() {
       {workspace === 'library' ? <Shown /> : <span>{total.toLocaleString()} photos</span>}
       <span>{selected ? `${selected.toLocaleString()} selected` : ''}</span>
       <span className="grow" />
+      <PublishStrip />
       {p.importTotal > 0 && (
         <span className="task">Importing {p.importDone}/{p.importTotal}<span className="bar"><i style={{ width: `${(100 * p.importDone) / p.importTotal}%` }} /></span></span>
       )}
