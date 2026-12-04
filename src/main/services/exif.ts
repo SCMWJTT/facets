@@ -128,3 +128,9 @@ export async function writeXmpSidecar(file: string, tags: Record<string, unknown
   if (!/\.xmp$/i.test(file)) throw new Error('Sidecars must end in .xmp')
   await tool().write(file, tags as never, ['-overwrite_original'])
 }
+
+/** True when the file carries any GPS tag (used by Check a delivery). */
+export async function hasGps(file: string): Promise<boolean> {
+  const t = (await tool().read(file)) as Record<string, unknown>
+  return Object.keys(t).some((k) => /^GPS/.test(k) && k !== 'GPSVersionID')
+}

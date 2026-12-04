@@ -21,6 +21,9 @@ import { KeyStore, KEY_NAMES, type KeyName } from './services/keystore'
 import { GitHub, testGitHub, readSiteContents } from './services/publish/github'
 import { R2, testR2 } from './services/publish/r2'
 import type { FetchFn } from './services/publish/net'
+import { Publisher, setOnSynced } from './services/publish/run'
+import * as Fe from './services/features'
+import { hasGps } from './services/exif'
 
 /** Electron's network stack (follows Windows proxy settings). */
 const netFetch: FetchFn = (url, init) => net.fetch(url, init as never)
@@ -62,7 +65,21 @@ export class Api {
   thumbs: ThumbQueue | null = null
   private busy = false
 
-  constructor(private win: () => BrowserWindow | null) {}
+  private publisher: Publisher
+
+  constructor(private win: () => BrowserWindow | null) {
+    this.publisher = new Publisher({
+      lib: () => this.need(),
+      keys: { get: (l, s, n) => keys().get(l, s, n) },
+      fetch: netFetch,
+      emit: (p) => this.send('publish', p),
+      appVersion: app.getVersion(),
+      readGps: hasGps
+    })
+    setOnSynced((o) => {
+      if (this.lib && o.touchedTables.size) this.send('delta', C.deltaFor(this.lib, o))
+    })
+  }
 
   private send(channel: string, payload: unknown): void {
     this.win()?.webContents.send(channel, payload)
@@ -807,6 +824,105 @@ export class Api {
     const s = this.site(siteId)
     return this.act(on ? `Tick Set for ${s.name}` : `Untick Set from ${s.name}`, (tx, lib) => W.tickSet(tx, lib, siteId, setId, on),
       (n) => `${n} photo${n === 1 ? '' : 's'} of the Set ${on ? 'ticked for' : 'unticked from'} ${s.name}`)
+  }
+
+  // ------------------------------------------------ publishing (0.6.0)
+
+  async previewPublish(siteId: number) {
+    keys()
+    return this.publisher.preview(siteId)
+  }
+
+  /** Runs in the background; progress arrives as 'publish' events. */
+  publishSite(siteId: number, note: string): { started: boolean } {
+    keys()
+    const lib = this.need()
+    void this.publisher.publish(siteId, note).then(
+      (r) => lib.log(`Publish ${r.publishId}: ${r.state}. ${r.message}`),
+      (e) => lib.log(`Publish failed: ${(e as Error).message}`)
+    )
+    return { started: true }
+  }
+
+  stopPublish(): void {
+    this.publisher.stop()
+  }
+
+  publishRunning(): { siteId: number; publishId: string } | null {
+    return this.publisher.running ? { siteId: this.publisher.running.siteId, publishId: this.publisher.running.publishId } : null
+  }
+
+  async saveDeliveryToFolder(siteId: number, note: string): Promise<{ folder: string; publishId: string; message: string } | null> {
+    keys()
+    const s = this.site(siteId)
+    const guess = s.config.localRepo ? path.join(s.config.localRepo, 'incoming') : undefined
+    const r = await dialog.showOpenDialog(this.win()!, {
+      title: `Save the delivery for ${s.name}`,
+      defaultPath: guess && fs.existsSync(guess) ? guess : s.config.localRepo || undefined,
+      properties: ['openDirectory', 'createDirectory'],
+      buttonLabel: 'Save here'
+    })
+    if (r.canceled || !r.filePaths[0]) return null
+    return this.publisher.saveToFolder(siteId, r.filePaths[0], note)
+  }
+
+  publishHistory(siteId: number) {
+    return this.publisher.history(siteId)
+  }
+
+  async refreshPublishes(siteId: number) {
+    keys()
+    await this.publisher.refresh(siteId)
+    return this.publisher.history(siteId)
+  }
+
+  async rollbackPreview(siteId: number, to: string) {
+    keys()
+    return this.publisher.rollbackPreview(siteId, to)
+  }
+
+  async rollbackSite(siteId: number, to: string): Promise<string> {
+    keys()
+    return this.publisher.rollback(siteId, to)
+  }
+
+  async removeImagesNow(siteId: number, photoIds: string[]) {
+    keys()
+    return this.publisher.removeImagesNow(siteId, photoIds)
+  }
+
+  /** Check a delivery: a folder given, or one chosen (starting in the library's deliveries). */
+  async checkDelivery(folder?: string) {
+    let f = folder
+    if (!f) {
+      const start = path.join(this.need().dir, 'exports', 'sites')
+      const r = await dialog.showOpenDialog(this.win()!, { title: 'Check a delivery: choose its folder (P-0001…)', defaultPath: fs.existsSync(start) ? start : undefined, properties: ['openDirectory'], buttonLabel: 'Check this delivery' })
+      if (r.canceled || !r.filePaths[0]) return null
+      f = r.filePaths[0]
+    }
+    return this.publisher.check(f)
+  }
+
+  openFolder(folder: string): void {
+    void shell.openPath(folder)
+  }
+
+  openUrl(url: string): void {
+    if (/^https:\/\//.test(url)) void shell.openExternal(url)
+  }
+
+  createFeature(title: string, slug?: string): ActionResult {
+    return this.act('New Feature', (tx, lib) => Fe.createFeature(tx, lib, title, slug), () => `Feature "${title.trim()}" added`)
+  }
+
+  updateFeature(id: number, patch: { title?: string; slug?: string; notes?: string; retired?: boolean }): ActionResult {
+    return this.act('Edit Feature', (tx, lib) => Fe.updateFeature(tx, lib, id, patch), () => 'Feature saved')
+  }
+
+  tagFeature(featureId: number, ids: number[], on: boolean): ActionResult {
+    const f = Fe.readFeatures(this.need()).find((x) => x.id === featureId)
+    return this.act(on ? `Tag for ${f?.title ?? 'Feature'}` : `Untag from ${f?.title ?? 'Feature'}`, (tx, lib) => Fe.tagFeature(tx, lib, featureId, ids, on),
+      (n) => `${n} photo${n === 1 ? '' : 's'} ${on ? 'tagged for' : 'untagged from'} ${f?.title ?? 'the Feature'}`, ids.length)
   }
 
   saveSettings(patch: Partial<Settings>): ActionResult {

@@ -45,6 +45,7 @@ export class GitHub {
   async json<T>(method: string, p: string, body?: unknown): Promise<T> {
     const res = await this.req(method, p, body)
     if (!res.ok) throw new GitHubError(await explain(res), res.status)
+    if (res.status === 204) return null as T
     return (await res.json()) as T
   }
 
@@ -250,4 +251,117 @@ export function albumTree(f: SiteFacets | null): SiteContents['albums'] {
       return { tree: t.key, name: t.name, nodes }
     })
     .filter((t) => t.nodes.length)
+}
+
+// ---------------------------------------------------------------- sending (standard 10.2 step 5)
+
+export interface CommitFile {
+  path: string // repository path
+  content: Buffer
+  text: boolean // text files go inline in the tree; binary files become blobs first
+}
+
+export interface WorkflowRun {
+  id: number
+  path: string
+  status: string // queued | in_progress | completed
+  conclusion: string | null // success | failure | cancelled | …
+  html_url: string
+  head_sha: string
+  created_at: string
+}
+
+const TREE_CHUNK = 400
+
+export class Sender {
+  constructor(private gh: GitHub) {}
+
+  /** Deliveries still waiting in incoming/ (not yet processed by the site), with their tree ids. */
+  async waiting(): Promise<{ name: string; sha: string }[]> {
+    try {
+      const list = await this.gh.json<{ name: string; type: string; sha: string }[] | { type: string }>('GET', `/repos/${this.gh.repo}/contents/incoming?ref=${encodeURIComponent(this.gh.branch)}`)
+      if (!Array.isArray(list)) return []
+      return list.filter((x) => x.type === 'dir').map((x) => ({ name: x.name, sha: x.sha }))
+    } catch (e) {
+      if ((e as GitHubError).status === 404) return []
+      throw e
+    }
+  }
+
+  async filesUnder(treeSha: string, prefix: string): Promise<string[]> {
+    const t = await this.gh.json<{ tree: { path: string; type: string }[] }>('GET', `/repos/${this.gh.repo}/git/trees/${treeSha}?recursive=1`)
+    return t.tree.filter((x) => x.type === 'blob').map((x) => `${prefix}/${x.path}`)
+  }
+
+  /**
+   * One commit adding `files` and deleting `deletes`, on top of the branch. If the branch moved meanwhile
+   * (someone else pushed), the commit is rebuilt on the new head; three tries.
+   */
+  async commit(files: CommitFile[], deletes: string[], message: string, progress?: (done: number, total: number) => void): Promise<{ sha: string; url: string }> {
+    const repo = this.gh.repo
+    // Binary files first: one blob each (reused across retries).
+    const blobs = new Map<string, string>()
+    const bins = files.filter((f) => !f.text)
+    let done = 0
+    const total = files.length
+    for (const f of bins) {
+      const b = await this.gh.json<{ sha: string }>('POST', `/repos/${repo}/git/blobs`, { content: f.content.toString('base64'), encoding: 'base64' })
+      blobs.set(f.path, b.sha)
+      progress?.(++done, total)
+    }
+    for (let attempt = 1; ; attempt++) {
+      const ref = await this.gh.json<{ object: { sha: string } }>('GET', `/repos/${repo}/git/ref/heads/${encodeURIComponent(this.gh.branch)}`)
+      const head = ref.object.sha
+      const headCommit = await this.gh.json<{ tree: { sha: string } }>('GET', `/repos/${repo}/git/commits/${head}`)
+      let base = headCommit.tree.sha
+      type Entry = { path: string; mode: '100644'; type: 'blob'; content?: string; sha?: string | null }
+      const entries: Entry[] = [
+        ...deletes.map((p) => ({ path: p, mode: '100644' as const, type: 'blob' as const, sha: null })),
+        ...files.map((f) => (f.text ? { path: f.path, mode: '100644' as const, type: 'blob' as const, content: f.content.toString('utf8') } : { path: f.path, mode: '100644' as const, type: 'blob' as const, sha: blobs.get(f.path)! }))
+      ]
+      // The manifest goes in the last part, so it is written last.
+      const isManifest = (e: Entry): boolean => /\/manifest\.json$/.test(e.path)
+      entries.sort((a, b) => Number(isManifest(a)) - Number(isManifest(b)))
+      let sent = done
+      for (let i = 0; i < entries.length; i += TREE_CHUNK) {
+        const part = entries.slice(i, i + TREE_CHUNK)
+        const t = await this.gh.json<{ sha: string }>('POST', `/repos/${repo}/git/trees`, { base_tree: base, tree: part })
+        base = t.sha
+        sent += part.filter((e) => e.content !== undefined).length
+        progress?.(Math.min(total, sent), total)
+      }
+      const c = await this.gh.json<{ sha: string; html_url: string }>('POST', `/repos/${repo}/git/commits`, { message, tree: base, parents: [head] })
+      try {
+        await this.gh.json('PATCH', `/repos/${repo}/git/refs/heads/${encodeURIComponent(this.gh.branch)}`, { sha: c.sha, force: false })
+        return { sha: c.sha, url: c.html_url }
+      } catch (e) {
+        const err = e as GitHubError
+        if (err.status === 422 && attempt < 3) continue // the branch moved: rebuild on the new head
+        throw e
+      }
+    }
+  }
+
+  async runsFor(sha: string): Promise<WorkflowRun[]> {
+    const r = await this.gh.json<{ workflow_runs: WorkflowRun[] }>('GET', `/repos/${this.gh.repo}/actions/runs?head_sha=${sha}&per_page=20`)
+    return r.workflow_runs
+  }
+
+  async latestRuns(workflowFile: string, n = 5): Promise<WorkflowRun[]> {
+    try {
+      const r = await this.gh.json<{ workflow_runs: WorkflowRun[] }>('GET', `/repos/${this.gh.repo}/actions/workflows/${workflowFile}/runs?per_page=${n}`)
+      return r.workflow_runs
+    } catch (e) {
+      if ((e as GitHubError).status === 404) return []
+      throw e
+    }
+  }
+
+  /** Start the site's rollback job (standard 11): workflow_dispatch with input "to". */
+  async dispatchRollback(to: string): Promise<void> {
+    await this.gh.json<unknown>('POST', `/repos/${this.gh.repo}/actions/workflows/rollback.yml/dispatches`, { ref: this.gh.branch, inputs: { to } }).catch((e: GitHubError) => {
+      if (e.status === 404) throw new GitHubError("The site's rollback job (rollback.yml) was not found.", 404)
+      throw e
+    })
+  }
 }

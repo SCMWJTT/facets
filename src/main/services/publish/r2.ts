@@ -18,12 +18,14 @@ export class R2 {
     private now: () => Date = () => new Date()
   ) {}
 
-  url(key: string): string {
-    return `${this.s.endpoint.replace(/\/+$/, '')}/${s3Path(this.s.bucket)}/${s3Path(key)}`
+  url(key: string, query?: Record<string, string>): string {
+    const base = `${this.s.endpoint.replace(/\/+$/, '')}/${s3Path(this.s.bucket)}${key ? '/' + s3Path(key) : ''}`
+    if (!query) return base
+    return base + '?' + Object.entries(query).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
   }
 
-  async send(method: 'GET' | 'PUT' | 'HEAD' | 'DELETE', key: string, body?: Buffer, headers: Record<string, string> = {}): Promise<Response> {
-    const url = this.url(key)
+  async send(method: 'GET' | 'PUT' | 'HEAD' | 'DELETE', key: string, body?: Buffer, headers: Record<string, string> = {}, query?: Record<string, string>): Promise<Response> {
+    const url = this.url(key, query)
     const signed = signV4({
       method,
       url,
@@ -113,4 +115,12 @@ export async function testR2(r2: R2, folder: string, publicBase: string, fetchFn
     out.push({ ok: false, text: `The test file ${key} could not be removed: ${(e as Error).message}` })
   }
   return out
+}
+
+/** Names of the objects under a prefix (S3 ListObjectsV2; up to 1,000, enough for one photo's sizes). */
+export async function listKeys(r2: R2, prefix: string): Promise<string[]> {
+  const r = await r2.send('GET', '', undefined, {}, { 'list-type': '2', prefix })
+  const body = await r.text()
+  if (!r.ok) throw new Error(r2Explain(r.status, body))
+  return [...body.matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'))
 }

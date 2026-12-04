@@ -20,6 +20,7 @@ import { Library, Tx, nowIso, type ActionOutcome } from '../db/library'
 import { publishedName } from '@shared/naming'
 import { readSeriesFull } from './series'
 import { readSites } from './sites'
+import { readFeatures } from './features'
 
 const b = (v: unknown): boolean => v === 1 || v === true
 
@@ -34,6 +35,7 @@ export interface PhotoLinks {
   sites: number[]
   siteTicks: number[]
   siteChanged: number[]
+  features: number[]
 }
 
 export function mapPhoto(r: Record<string, unknown>, l: PhotoLinks): PhotoRow {
@@ -122,6 +124,7 @@ export function readPhotos(lib: Library, ids?: number[]): PhotoRow[] {
     )
     const sites = groupLinks(lib, "SELECT photo_id, site_id AS v FROM photo_sites WHERE state = 'published'", chunk)
     const ticks = groupLinks(lib, 'SELECT photo_id, site_id AS v FROM photo_sites WHERE ticked = 1', chunk)
+    const feats = groupLinks(lib, 'SELECT photo_id, feature_id AS v FROM photo_features WHERE 1 = 1', chunk)
     const changed = groupLinks(
       lib,
       `SELECT ps.photo_id, ps.site_id AS v FROM photo_sites ps JOIN photos ph ON ph.id = ps.photo_id
@@ -139,7 +142,8 @@ export function readPhotos(lib: Library, ids?: number[]): PhotoRow[] {
           series: series.get(id) ?? NONE,
           sites: sites.get(id) ?? NONE,
           siteTicks: ticks.get(id) ?? NONE,
-          siteChanged: changed.get(id) ?? NONE
+          siteChanged: changed.get(id) ?? NONE,
+          features: feats.get(id) ?? NONE
         })
       )
     }
@@ -259,6 +263,7 @@ export function snapshot(lib: Library): Snapshot {
     imports: readImports(lib),
     settings: lib.getSettings(),
     sites: readSites(lib),
+    features: readFeatures(lib),
     canUndo: lib.undoLabel(),
     canRedo: lib.redoLabel()
   }
@@ -277,6 +282,7 @@ export function deltaFor(lib: Library, out: Pick<ActionOutcome<unknown>, 'touche
   if ([...t].some((x) => x.startsWith('series'))) d.series = readSeries(lib)
   if (t.has('sets') || t.has('set_members')) d.sets = readSets(lib)
   if (t.has('sites')) d.sites = readSites(lib)
+  if (t.has('features') || t.has('photo_features')) d.features = readFeatures(lib)
   if (out.touchedPhotos.size) {
     const ids = [...out.touchedPhotos]
     d.photos = readPhotos(lib, ids)

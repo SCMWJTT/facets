@@ -49,7 +49,7 @@ const json = (v: unknown): string | null => (v === undefined ? null : JSON.strin
 const unjson = (s: string | null): unknown => (s === null ? null : JSON.parse(s))
 
 /** Tables whose rows carry a photo_id column (used to find which photo a change concerns). */
-const PHOTO_LINK_TABLES = new Set(['photo_nodes', 'set_members', 'photo_sites', 'series_members', 'series_featured', 'progress'])
+const PHOTO_LINK_TABLES = new Set(['photo_nodes', 'set_members', 'photo_sites', 'photo_features', 'series_members', 'series_featured', 'progress'])
 
 export class LockedError extends Error {}
 

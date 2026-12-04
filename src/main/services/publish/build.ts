@@ -1,0 +1,808 @@
+// Building a delivery (Web Content Standard 1.2, sections 4–6): what is eligible, the data records,
+// the checks, the differences against the site's ledger, the withdrawals and the privacy audit.
+// Pure functions over the library; no network, no image work (images.ts makes the pictures).
+import crypto from 'crypto'
+import path from 'path'
+import type { Library } from '../../db/library'
+import type { PhotoRow, Series, Site, TNode, Tree } from '@shared/types'
+import { slugify } from '@shared/naming'
+import { seriesNumber } from '@shared/shortname'
+import { readPhotos, readNodes, readTrees, readShoots } from '../catalog'
+import { readSeriesFull } from '../series'
+
+export const STANDARD = '1.2'
+export const FORMAT = 'facets-export/1'
+
+// ---------------------------------------------------------------- the site's ledger (standard 10.3)
+
+export interface Ledger {
+  site?: string
+  latest?: string
+  publishedAt?: string
+  images?: Record<string, string>
+  records?: Record<string, string>
+  history?: { id: string; at?: string; commit?: string; added?: number; changed?: number; removed?: number; rollbackOf?: string | null }[]
+}
+
+// ---------------------------------------------------------------- records (standard 6.2–6.8)
+
+export interface Position {
+  lat: number
+  lon: number
+}
+export interface PhotoRecord {
+  id: string
+  name: string
+  previousNames: string[]
+  title: string
+  caption: string
+  note: string
+  alt: string
+  rating: number
+  captured: string | null
+  year: number | null
+  width: number
+  height: number
+  aspect: number
+  camera: { body: string; lens: string; focal: number | null; aperture: number | null; shutter: string; iso: number | null }
+  rights: { creator: string; copyright: string; licence: string; credit: string }
+  position: { lat: number; lon: number; precision: 'site' | 'approximate'; elevation: number | null } | null
+  shoot: string | null
+  facets: Record<string, string[]>
+  location: string | null
+  series: { id: string; part: number; order: number }[]
+  features: string[]
+  sortKey: string
+  imageHash: string
+}
+export interface SeriesRecord {
+  id: string
+  label: string
+  shortName: string
+  slug: string
+  previousSlugs: string[]
+  title: string
+  summary: string
+  narrative: string
+  primary: string
+  secondary: string[]
+  supporting: string[]
+  themeRationale: string
+  cover: string
+  featured: string[]
+  members: string[]
+  parts: { no: number; label: string; notes: string; representative: string; members: string[]; count: number; position: Position | null; dates: { from: string | null; to: string | null } }[]
+  places: string[]
+  anchor: { lat: number; lon: number; mode: string } | null
+  dates: { from: string | null; to: string | null; label: string }
+  writeup: string
+  sources: string
+  sortKey: string
+}
+export interface NodeRecord {
+  id: string
+  tree: string
+  parent: string | null
+  label: string
+  slug: string
+  path: string[]
+  aliases: string[]
+  shortCode: string
+  description: string
+  cover: string | null
+  order: number
+  crossRefs: string[]
+  photoCount: number
+  seriesCount: number
+}
+export interface LocationRecord extends NodeRecord {
+  position: Position | null
+  level: string
+}
+export interface TreeRecord {
+  key: string
+  name: string
+  question: string
+  icon: string
+  levels: string[]
+  order: number
+}
+export type ShootRecord = { code: string } | { code: string; name: string; slug: string; dates: { from: string | null; to: string | null }; photoCount: number }
+export type WithdrawnRecord =
+  | { type: 'photo'; id: string; names: string[]; redirect: string }
+  | { type: 'series'; id: string; slugs: string[]; redirect: string }
+  | { type: 'slug'; id: string; from: string; to: string }
+export interface FeatureRecord {
+  slug: string
+  title: string
+  photos: string[]
+}
+
+export interface ImageInfo {
+  hash: string // sha256:… of the largest size as written
+  width: number
+  height: number
+  cached: boolean // false = not made yet (dimensions estimated, hash from the ledger or empty)
+}
+
+// ---------------------------------------------------------------- choosing (standard 5.2)
+
+export interface Blocked {
+  photoId: number
+  label: string // Photo ID or file name (the raw key never leaves, but this list is only shown in Facets)
+  reason: string
+}
+export interface BlockedSeries {
+  seriesId: number
+  publicId: string
+  title: string
+  reason: string
+}
+
+export interface Content {
+  site: Site
+  photos: PhotoRow[] // eligible, ordered by Photo ID
+  series: Series[] // eligible, ordered by Series ID
+  members: Map<number, number[]> // series row id → eligible member photo ids, editorial order
+  blocked: Blocked[]
+  blockedSeries: BlockedSeries[]
+  trees: Tree[]
+  nodes: Map<number, TNode>
+  treeOf: Map<number, Tree>
+  included: Set<number> // tree ids whose nodes are published as Albums
+  locationTree: Tree | null
+  isPublicNode: (id: number) => boolean
+}
+
+const NO_POSITION = new Set(['hidden', 'not_retained', 'unknown', 'missing_gps', 'not_applicable'])
+
+/** Why a photo cannot be published (standard 5.2), or null. Its own privacy counts; a Private Shoot or Series does not block it. */
+export function photoBlock(p: PhotoRow, fileExists: (f: string) => boolean = () => true): string | null {
+  if (p.privacy === 'private') return 'The photo is Private'
+  if (p.privacy === 'internal') return 'The photo is Internal'
+  if (!p.publicId) return 'No Photo ID yet'
+  if (p.fileOffline || !fileExists(p.filePath)) return 'The file is missing (drive not connected?)'
+  return null
+}
+
+export function selectContent(lib: Library, site: Site, fileExists: (f: string) => boolean = () => true): Content {
+  const trees = readTrees(lib)
+  const allNodes = readNodes(lib)
+  const nodes = new Map(allNodes.map((n) => [n.id, n]))
+  const treeById = new Map(trees.map((t) => [t.id, t]))
+  const treeOf = new Map(allNodes.map((n) => [n.id, treeById.get(n.treeId)!]))
+  const facetTrees = trees.filter((t) => t.kind === 'facet' && !t.archived)
+  const included = new Set(facetTrees.filter((t) => !site.trees.length || site.trees.includes(t.key)).map((t) => t.id))
+  const locationTree = trees.find((t) => t.kind === 'location' && !t.archived) ?? null
+
+  // A node is Public when it and every ancestor are Public and not retired.
+  const memo = new Map<number, boolean>()
+  const isPublicNode = (id: number): boolean => {
+    if (memo.has(id)) return memo.get(id)!
+    const n = nodes.get(id)
+    let ok = false
+    if (n && !n.retired) {
+      const t = treeById.get(n.treeId)
+      const dom = n.domain || t?.domainDefault || 'public'
+      ok = dom === 'public' && !!t && !t.archived && (n.parentId === null || isPublicNode(n.parentId))
+    }
+    memo.set(id, ok)
+    return ok
+  }
+
+  const all = readPhotos(lib).filter((p) => p.publicId || p.siteTicks.includes(site.id) || p.series.length)
+  const byId = new Map(all.map((p) => [p.id, p]))
+  const allSeries = readSeriesFull(lib)
+  const chosenSeries = allSeries.filter((s) => s.sites.includes(site.id))
+  const viaSeries = new Set<number>()
+  for (const s of chosenSeries) if (s.privacy === 'public') for (const m of s.members) viaSeries.add(m)
+
+  const blocked: Blocked[] = []
+  const eligible: PhotoRow[] = []
+  for (const p of all) {
+    if (!p.siteTicks.includes(site.id) && !viaSeries.has(p.id)) continue
+    const why = photoBlock(p, fileExists)
+    if (why) blocked.push({ photoId: p.id, label: p.publicId ?? path.basename(p.filePath), reason: why })
+    else eligible.push(p)
+  }
+  eligible.sort((a, b) => a.publicId!.localeCompare(b.publicId!))
+  const ok = new Set(eligible.map((p) => p.id))
+
+  const blockedSeries: BlockedSeries[] = []
+  const series: Series[] = []
+  const members = new Map<number, number[]>()
+  for (const s of chosenSeries) {
+    const base = { seriesId: s.id, publicId: s.publicId, title: s.title }
+    if (s.privacy !== 'public') { blockedSeries.push({ ...base, reason: `The Series is ${s.privacy === 'internal' ? 'Internal' : 'Private'}` }); continue }
+    if (s.primaryNodeId === null) { blockedSeries.push({ ...base, reason: 'No Primary Facet yet' }); continue }
+    if (!isPublicNode(s.primaryNodeId)) { blockedSeries.push({ ...base, reason: 'Its Primary Facet keyword is not Public' }); continue }
+    if (!included.has(nodes.get(s.primaryNodeId)!.treeId)) { blockedSeries.push({ ...base, reason: "Its Primary Facet's tree is not published on this site" }); continue }
+    const m = s.members.filter((id) => ok.has(id))
+    if (!m.length) { blockedSeries.push({ ...base, reason: 'None of its photos can be published' }); continue }
+    series.push(s)
+    members.set(s.id, m)
+  }
+  series.sort((a, b) => a.publicId.localeCompare(b.publicId))
+  void byId
+  return { site, photos: eligible, series, members, blocked, blockedSeries, trees, nodes, treeOf, included, locationTree, isPublicNode }
+}
+
+// ---------------------------------------------------------------- positions (standard 4)
+
+export const round = (x: number, d: number): number => Number(x.toFixed(d))
+
+function locationOf(c: Content, p: PhotoRow): TNode | null {
+  if (!c.locationTree) return null
+  const priv = new Set([...p.internal, ...p.privateNodes])
+  let best: TNode | null = null
+  let bestDepth = -1
+  for (const id of p.nodes) {
+    const n = c.nodes.get(id)
+    if (!n || n.treeId !== c.locationTree.id || priv.has(id) || !c.isPublicNode(id)) continue
+    const d = depthOf(c, n)
+    if (d > bestDepth) (best = n), (bestDepth = d)
+  }
+  if (best && p.privatePlace) {
+    // A private place keeps only the region level (Country › Island or Region).
+    let n: TNode | undefined = best
+    while (n && depthOf(c, n) > 1) n = n.parentId !== null ? c.nodes.get(n.parentId) : undefined
+    best = n ?? null
+  }
+  return best
+}
+
+function depthOf(c: Content, n: TNode): number {
+  let d = 0
+  let cur = n
+  while (cur.parentId !== null && d < 50) {
+    const up = c.nodes.get(cur.parentId)
+    if (!up) break
+    cur = up
+    d++
+  }
+  return d
+}
+
+export function publishedPosition(c: Content, p: PhotoRow): PhotoRecord['position'] {
+  const d = c.site.decimals
+  if (p.privatePlace || NO_POSITION.has(p.locationState) || p.precision === 'hidden') return null
+  if (p.precision === 'approximate') {
+    const loc = locationOf(c, p)
+    if (!loc || loc.lat === null || loc.lon === null) return null
+    return { lat: round(loc.lat, d), lon: round(loc.lon, d), precision: 'approximate', elevation: null }
+  }
+  if (p.lat === null || p.lon === null) return null
+  const elevation = c.site.config.elevation && p.elevation !== null ? round(p.elevation, 1) : null
+  return { lat: round(p.lat, d), lon: round(p.lon, d), precision: 'site', elevation }
+}
+
+// ---------------------------------------------------------------- building the records
+
+export interface Records {
+  photos: PhotoRecord[]
+  series: SeriesRecord[]
+  facets: { trees: TreeRecord[]; nodes: NodeRecord[] }
+  locations: LocationRecord[]
+  shoots: ShootRecord[]
+  features: FeatureRecord[]
+  /** photo row id → record, for the checks */
+  photoByRow: Map<number, PhotoRecord>
+  seriesByRow: Map<number, SeriesRecord>
+}
+
+export interface FeatureTag {
+  slug: string
+  title: string
+  photos: number[] // photo row ids in order
+}
+
+export function readFeatureTags(lib: Library): FeatureTag[] {
+  const fs = lib.db.prepare('SELECT id, slug, title FROM features WHERE retired = 0 ORDER BY slug').all() as { id: number; slug: string; title: string }[]
+  const pf = lib.db.prepare('SELECT photo_id FROM photo_features WHERE feature_id = ? ORDER BY sort_order, id')
+  return fs.map((f) => ({ slug: f.slug, title: f.title, photos: (pf.all(f.id) as { photo_id: number }[]).map((r) => r.photo_id) }))
+}
+
+const day = (iso: string | null): string | null => (iso ? iso.slice(0, 10) : null)
+
+/** Dimensions of the largest size, never enlarged. */
+export function sizeFor(p: PhotoRow, longEdge: number): { width: number; height: number } {
+  const w = p.width || longEdge
+  const h = p.height || Math.round(longEdge * 2 / 3)
+  const s = Math.min(1, longEdge / Math.max(w, h))
+  return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }
+}
+
+export function buildRecords(lib: Library, c: Content, images: Map<number, ImageInfo>, features: FeatureTag[] = readFeatureTags(lib)): Records {
+  const site = c.site
+  const okPhoto = new Map(c.photos.map((p) => [p.id, p]))
+  const pid = (id: number): string | null => okPhoto.get(id)?.publicId ?? null
+  const includedTrees = c.trees.filter((t) => c.included.has(t.id)).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+
+  // Previous names and slugs.
+  const hist = (kind: string): Map<number, string[]> => {
+    const m = new Map<number, string[]>()
+    for (const r of lib.db.prepare('SELECT row_id, old_name FROM name_history WHERE kind = ? ORDER BY id').all(kind) as { row_id: number; old_name: string }[]) {
+      if (!r.old_name) continue
+      const a = m.get(r.row_id) ?? []
+      if (!a.includes(r.old_name)) a.push(r.old_name)
+      m.set(r.row_id, a)
+    }
+    return m
+  }
+  const prevNames = hist('photo')
+  const prevSlugs = hist('series_slug')
+
+  // Series membership of each eligible photo (eligible Series only).
+  const photoSeries = new Map<number, { id: string; part: number; order: number }[]>()
+  for (const s of c.series) {
+    const m = c.members.get(s.id)!
+    const partOf = new Map(s.members.map((id, i) => [id, s.memberParts[i] ?? 1]))
+    m.forEach((id, i) => {
+      const a = photoSeries.get(id) ?? []
+      a.push({ id: s.publicId, part: partOf.get(id) ?? 1, order: i + 1 })
+      photoSeries.set(id, a)
+    })
+  }
+
+  // Feature tags: only published photos, in Facets order.
+  const featureRecs: FeatureRecord[] = []
+  const photoFeatures = new Map<number, string[]>()
+  for (const f of features) {
+    const photos = f.photos.filter((id) => okPhoto.has(id))
+    if (!photos.length) continue
+    featureRecs.push({ slug: f.slug, title: f.title, photos: photos.map((id) => pid(id)!) })
+    for (const id of photos) photoFeatures.set(id, [...(photoFeatures.get(id) ?? []), f.slug])
+  }
+
+  // Public facet nodes of one photo, by tree key (Place dropped for a private place).
+  const placeTree = c.trees.find((t) => t.key === 'place')
+  const photoFacetNodes = (p: PhotoRow): TNode[] => {
+    const priv = new Set([...p.internal, ...p.privateNodes])
+    const out: TNode[] = []
+    for (const id of p.nodes) {
+      if (priv.has(id) || !c.isPublicNode(id)) continue
+      const n = c.nodes.get(id)!
+      if (!c.included.has(n.treeId)) continue
+      if (p.privatePlace && placeTree && n.treeId === placeTree.id) continue
+      out.push(n)
+    }
+    return out
+  }
+
+  const usedNodes = new Set<number>()
+  const usedLocations = new Set<number>()
+  const nodePhotos = new Map<number, Set<number>>() // direct assignments
+  const photos: PhotoRecord[] = []
+  const photoByRow = new Map<number, PhotoRecord>()
+  const shoots = new Map(readShoots(lib).map((s) => [s.id, s]))
+  for (const p of c.photos) {
+    const facets: Record<string, string[]> = {}
+    for (const t of includedTrees) facets[t.key] = []
+    for (const n of photoFacetNodes(p)) {
+      facets[c.treeOf.get(n.id)!.key].push(n.publicId)
+      usedNodes.add(n.id)
+      const s = nodePhotos.get(n.id) ?? new Set<number>()
+      s.add(p.id)
+      nodePhotos.set(n.id, s)
+    }
+    for (const k of Object.keys(facets)) facets[k].sort()
+    const loc = locationOf(c, p)
+    if (loc) usedLocations.add(loc.id)
+    const img = images.get(p.id)
+    const dims = img ? { width: img.width, height: img.height } : sizeFor(p, site.config.sizes[0])
+    const shoot = p.shootId !== null ? shoots.get(p.shootId) : undefined
+    const rec: PhotoRecord = {
+      id: p.publicId!,
+      name: p.publishedName || p.publicId!,
+      previousNames: (prevNames.get(p.id) ?? []).filter((n) => n !== p.publishedName),
+      title: p.title,
+      caption: p.caption,
+      note: p.note,
+      alt: p.alt,
+      rating: p.rating,
+      captured: p.captured,
+      year: p.captured ? Number(p.captured.slice(0, 4)) : null,
+      width: dims.width,
+      height: dims.height,
+      aspect: round(dims.width / dims.height, 4),
+      camera: { body: p.cameraBody, lens: p.lens, focal: p.focal, aperture: p.aperture, shutter: p.shutter, iso: p.iso },
+      rights: { creator: p.creator, copyright: p.copyright, licence: p.licence, credit: p.credit },
+      position: publishedPosition(c, p),
+      shoot: shoot?.code ?? (p.publicId ? p.publicId.split('-')[0] : null),
+      facets,
+      location: loc?.publicId ?? null,
+      series: photoSeries.get(p.id) ?? [],
+      features: photoFeatures.get(p.id) ?? [],
+      sortKey: `${p.captured ?? ''}|${p.publicId}`,
+      imageHash: img?.hash ?? ''
+    }
+    photos.push(rec)
+    photoByRow.set(p.id, rec)
+  }
+
+  // Series.
+  const seriesRecs: SeriesRecord[] = []
+  const seriesByRow = new Map<number, SeriesRecord>()
+  const seriesNodes = new Map<number, Set<number>>() // node → series row ids
+  const sNodeDomain = new Map<string, string>()
+  for (const r of lib.db.prepare('SELECT series_id, node_id, domain FROM series_nodes').all() as { series_id: number; node_id: number; domain: string }[])
+    sNodeDomain.set(`${r.series_id}:${r.node_id}`, r.domain)
+  const pubSeriesNode = (sid: number, id: number): boolean => c.isPublicNode(id) && c.included.has(c.nodes.get(id)!.treeId) && (sNodeDomain.get(`${sid}:${id}`) ?? 'public') === 'public'
+  for (const s of c.series) {
+    const m = c.members.get(s.id)!
+    const partOf = new Map(s.members.map((id, i) => [id, s.memberParts[i] ?? 1]))
+    const nodeIds = [s.primaryNodeId!, ...s.secondary.filter((id) => pubSeriesNode(s.id, id)), ...s.supporting.filter((id) => pubSeriesNode(s.id, id))]
+    for (const id of nodeIds) {
+      usedNodes.add(id)
+      const set = seriesNodes.get(id) ?? new Set<number>()
+      set.add(s.id)
+      seriesNodes.set(id, set)
+    }
+    const places = s.places.filter((id) => c.isPublicNode(id))
+    for (const id of places) usedLocations.add(id)
+    const d = site.decimals
+    const anchor = s.anchorMode !== 'hidden' && s.anchorLat !== null && s.anchorLon !== null ? { lat: round(s.anchorLat, d), lon: round(s.anchorLon, d), mode: s.anchorMode } : null
+    const dates = (ids: number[]): { from: string | null; to: string | null } => {
+      const ds = ids.map((id) => day(okPhoto.get(id)!.captured)).filter((x): x is string => !!x).sort()
+      return { from: ds[0] ?? null, to: ds.at(-1) ?? null }
+    }
+    const partNos = [...new Set(m.map((id) => partOf.get(id) ?? 1))].sort((a, b) => a - b)
+    const parts = partNos.map((no) => {
+      const pm = m.filter((id) => (partOf.get(id) ?? 1) === no)
+      const def = s.parts.find((x) => x.no === no)
+      const rep = def?.coverPhotoId !== null && def?.coverPhotoId !== undefined && pm.includes(def.coverPhotoId) ? def.coverPhotoId : pm[0]
+      const rp = photoByRow.get(rep)!.position
+      return {
+        no,
+        label: def?.label ?? '',
+        notes: def?.notes ?? '',
+        representative: pid(rep)!,
+        members: pm.map((id) => pid(id)!),
+        count: pm.length,
+        position: rp ? { lat: rp.lat, lon: rp.lon } : anchor ? { lat: anchor.lat, lon: anchor.lon } : null,
+        dates: dates(pm)
+      }
+    })
+    const cover = s.coverPhotoId !== null && m.includes(s.coverPhotoId) ? s.coverPhotoId : m[0]
+    const rec: SeriesRecord = {
+      id: s.publicId,
+      label: `SER-${seriesNumber(s.publicId)}: ${s.shortName}`,
+      shortName: s.shortName,
+      slug: s.slug || slugify(s.title),
+      previousSlugs: (prevSlugs.get(s.id) ?? []).filter((x) => x !== s.slug),
+      title: s.title,
+      summary: s.summary,
+      narrative: s.narrative,
+      primary: c.nodes.get(s.primaryNodeId!)!.publicId,
+      secondary: s.secondary.filter((id) => pubSeriesNode(s.id, id)).map((id) => c.nodes.get(id)!.publicId),
+      supporting: s.supporting.filter((id) => pubSeriesNode(s.id, id)).map((id) => c.nodes.get(id)!.publicId),
+      themeRationale: s.themeRationale,
+      cover: pid(cover)!,
+      featured: s.featured.filter((id) => m.includes(id)).map((id) => pid(id)!),
+      members: m.map((id) => pid(id)!),
+      parts,
+      places: places.map((id) => c.nodes.get(id)!.publicId),
+      anchor,
+      dates: { ...dates(m), label: s.dateLabel },
+      writeup: s.writeup,
+      sources: s.sources,
+      sortKey: s.publicId
+    }
+    seriesRecs.push(rec)
+    seriesByRow.set(s.id, rec)
+  }
+
+  // Ancestors of used nodes (all Public by construction).
+  const withAncestors = (ids: Set<number>): Set<number> => {
+    const out = new Set<number>()
+    for (const id of ids) {
+      let n = c.nodes.get(id)
+      let guard = 0
+      while (n && guard++ < 50) {
+        out.add(n.id)
+        n = n.parentId !== null ? c.nodes.get(n.parentId) : undefined
+      }
+    }
+    return out
+  }
+  const facetNodeIds = withAncestors(usedNodes)
+  const locNodeIds = withAncestors(usedLocations)
+  const published = new Set([...facetNodeIds, ...locNodeIds])
+
+  // Counts include descendants: an Album shows the photos of its sub-albums too.
+  const descPhotos = new Map<number, Set<number>>()
+  const descSeries = new Map<number, Set<number>>()
+  for (const [nid, set] of nodePhotos) for (const a of withAncestors(new Set([nid]))) { const s = descPhotos.get(a) ?? new Set<number>(); set.forEach((x) => s.add(x)); descPhotos.set(a, s) }
+  for (const [nid, set] of seriesNodes) for (const a of withAncestors(new Set([nid]))) { const s = descSeries.get(a) ?? new Set<number>(); set.forEach((x) => s.add(x)); descSeries.set(a, s) }
+
+  const nodeRecord = (n: TNode): NodeRecord => {
+    const chain: string[] = []
+    let cur: TNode | undefined = n
+    let guard = 0
+    while (cur && guard++ < 50) {
+      chain.unshift(cur.publicId)
+      cur = cur.parentId !== null ? c.nodes.get(cur.parentId) : undefined
+    }
+    return {
+      id: n.publicId,
+      tree: c.treeOf.get(n.id)!.key,
+      parent: n.parentId !== null ? c.nodes.get(n.parentId)?.publicId ?? null : null,
+      label: n.label,
+      slug: slugify(n.label) || n.publicId,
+      path: chain,
+      aliases: n.aliases,
+      shortCode: n.shortCode,
+      description: n.description,
+      cover: n.coverPhotoId !== null ? pid(n.coverPhotoId) : null,
+      order: n.sortOrder,
+      crossRefs: n.xrefs.filter((x) => published.has(x)).map((x) => c.nodes.get(x)!.publicId).sort(),
+      photoCount: descPhotos.get(n.id)?.size ?? 0,
+      seriesCount: descSeries.get(n.id)?.size ?? 0
+    }
+  }
+  const treeRank = new Map(c.trees.map((t) => [t.id, t.sortOrder * 100000 + t.id]))
+  const byTreeThenId = (a: TNode, b: TNode): number => (treeRank.get(a.treeId)! - treeRank.get(b.treeId)!) || a.publicId.localeCompare(b.publicId)
+  const facetNodes = [...facetNodeIds].map((id) => c.nodes.get(id)!).sort(byTreeThenId).map(nodeRecord)
+  const levels = c.locationTree?.levels ?? []
+  const locations: LocationRecord[] = [...locNodeIds]
+    .map((id) => c.nodes.get(id)!)
+    .sort(byTreeThenId)
+    .map((n) => ({
+      ...nodeRecord(n),
+      position: n.lat !== null && n.lon !== null ? { lat: round(n.lat, site.decimals), lon: round(n.lon, site.decimals) } : null,
+      level: levels[depthOf(c, n)] ?? ''
+    }))
+
+  // Shoots of eligible photos (a Private Shoot publishes only its code).
+  const shootPhotos = new Map<string, PhotoRow[]>()
+  for (const p of c.photos) {
+    const s = p.shootId !== null ? shoots.get(p.shootId) : undefined
+    const code = s?.code ?? p.publicId!.split('-')[0]
+    shootPhotos.set(code, [...(shootPhotos.get(code) ?? []), p])
+  }
+  const shootByCode = new Map([...shoots.values()].map((s) => [s.code, s]))
+  const shootRecs: ShootRecord[] = [...shootPhotos.keys()].sort().map((code) => {
+    const s = shootByCode.get(code)
+    const ps = shootPhotos.get(code)!
+    if (!s || s.privacy !== 'public') return { code }
+    const ds = ps.map((p) => day(p.captured)).filter((x): x is string => !!x).sort()
+    return { code, name: s.name, slug: slugify(s.name) || code.toLowerCase(), dates: { from: ds[0] ?? null, to: ds.at(-1) ?? null }, photoCount: ps.length }
+  })
+
+  return {
+    photos,
+    series: seriesRecs,
+    facets: {
+      trees: includedTrees.map((t) => ({ key: t.key, name: t.name, question: t.definition, icon: t.icon, levels: t.levels, order: t.sortOrder })),
+      nodes: facetNodes
+    },
+    locations,
+    shoots: shootRecs,
+    features: featureRecs,
+    photoByRow,
+    seriesByRow
+  }
+}
+
+// ---------------------------------------------------------------- hashes and differences
+
+export const sha256 = (data: string | Buffer): string => 'sha256:' + crypto.createHash('sha256').update(data).digest('hex')
+export const recordHash = (r: unknown): string => sha256(JSON.stringify(r))
+
+export interface Diff {
+  newPhotos: string[]
+  changedPhotos: string[]
+  removedPhotos: string[]
+  samePhotos: string[]
+  newSeries: string[]
+  changedSeries: string[]
+  removedSeries: string[]
+  imagesToSend: string[] // Photo IDs whose image the site does not have
+  sidecarsFor: string[] // Photo IDs new or changed
+  recordHashes: Record<string, string>
+  imageHashes: Record<string, string>
+}
+
+export function diffAgainst(r: Records, ledger: Ledger | null): Diff {
+  const recordHashes: Record<string, string> = {}
+  const imageHashes: Record<string, string> = {}
+  for (const p of r.photos) {
+    recordHashes[`photo:${p.id}`] = recordHash(p)
+    imageHashes[p.id] = p.imageHash
+  }
+  for (const s of r.series) recordHashes[`series:${s.id}`] = recordHash(s)
+  const lr = ledger?.records ?? {}
+  const li = ledger?.images ?? {}
+  const d: Diff = { newPhotos: [], changedPhotos: [], removedPhotos: [], samePhotos: [], newSeries: [], changedSeries: [], removedSeries: [], imagesToSend: [], sidecarsFor: [], recordHashes, imageHashes }
+  for (const p of r.photos) {
+    const k = `photo:${p.id}`
+    if (!(k in lr) && !(p.id in li)) d.newPhotos.push(p.id)
+    else if (lr[k] !== recordHashes[k]) d.changedPhotos.push(p.id)
+    else d.samePhotos.push(p.id)
+    if (li[p.id] !== p.imageHash || !p.imageHash) d.imagesToSend.push(p.id)
+  }
+  d.sidecarsFor = [...d.newPhotos, ...d.changedPhotos].sort()
+  const cur = new Set(Object.keys(recordHashes))
+  for (const k of Object.keys(lr).sort()) {
+    if (cur.has(k)) continue
+    if (k.startsWith('photo:')) d.removedPhotos.push(k.slice(6))
+    else if (k.startsWith('series:')) d.removedSeries.push(k.slice(7))
+  }
+  for (const id of Object.keys(li).sort()) if (!cur.has(`photo:${id}`) && !d.removedPhotos.includes(id)) d.removedPhotos.push(id)
+  for (const s of r.series) {
+    const k = `series:${s.id}`
+    if (!(k in lr)) d.newSeries.push(s.id)
+    else if (lr[k] !== recordHashes[k]) d.changedSeries.push(s.id)
+  }
+  return d
+}
+
+// ---------------------------------------------------------------- withdrawals (standard 5.4, 6.7)
+
+export function albumPath(r: Records, nodeId: string): string | null {
+  const n = r.facets.nodes.find((x) => x.id === nodeId)
+  if (!n) return null
+  const slugs = n.path.map((id) => r.facets.nodes.find((x) => x.id === id)?.slug).filter(Boolean)
+  return `/albums/${n.tree}/${slugs.join('/')}/`
+}
+
+export function buildWithdrawn(lib: Library, r: Records, d: Diff): WithdrawnRecord[] {
+  const out: WithdrawnRecord[] = []
+  const photoRow = lib.db.prepare('SELECT id, published_name FROM photos WHERE public_id = ?')
+  const histP = lib.db.prepare("SELECT old_name FROM name_history WHERE kind = 'photo' AND row_id = ? ORDER BY id")
+  const seriesOfPhoto = lib.db.prepare('SELECT s.public_id FROM series_members m JOIN series s ON s.id = m.series_id WHERE m.photo_id = ? ORDER BY s.public_id')
+  const nodesOfPhoto = lib.db.prepare("SELECT n.public_id FROM photo_nodes pn JOIN nodes n ON n.id = pn.node_id WHERE pn.photo_id = ? AND pn.domain = 'public' ORDER BY n.public_id")
+  for (const id of d.removedPhotos) {
+    const row = photoRow.get(id) as { id: number; published_name: string | null } | undefined
+    const names = row ? [...new Set([row.published_name, ...(histP.all(row.id) as { old_name: string }[]).map((h) => h.old_name)].filter((x): x is string => !!x))] : []
+    let redirect = '/'
+    if (row) {
+      const ser = (seriesOfPhoto.all(row.id) as { public_id: string }[]).map((x) => r.series.find((s) => s.id === x.public_id)).find(Boolean)
+      if (ser) redirect = `/series/${ser.slug}/`
+      else {
+        const alb = (nodesOfPhoto.all(row.id) as { public_id: string }[]).map((x) => albumPath(r, x.public_id)).find(Boolean)
+        if (alb) redirect = alb
+      }
+    }
+    out.push({ type: 'photo', id, names, redirect })
+  }
+  const seriesRow = lib.db.prepare('SELECT id, slug, primary_node_id FROM series WHERE public_id = ?')
+  const histS = lib.db.prepare("SELECT old_name FROM name_history WHERE kind = 'series_slug' AND row_id = ? ORDER BY id")
+  const nodePub = lib.db.prepare('SELECT public_id FROM nodes WHERE id = ?')
+  for (const id of d.removedSeries) {
+    const row = seriesRow.get(id) as { id: number; slug: string; primary_node_id: number | null } | undefined
+    const slugs = row ? [...new Set([row.slug, ...(histS.all(row.id) as { old_name: string }[]).map((h) => h.old_name)].filter(Boolean))] : []
+    const prim = row?.primary_node_id ? (nodePub.get(row.primary_node_id) as { public_id: string } | undefined)?.public_id : undefined
+    out.push({ type: 'series', id, slugs, redirect: (prim && albumPath(r, prim)) || '/albums/' })
+  }
+  const changed = new Set(d.changedSeries)
+  for (const s of r.series) if (changed.has(s.id)) for (const old of s.previousSlugs) out.push({ type: 'slug', id: s.id, from: `/series/${old}/`, to: `/series/${s.slug}/` })
+  return out
+}
+
+// ---------------------------------------------------------------- checks (standard 5.3)
+
+export interface Warning {
+  kind: 'alt' | 'title' | 'caption' | 'description' | 'cover' | 'representative' | 'duplicate'
+  text: string
+  photos: number[] // photo row ids to show
+  pairs?: [number, number | null, string][] // duplicates: photo, other photo (or null when the other is only on the site), why
+}
+
+export function runChecks(c: Content, r: Records, ledger: Ledger | null, images: Map<number, ImageInfo>): Warning[] {
+  const w: Warning[] = []
+  const miss = (kind: 'alt' | 'title' | 'caption', label: string): void => {
+    const ids = c.photos.filter((p) => !p[kind].trim()).map((p) => p.id)
+    if (ids.length) w.push({ kind, text: `${ids.length} photo${ids.length > 1 ? 's' : ''} without ${label}`, photos: ids })
+  }
+  miss('alt', 'alt text')
+  miss('title', 'a title')
+  miss('caption', 'a caption')
+  const noDesc = r.facets.nodes.filter((n) => !n.description.trim())
+  if (noDesc.length) w.push({ kind: 'description', text: `${noDesc.length} Album${noDesc.length > 1 ? 's' : ''} without a description: ${noDesc.slice(0, 6).map((n) => n.label).join(', ')}${noDesc.length > 6 ? '…' : ''}`, photos: [] })
+  for (const s of c.series) {
+    const m = c.members.get(s.id)!
+    if (s.coverPhotoId === null || !m.includes(s.coverPhotoId)) w.push({ kind: 'cover', text: `${r.seriesByRow.get(s.id)!.label} has no publishable cover; the first photo is used`, photos: [m[0]] })
+    const parts = r.seriesByRow.get(s.id)!.parts
+    if (parts.length > 1)
+      for (const part of parts) {
+        const def = s.parts.find((x) => x.no === part.no)
+        const pm = m.filter((id) => (s.memberParts[s.members.indexOf(id)] ?? 1) === part.no)
+        if (!def || def.coverPhotoId === null || !pm.includes(def.coverPhotoId)) w.push({ kind: 'representative', text: `${r.seriesByRow.get(s.id)!.label} part ${part.no} has no representative photo; its first photo is used`, photos: pm.slice(0, 1) })
+      }
+  }
+  // Possible duplicates (1.2).
+  const pairs: [number, number | null, string][] = []
+  const group = (key: (p: PhotoRow) => string, why: string): void => {
+    const m = new Map<string, PhotoRow[]>()
+    for (const p of c.photos) {
+      const k = key(p)
+      if (!k) continue
+      m.set(k, [...(m.get(k) ?? []), p])
+    }
+    for (const list of m.values()) for (let i = 1; i < list.length; i++) pairs.push([list[0].id, list[i].id, why])
+  }
+  group((p) => p.rawKey.toLowerCase(), 'same camera file')
+  group((p) => path.basename(p.filePath).toLowerCase(), 'same file name')
+  group((p) => images.get(p.id)?.cached ? images.get(p.id)!.hash : '', 'identical picture')
+  if (ledger?.images) {
+    const onSite = new Map<string, string>()
+    for (const [id, h] of Object.entries(ledger.images)) onSite.set(h, id)
+    for (const p of c.photos) {
+      const h = images.get(p.id)
+      if (!h?.cached) continue
+      const other = onSite.get(h.hash)
+      if (other && other !== p.publicId) pairs.push([p.id, null, `the same picture is already on the site as ${other}`])
+    }
+  }
+  const seen = new Set<string>()
+  const uniq = pairs.filter(([a, b]) => { const k = `${Math.min(a, b ?? a)}-${Math.max(a, b ?? a)}-${b === null}`; if (seen.has(k)) return false; seen.add(k); return true })
+  if (uniq.length) w.push({ kind: 'duplicate', text: `${uniq.length} possible duplicate${uniq.length > 1 ? 's' : ''}`, photos: [...new Set(uniq.flatMap(([a, b]) => (b === null ? [a] : [a, b])))], pairs: uniq })
+  return w
+}
+
+// ---------------------------------------------------------------- privacy audit (standard 4)
+
+export interface Audit {
+  passed: boolean
+  problems: string[]
+}
+
+/** The last look before anything leaves: every data file and sidecar as text, checked for anything that must not leave. */
+export function privacyAudit(lib: Library, c: Content, r: Records, files: { name: string; text: string }[]): Audit {
+  const problems: string[] = []
+  if (files.some((f) => /(^|\/)private\.json$/i.test(f.name))) problems.push('A file named private.json is in the delivery.')
+  const keys = (lib.db.prepare('SELECT raw_key, file_path FROM photos').all() as { raw_key: string; file_path: string }[])
+  const needles = new Set<string>()
+  for (const k of keys) {
+    // Only names distinctive enough not to occur in ordinary text: 8+ characters with a digit.
+    const raw = k.raw_key.toLowerCase()
+    if (raw.length >= 8 && /\d/.test(raw)) needles.add(raw)
+    const base = path.parse(k.file_path).name.toLowerCase()
+    if (base.length >= 8 && /\d/.test(base) && !/^[a-z0-9]{4}-\d{5,}$/.test(base)) needles.add(base)
+  }
+  const rawPattern = /\b\d{8}-[A-Z0-9]{4}\d{4}\b/
+  for (const f of files) {
+    const low = f.text.toLowerCase()
+    for (const n of needles) if (low.includes(n)) { problems.push(`${f.name} contains a camera file name.`); break }
+    if (rawPattern.test(f.text)) problems.push(`${f.name} contains something that looks like a camera file name.`)
+    if (/[A-Za-z]:\\|\/Users\/|\/home\//.test(f.text)) problems.push(`${f.name} contains a file path from this computer.`)
+  }
+  // Every node reference must be a published, Public node.
+  const published = new Set([...r.facets.nodes.map((n) => n.id), ...r.locations.map((n) => n.id)])
+  const check = (id: string | null, where: string): void => { if (id && !published.has(id)) problems.push(`${where} refers to ${id}, which is not published.`) }
+  for (const p of r.photos) {
+    for (const ids of Object.values(p.facets)) ids.forEach((id) => check(id, p.id))
+    check(p.location, p.id)
+  }
+  for (const s of r.series) [s.primary, ...s.secondary, ...s.supporting, ...s.places].forEach((id) => check(id, s.id))
+  const privNodes = new Set([...c.nodes.values()].filter((n) => !c.isPublicNode(n.id)).map((n) => n.publicId))
+  for (const n of [...r.facets.nodes, ...r.locations]) if (privNodes.has(n.id)) problems.push(`${n.id} is not Public but is in the delivery.`)
+  // Positions never finer than the site allows.
+  const d = c.site.decimals
+  const tooFine = (x: number): boolean => (x.toString().split('.')[1]?.length ?? 0) > d
+  for (const p of r.photos) if (p.position && (tooFine(p.position.lat) || tooFine(p.position.lon))) problems.push(`${p.id} has a position finer than the site allows.`)
+  // Nothing Private.
+  const priv = new Set(lib.db.prepare("SELECT public_id FROM photos WHERE privacy IN ('private','internal') AND public_id IS NOT NULL").all().map((x) => (x as { public_id: string }).public_id))
+  for (const p of r.photos) if (priv.has(p.id)) problems.push(`${p.id} is Private or Internal.`)
+  const privS = new Set(lib.db.prepare("SELECT public_id FROM series WHERE privacy <> 'public'").all().map((x) => (x as { public_id: string }).public_id))
+  for (const s of r.series) if (privS.has(s.id)) problems.push(`${s.id} is not Public.`)
+  for (const p of r.photos) for (const s of p.series) if (privS.has(s.id)) problems.push(`${p.id} names ${s.id}, which is not Public.`)
+  return { passed: problems.length === 0, problems: [...new Set(problems)] }
+}
+
+// ---------------------------------------------------------------- publish IDs
+
+export function nextPublishId(...known: (string | null | undefined)[]): string {
+  let max = 0
+  for (const k of known) {
+    const m = k ? /^P-(\d+)$/.exec(k) : null
+    if (m) max = Math.max(max, Number(m[1]))
+  }
+  return `P-${String(max + 1).padStart(4, '0')}`
+}
+
+/** Records keyed for reuse. */
+export function jsonFile(v: unknown): string {
+  return JSON.stringify(v, null, 2) + '\n'
+}

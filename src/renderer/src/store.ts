@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, Settings, Shoot, Site, Snapshot } from '@shared/types'
+import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, Settings, Shoot, Site, Feature, Snapshot } from '@shared/types'
 
 export type Source =
   | { kind: 'all' }
@@ -38,7 +38,7 @@ export interface MapPrefs {
 }
 
 export type View = 'grid' | 'table' | 'single'
-export type Workspace = 'library' | 'map' | 'series' | 'hierarchies' | 'registry' | 'history'
+export type Workspace = 'library' | 'map' | 'series' | 'publish' | 'hierarchies' | 'registry' | 'history'
 export type SortKey = string // captured | rawKey | publicId | title | rating | status | importedAt | modifiedAt | shoot | h:<key>
 
 export interface Filters {
@@ -213,6 +213,7 @@ export interface LibState {
   sets: PhotoSet[]
   imports: ImportRecord[]
   sites: Site[]
+  features: Feature[]
   settings: Settings | null
   canUndo: string | null
   canRedo: string | null
@@ -292,6 +293,7 @@ export const useStore = create<LibState>((set, get) => ({
   sets: [],
   imports: [],
   sites: [],
+  features: [],
   settings: null,
   canUndo: null,
   canRedo: null,
@@ -332,6 +334,7 @@ export const useStore = create<LibState>((set, get) => ({
       sets: s.sets,
       imports: s.imports,
       sites: s.sites ?? [],
+      features: s.features ?? [],
       settings: s.settings,
       canUndo: s.canUndo,
       canRedo: s.canRedo,
@@ -366,6 +369,7 @@ export const useStore = create<LibState>((set, get) => ({
     if (d.sets) patch.sets = d.sets
     if (d.imports) patch.imports = d.imports
     if (d.sites) patch.sites = d.sites
+    if (d.features) patch.features = d.features
     if (d.settings) patch.settings = d.settings
     set(patch)
   },

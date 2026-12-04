@@ -85,6 +85,7 @@ export interface PhotoRow {
   sites: number[] // sites the photo is live on (published there)
   siteTicks: number[] // 0.6.0: sites the photo is ticked for directly
   siteChanged: number[] // 0.6.0: live sites where the photo changed since it was published
+  features: number[] // 0.6.0: Feature tags
 }
 
 /** Editable photo fields and their database columns. */
@@ -387,6 +388,16 @@ export interface SiteContents {
   history: { id: string; at: string; added: number; changed: number; removed: number; rollbackOf: unknown }[]
 }
 
+/** A Feature tag (0.6.0): a long-form piece written in the site repository, folder features/<slug>/. */
+export interface Feature {
+  id: number
+  slug: string
+  title: string
+  notes: string
+  retired: boolean
+  count: number
+}
+
 export interface Snapshot {
   photos: PhotoRow[]
   trees: Tree[]
@@ -397,6 +408,7 @@ export interface Snapshot {
   imports: ImportRecord[]
   settings: Settings
   sites: Site[]
+  features: Feature[]
   canUndo: string | null
   canRedo: string | null
 }
@@ -413,6 +425,7 @@ export interface Delta {
   imports?: ImportRecord[]
   settings?: Settings
   sites?: Site[]
+  features?: Feature[]
   full?: boolean // the interface should reload everything
   canUndo: string | null
   canRedo: string | null

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, net, protocol, screen, Menu } from 'electron'
+import { app, dialog, BrowserWindow, ipcMain, net, protocol, screen, Menu } from 'electron'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import { Api, loadPrefs, savePrefs } from './api'
@@ -62,7 +62,16 @@ function createWindow(): void {
     p.bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() }
     savePrefs(p)
   }
-  win.on('close', saveBounds)
+  win.on('close', (e) => {
+    // A publish in progress: ask first (an interrupted send is safe: nothing is committed until the end, and uploaded images are reused).
+    const run = api.publishRunning()
+    if (run && win) {
+      const c = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Keep Facets open', 'Close anyway'], defaultId: 0, cancelId: 0, title: 'Publishing', message: `Facets is publishing ${run.publishId}.`, detail: 'If you close now, nothing is sent to the site; images already uploaded are reused next time.' })
+      if (c === 0) { e.preventDefault(); return }
+      api.stopPublish()
+    }
+    saveBounds()
+  })
   win.on('closed', () => (win = null))
 
   // No navigation away from the app; external links open in the browser.
