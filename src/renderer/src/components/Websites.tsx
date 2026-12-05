@@ -93,7 +93,7 @@ export function SitesPage() {
   const [cur, setCur] = useState<number | null>(sites.find((x) => !x.retired)?.id ?? sites[0]?.id ?? null)
   const site = sites.find((x) => x.id === cur) ?? null
   const add = async (): Promise<void> => {
-    const name = await prompt('Add a website', '', 'Its name as you want to see it in Facets, for example Fotografia. The details come next.', 'Add site')
+    const name = await prompt('Add a website', '', 'Its short name, for example Fotografia (not the web address). The address and the rest come next; for Fotografia, press "Use Fotografia\'s values" on the next page.', 'Add site')
     if (!name?.trim()) return
     const r = await act('createSite', name.trim(), {})
     if (r?.ok && typeof r.data === 'number') setCur(r.data)
@@ -118,65 +118,100 @@ export function SitesPage() {
   )
 }
 
+/** The standard values for Fotografia (Web Content Standard 1.2 and photo docs/07). The S3 address and keys are the owner's own. */
+const FOTOGRAFIA: SitePatch = {
+  name: 'Fotografia',
+  key: 'fotografia',
+  decimals: 6,
+  config: {
+    url: 'https://fotografia.cynmark.app',
+    repo: 'SCMWJTT/photo',
+    branch: 'main',
+    imageStore: 'r2',
+    bucket: 'cynmark-images',
+    folder: 'fotografia',
+    publicBase: 'https://img.cynmark.app/fotografia',
+    elevation: true
+  }
+}
+
+/** A text field that saves itself when you leave it (or press Enter). Shows the saved value again if saving was refused. */
+function SavedField({ label, value, onSave, hint = '', example = '', mono = false, wide = true }: { label: string; value: string; onSave: (v: string) => Promise<boolean>; hint?: string; example?: string; mono?: boolean; wide?: boolean }) {
+  const [draft, setDraft] = useState(value)
+  const [focus, setFocus] = useState(false)
+  const [flash, setFlash] = useState(false)
+  useEffect(() => { if (!focus) setDraft(value) }, [value, focus])
+  const commit = async (): Promise<void> => {
+    setFocus(false)
+    if (draft.trim() === value) { setDraft(value); return }
+    const ok = await onSave(draft.trim())
+    if (!ok) setDraft(value)
+    else { setFlash(true); setTimeout(() => setFlash(false), 1200) }
+  }
+  return (
+    <div className={wide ? 'grow' : ''} style={{ minWidth: 0 }}>
+      <div className="label">{label}{example && <span className="hint"> e.g. {example}</span>}{hint && <span className="hint"> · {hint}</span>}{flash && <span className="saved-tick"> saved</span>}</div>
+      <input className={'field' + (mono ? ' mono' : '')} value={draft} spellCheck={false}
+        onFocus={() => setFocus(true)} onChange={(e) => setDraft(e.target.value)} onBlur={() => void commit()}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setDraft(value); (e.target as HTMLInputElement).blur() } }} />
+    </div>
+  )
+}
+
 function SiteForm({ site }: { site: Site }) {
   const trees = useStore((s) => s.trees).filter((t) => t.kind === 'facet' && !t.archived)
-  const [name, setName] = useState(site.name)
-  const [key, setKey] = useState(site.key)
-  const [decimals, setDecimals] = useState(site.decimals)
-  const [treeKeys, setTreeKeys] = useState<string[]>(site.trees)
-  const [c, setC] = useState<SiteConfig>(site.config)
   const [busy, setBusy] = useState<'' | 'test' | 'look'>('')
   const [test, setTest] = useState<{ github: CheckLine[]; images: CheckLine[] } | null>(null)
   const [look, setLook] = useState<SiteContents | null>(null)
-  useEffect(() => { setC(site.config); setName(site.name); setKey(site.key); setDecimals(site.decimals); setTreeKeys(site.trees) }, [site])
-  const up = (p: Partial<SiteConfig>): void => setC({ ...c, ...p })
-  const dirty = name !== site.name || key !== site.key || decimals !== site.decimals || JSON.stringify(treeKeys) !== JSON.stringify(site.trees) || JSON.stringify(c) !== JSON.stringify(site.config)
-  const save = async (): Promise<boolean> => {
-    if (!dirty) return true
-    const patch: SitePatch = { name, decimals, trees: treeKeys, config: c }
-    if (key !== site.key) patch.key = key
-    return !!(await act('updateSite', site.id, patch))?.ok
-  }
+  const c = site.config
+  const save = async (patch: SitePatch): Promise<boolean> => !!(await act('updateSite', site.id, patch))?.ok
+  const cfg = (k: keyof SiteConfig) => (v: string) => save({ config: { [k]: v } as Partial<SiteConfig> })
+  const treeKeys = site.trees
   const runTest = async (): Promise<void> => {
-    if (!(await save())) return
     setBusy('test'); setTest(null)
     try { setTest(await call('testSite', site.id)) } catch (e) { setTest({ github: [{ ok: false, text: (e as Error).message }], images: [] }) }
     setBusy('')
   }
   const runLook = async (): Promise<void> => {
-    if (!(await save())) return
     setBusy('look'); setLook(null)
     try { setLook(await call('siteContents', site.id)) } catch (e) { setLook({ read: false, message: (e as Error).message, latest: null, publishedAt: null, photos: 0, images: 0, series: [], albums: [], history: [] }) }
     setBusy('')
   }
-  const field = (label: string, v: string, set: (s: string) => void, ph = '', hint = '', mono = false) => (
-    <div className="grow"><div className="label">{label}{hint && <span className="hint"> {hint}</span>}</div>
-      <input className={'field' + (mono ? ' mono' : '')} value={v} placeholder={ph} onChange={(e) => set(e.target.value)} /></div>
-  )
+  const isFoto = site.key === 'fotografia' && site.name === 'Fotografia' && c.repo === 'SCMWJTT/photo' && c.bucket === 'cynmark-images' && c.publicBase === 'https://img.cynmark.app/fotografia' && c.url === 'https://fotografia.cynmark.app'
   return (
     <>
+      <div className="site-hint">
+        <Icon name="info" size={13} />
+        <span className="grow">Each field saves when you leave it. Keys save with their own button.</span>
+        {!isFoto && <button className="btn small" onClick={async () => {
+          if (await confirm("Fill in Fotografia's standard values?", 'Name Fotografia, key fotografia, https://fotografia.cynmark.app, repository SCMWJTT/photo (branch main), R2 bucket cynmark-images, folder fotografia, public address https://img.cynmark.app/fotografia, full accuracy with elevation. The S3 address and the keys stay as they are.', 'Fill in')) void save(FOTOGRAFIA)
+        }}>Use Fotografia's values</button>}
+      </div>
       <div className="hsec">
         <div className="hname">Website</div>
-        <div className="row">{field('Name', name, setName, 'Fotografia')}<div style={{ width: 170 }}>{field('Site key', key, setKey, 'fotografia', '', true)}</div></div>
-        <div className="row">{field('Site address', c.url, (v) => up({ url: v }), 'https://fotografia.cynmark.app', '', true)}</div>
+        <div className="row"><SavedField label="Name" value={site.name} onSave={(v) => save({ name: v })} example="Fotografia" />
+          <div style={{ width: 230 }}><SavedField label="Site key" value={site.key} onSave={(v) => save({ key: v })} example="fotografia" mono /></div></div>
+        <SavedField label="Site address" value={c.url} onSave={cfg('url')} example="https://fotografia.cynmark.app" mono />
       </div>
       <div className="hsec">
         <div className="hname">GitHub repository <span className="meta">where the site's data and sidecars go</span></div>
-        <div className="row">{field('Repository', c.repo, (v) => up({ repo: v }), 'SCMWJTT/photo', '', true)}<div style={{ width: 130 }}>{field('Branch', c.branch, (v) => up({ branch: v }), 'main', '', true)}</div></div>
-        <div className="row">{field('Local copy (optional)', c.localRepo, (v) => up({ localRepo: v }), 'H:\\DEV\\_CODEII\\Photo\\photo', 'default folder for Save to folder', true)}</div>
+        <div className="row"><SavedField label="Repository" value={c.repo} onSave={cfg('repo')} example="SCMWJTT/photo" mono />
+          <div style={{ width: 150 }}><SavedField label="Branch" value={c.branch} onSave={cfg('branch')} example="main" mono /></div></div>
+        <SavedField label="Local copy (optional)" value={c.localRepo} onSave={cfg('localRepo')} hint="default folder for Save to folder" mono />
         <KeyRow site={site} k="github" label="GitHub access key" help="A fine-grained token for this repository only, with Contents and Actions: read and write." />
       </div>
       <div className="hsec">
         <div className="hname">Image store <span className="meta">where the image sizes go</span></div>
         <div className="seg" style={{ alignSelf: 'flex-start', marginBottom: 8 }}>
-          <button className={c.imageStore === 'r2' ? 'on' : ''} onClick={() => up({ imageStore: 'r2' })}>Cloudflare R2 (recommended)</button>
-          <button className={c.imageStore === 'repository' ? 'on' : ''} onClick={() => up({ imageStore: 'repository' })}>In the repository</button>
+          <button className={c.imageStore === 'r2' ? 'on' : ''} onClick={() => void save({ config: { imageStore: 'r2' } })}>Cloudflare R2 (recommended)</button>
+          <button className={c.imageStore === 'repository' ? 'on' : ''} onClick={() => void save({ config: { imageStore: 'repository' } })}>In the repository</button>
         </div>
         {c.imageStore === 'r2' ? (
           <>
-            <div className="row">{field('Bucket', c.bucket, (v) => up({ bucket: v }), 'cynmark-images', '', true)}<div style={{ width: 170 }}>{field('Site folder', c.folder, (v) => up({ folder: v }), 'fotografia', '', true)}</div></div>
-            <div className="row">{field('Public address', c.publicBase, (v) => up({ publicBase: v }), 'https://img.cynmark.app/fotografia', 'including the site folder', true)}</div>
-            <div className="row">{field('S3 address', c.endpoint, (v) => up({ endpoint: v }), 'https://<account>.r2.cloudflarestorage.com', '', true)}</div>
+            <div className="row"><SavedField label="Bucket" value={c.bucket} onSave={cfg('bucket')} example="cynmark-images" mono />
+              <div style={{ width: 230 }}><SavedField label="Site folder" value={c.folder} onSave={cfg('folder')} example="fotografia" mono /></div></div>
+            <SavedField label="Public address" value={c.publicBase} onSave={cfg('publicBase')} example="https://img.cynmark.app/fotografia" hint="including the site folder" mono />
+            <SavedField label="S3 address" value={c.endpoint} onSave={cfg('endpoint')} hint="from R2 › Manage API tokens: https://…r2.cloudflarestorage.com" mono />
             <KeyRow site={site} k="r2Id" label="R2 Access Key ID" help="From R2 › Manage API tokens (Object Read & Write, this bucket only)." />
             <KeyRow site={site} k="r2Secret" label="R2 Secret Access Key" help="Shown once by Cloudflare when the token is made." />
           </>
@@ -186,34 +221,31 @@ function SiteForm({ site }: { site: Site }) {
         <div className="hname">What is published</div>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="grow"><div className="label">Position accuracy</div>
-            <select className="select" value={decimals} onChange={(e) => setDecimals(Number(e.target.value))}>
+            <select className="select" value={site.decimals} onChange={(e) => void save({ decimals: Number(e.target.value) })}>
               {ACCURACY.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
             </select></div>
-          <label className="check" style={{ paddingBottom: 6 }}><input type="checkbox" checked={c.elevation} onChange={(e) => up({ elevation: e.target.checked })} />Publish elevation</label>
+          <label className="check" style={{ paddingBottom: 6 }}><input type="checkbox" checked={c.elevation} onChange={(e) => void save({ config: { elevation: e.target.checked } })} />Publish elevation</label>
         </div>
         <div className="muted" style={{ fontSize: 11.5, margin: '-4px 0 8px' }}>Positions and elevation go into the site data and the sidecars, never into the image files. A photo set to Approximate or Hidden (Locate tab), or marked as a private place, publishes less.</div>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="grow"><div className="label">Image sizes (long edge)</div>
-            <select className="select" value={c.sizesPreset} onChange={(e) => up({ sizesPreset: e.target.value as SiteConfig['sizesPreset'] })}>
+            <select className="select" value={c.sizesPreset} onChange={(e) => void save({ config: { sizesPreset: e.target.value as SiteConfig['sizesPreset'] } })}>
               {Object.entries(SIZE_PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               <option value="custom">Custom…</option>
             </select></div>
-          {c.sizesPreset === 'custom' && <div style={{ width: 170 }}><div className="label">Sizes, px</div>
-            <input className="field mono" defaultValue={c.sizes.join(', ')} onBlur={(e) => up({ sizes: e.target.value.split(/[^0-9]+/).filter(Boolean).map(Number) })} /></div>}
-          <div style={{ width: 110 }}><div className="label">JPEG quality</div>
-            <input className="field mono" type="number" min={50} max={100} value={c.quality} onChange={(e) => up({ quality: Number(e.target.value) })} /></div>
+          {c.sizesPreset === 'custom' && <div style={{ width: 190 }}><SavedField label="Sizes, px" value={c.sizes.join(', ')} onSave={(v) => save({ config: { sizes: v.split(/[^0-9]+/).filter(Boolean).map(Number) } })} mono /></div>}
+          <div style={{ width: 120 }}><SavedField label="JPEG quality" value={String(c.quality)} onSave={(v) => save({ config: { quality: Number(v) } })} mono /></div>
         </div>
         <div className="row" style={{ flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
-          <label className="check"><input type="checkbox" checked={treeKeys.length === 0} onChange={(e) => setTreeKeys(e.target.checked ? [] : trees.map((t) => t.key))} />All Facet trees</label>
+          <label className="check"><input type="checkbox" checked={treeKeys.length === 0} onChange={(e) => void save({ trees: e.target.checked ? [] : trees.map((t) => t.key) })} />All Facet trees</label>
           {treeKeys.length > 0 && trees.map((t) => (
-            <label key={t.key} className="check"><input type="checkbox" checked={treeKeys.includes(t.key)} onChange={(e) => setTreeKeys(e.target.checked ? [...treeKeys, t.key] : treeKeys.filter((k) => k !== t.key))} />{t.name}</label>
+            <label key={t.key} className="check"><input type="checkbox" checked={treeKeys.includes(t.key)} onChange={(e) => void save({ trees: e.target.checked ? [...treeKeys, t.key] : treeKeys.filter((k) => k !== t.key) })} />{t.name}</label>
           ))}
         </div>
-        <label className="check" style={{ marginTop: 6 }}><input type="checkbox" checked={c.askBeforeRemoving} onChange={(e) => up({ askBeforeRemoving: e.target.checked })} />Ask before removing anything from the site</label>
+        <label className="check" style={{ marginTop: 6 }}><input type="checkbox" checked={c.askBeforeRemoving} onChange={(e) => void save({ config: { askBeforeRemoving: e.target.checked } })} />Ask before removing anything from the site</label>
       </div>
       <div className="row" style={{ alignItems: 'center', gap: 8 }}>
-        <button className="btn primary" disabled={!dirty} onClick={() => void save()}>Save site</button>
-        <button className="btn" disabled={!!busy} onClick={() => void runTest()}>{busy === 'test' ? 'Testing…' : 'Test connection'}</button>
+        <button className="btn primary" disabled={!!busy} onClick={() => void runTest()}>{busy === 'test' ? 'Testing…' : 'Test connection'}</button>
         <button className="btn" disabled={!!busy} onClick={() => void runLook()}>{busy === 'look' ? 'Reading…' : "What's on the site"}</button>
         <span className="grow" />
         <button className="btn ghost" onClick={async () => {

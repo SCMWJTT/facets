@@ -113,3 +113,9 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Remove images now** (Removed list) deletes a withdrawn photo's files from R2 at once.
 - Facets reads the site's ledger at every check and keeps the globe icons in step with what is really live (also after a rollback).
 - The last 10 deliveries per site are kept in the library's `exports\sites\<site>` folder. A sample delivery is in `samples/`.
+
+## Version 0.6.1: site settings fix
+
+- **Settings › Sites**: every field saves as you leave it (or press Enter); saving a key no longer clears what you typed; no grey example text inside empty fields (examples are beside the labels); the name and site key can be changed until the first publish, and keys follow a key change.
+- **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
+- Wider Settings window so long addresses fit.

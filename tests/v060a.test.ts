@@ -80,6 +80,22 @@ describe('Sites', () => {
   })
 })
 
+describe('Fixing a misnamed site (0.6.1)', () => {
+  it("a site added as 'fotographia.cynmark.app' becomes Fotografia with key fotografia in one step, and its keys follow", () => {
+    const lib = newLib('v061fix')
+    const id = site(lib, 'fotographia.cynmark.app')
+    expect(W.readSites(lib).find((x) => x.id === id)!.key).toBe('fotographia-cynmark-app')
+    lib.action('fix', (tx) => W.updateSite(tx, lib, id, { name: 'Fotografia', key: 'fotografia', decimals: 6, config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo', branch: 'main', imageStore: 'r2', bucket: 'cynmark-images', folder: 'fotografia', publicBase: 'https://img.cynmark.app/fotografia', elevation: true } }))
+    const s = W.readSites(lib).find((x) => x.id === id)!
+    expect([s.name, s.key, s.config.repo, s.config.folder, s.config.publicBase]).toEqual(['Fotografia', 'fotografia', 'SCMWJTT/photo', 'fotografia', 'https://img.cynmark.app/fotografia'])
+    // One field at a time keeps the others.
+    lib.action('one', (tx) => W.updateSite(tx, lib, id, { config: { endpoint: 'https://abc.r2.cloudflarestorage.com/' } }))
+    const t = W.readSites(lib).find((x) => x.id === id)!
+    expect(t.config.endpoint).toBe('https://abc.r2.cloudflarestorage.com')
+    expect(t.config.repo).toBe('SCMWJTT/photo')
+  })
+})
+
 describe('The site tick', () => {
   it('ticks photos, Series and Sets; unticking keeps live rows; ticking is not an edit', () => {
     const lib = newLib('v060tick')

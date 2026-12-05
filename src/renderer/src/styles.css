@@ -990,7 +990,7 @@ html.light .bp-img .navb { background: rgba(235, 237, 240, .8); }
 .member-strip .mem .mem-cap { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; padding: 2px 6px; font-size: 11px; color: var(--text2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* ---------- Settings: one fixed-size window, tabs down the left ---------- */
-.dialog.settings { width: 860px; height: min(640px, calc(100vh - 60px)); display: flex; flex-direction: column; }
+.dialog.settings { width: min(1080px, calc(100vw - 60px)); height: min(720px, calc(100vh - 60px)); display: flex; flex-direction: column; }
 .dialog.settings .body { flex: 1; min-height: 0; padding: 10px 22px 6px; overflow: hidden; }
 .set-layout { display: flex; gap: 18px; height: 100%; min-height: 0; }
 .set-tabs { display: flex; flex-direction: column; gap: 2px; width: 160px; flex: none; }
@@ -1117,3 +1117,9 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .pub-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .pub-table th { text-align: left; color: var(--text3); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--bg3); }
 .pub-table td { padding: 4px 6px; border-bottom: 1px solid var(--bg3); }
+.site-hint { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--text2); background: var(--bg2); border-radius: 8px; padding: 6px 10px; }
+.site-hint .grow { flex: 1; }
+.saved-tick { color: var(--ok); font-weight: 500; }
+.sites-form .label .hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text3); }
+.sites-list button:not(.linkbtn) .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sites-list button:not(.linkbtn) svg { flex: none; }

@@ -2,7 +2,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-Last updated: 4 December 2026, after release **0.6.0** (publishing to websites, complete). The owner chose one release instead of testing 0.6.0-b separately.
+Last updated: 5 December 2026, after release **0.6.1** (Settings › Sites fix). Next: the owner's first real publish, then the 0.7 requirements (Series/Parts tree, Working groups, selection, title maker; see §10.2).
 © Cynmark Systems Limited.
 
 ---
@@ -29,6 +29,7 @@ Last updated: 4 December 2026, after release **0.6.0** (publishing to websites, 
 | 0.3.0 | 23 Nov 2026 | Working groups (T001…), first Map module, pinnable/resizable Locate map, Series short names (`SER-12: Short`), Series line on tiles, icon bar filter |
 | 0.4.0 | 1 Dec 2026 | Place Facet (sixth), Series parts (return visits) with representative photos, Secondary Facets, Details tab, wide inspector, editing table with Excel copy/paste, Map "Series" view, tile indicator row, JSON backup and restore, CSV export, XMP sidecars |
 | 0.5.0 | 3 Dec 2026 | Owner's working notes: Series tab stays put (no swapping), large preview in Details, quick keywords, Select Inverse everywhere, table column resize + tick column, light grey theme, filmstrip option, Series module in three resizable panes, Settings as one fixed window (Appearance, Files and exports, Shortcuts), sidecar report |
+| 0.6.1 | 5 Dec 2026 | Settings › Sites: fields save on leaving them, no look-alike example text, keys no longer wipe unsaved edits, name and key editable until the first publish, **Use Fotografia's values**, wider window. Cause of the "Fotographia" problem: the name typed at Add site became the name and key, the grey examples looked like stored values, and edits needed a Save button |
 | 0.6.0 | 4 Dec 2026 | Publishing to websites, complete: Publish module (summary, New/Changed/Removed/Blocked/Warnings, note, Publish, Save to folder), checks incl. duplicates, privacy audit, image sizes with cache, public sidecars, R2 upload, one GitHub commit, watching the site, history, rollback trigger, Remove images now, Check a delivery, Feature tags, status-bar progress |
 | 0.6.0-a | 3 Dec 2026 | Websites, test build 1: library format 4; Settings › Sites (presets, accuracy, elevation, R2 image store, encrypted keys), Test connection (GitHub + R2), What's on the site; the site tick on Series, photos and Sets; globe icon and icon-bar filters; Websites section in the navigator. Released as a GitHub pre-release |
 
@@ -36,7 +37,7 @@ All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.
 
 **Agreed next build: 0.6.0, publishing to websites** (stage 7 in the brief), fully specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md`. See section 10.
 
-Tests: **82 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **83 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -325,6 +326,16 @@ The Fotografia site is **not built yet** (no code, no Cloudflare project). Facet
 **Not yet seen against the real services:** GitHub and R2 were tested against fakes in `tests/v060.test.ts`. The first real publish is the true test; if anything fails, nothing is committed and the error is in the history and `facets.log`.
 
 **Next:** the Fotografia site session (photo docs/06), so deliveries are processed instead of waiting; then the owner's findings from real publishing.
+
+### 10.2 The owner's notes after testing 0.6.0 (5 Dec 2026), for 0.7
+
+Discussed, not yet settled; to be written up as `docs/Facets_0.7_Requirements.md` after the owner's first real publish:
+- **Series and Parts:** parts as a tree (named, no numbers, newest on top, own cover and write-up, drag to reorder keeping children); the Series module shows the tree with covers; photos land in the Series' outer container, then multi-select and move/copy into parts; Select all/none; New empty Series; Delete (never published) vs Retire (published); longer short name; "Series: None" not orange; editing works on the part in focus; inspectors (Details, Locate…) available in the Series module; a **title maker** in Details ("Pelicans at Crown Point" with optional numbering); publishing history per Series and part.
+- **Working groups:** a colour each, a small dot per group on the thumbnail (replacing the tick mark); sub-groups; **Make Series from group** (sub-groups become parts), optionally removing moved photos and deleting empty groups; context menus.
+- **Selection:** sticky across views and modules; clear Select none.
+- **Facets and hierarchies (0.8):** one page with Facet, Keyword and Location structures side by side (merge, move, delete); a review list for unassigned (grey) keywords; "Theme needs a rationale" becomes a warning.
+- **Features (later):** Features tab, grouped by Facet, text-driven (title, blurb, three heading levels), images tagged to sections with captions, other media as linked objects.
+- Open questions put to the owner: part depth (three levels?), the same photo in two parts of one Series (changes the standard), Make Series from group, delete vs retire, the 0.7/0.8 split.
 
 Sandbox note: `safeStorage` is not available under xvfb, so keys cannot be saved in screenshots; on Windows it uses DPAPI.
 

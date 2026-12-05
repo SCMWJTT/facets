@@ -342,7 +342,7 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
   const tabs = [['appearance', 'Appearance'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['sites', 'Sites'], ['library', 'Library'], ['keys', 'Shortcuts']]
   return (
     <Dialog title="Settings" wide className="settings" onClose={close}
-      foot={<><span className="left muted" style={{ fontSize: 12 }}>Facets {version} · {tab === 'sites' ? 'Each site is saved with its own Save site button; keys are saved as you enter them' : 'Appearance applies at once on this computer; the other tabs are stored in the library when you press Save'}</span><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
+      foot={<><span className="left muted" style={{ fontSize: 12 }}>Facets {version} · {tab === 'sites' ? 'Site fields save as you leave them (the site key is fixed after the first publish); keys save with their own button' : 'Appearance applies at once on this computer; the other tabs are stored in the library when you press Save'}</span><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
       <div className="set-layout">
       <div className="set-tabs">
         {tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
