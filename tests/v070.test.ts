@@ -262,7 +262,7 @@ describe('Keyword hierarchies', () => {
   })
 
   it('moving across trees carries sub-keywords, photos and Series; no cycles; Location only takes Location', () => {
-    const lib = newLib('v070move')
+    const lib = newLib('v070kwmove')
     const ids = addPhotos(lib, 2, 'K')
     const kw = act(lib, (tx) => C.createTree(tx, lib, { key: 'lr', name: 'Lightroom keywords', kind: 'legacy', multi: true }))
     const birds = act(lib, (tx) => C.createNode(tx, lib, kw, null, 'Birds'))
