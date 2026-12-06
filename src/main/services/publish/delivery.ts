@@ -36,7 +36,7 @@ export function prepare(lib: Library, site: Site, ledger: Ledger | null, images:
     if (h) records.photoByRow.get(p.id)!.imageHash = h
   }
   const diff = diffAgainst(records, ledger)
-  const withdrawn = buildWithdrawn(lib, records, diff)
+  const withdrawn = buildWithdrawn(lib, records, diff, ledger?.publishedAt ?? null)
   const warnings = runChecks(content, records, ledger, images)
   const sidecars = new Map<string, string>()
   const sideSet = new Set(diff.sidecarsFor)

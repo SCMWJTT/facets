@@ -4,13 +4,13 @@
 import crypto from 'crypto'
 import path from 'path'
 import type { Library } from '../../db/library'
-import type { PhotoRow, Series, Site, TNode, Tree } from '@shared/types'
+import type { PhotoRow, Series, SeriesPart, Site, TNode, Tree } from '@shared/types'
 import { slugify } from '@shared/naming'
 import { seriesNumber } from '@shared/shortname'
 import { readPhotos, readNodes, readTrees, readShoots } from '../catalog'
 import { readSeriesFull } from '../series'
 
-export const STANDARD = '1.2'
+export const STANDARD = '1.3'
 export const FORMAT = 'facets-export/1'
 
 // ---------------------------------------------------------------- the site's ledger (standard 10.3)
@@ -50,7 +50,7 @@ export interface PhotoRecord {
   shoot: string | null
   facets: Record<string, string[]>
   location: string | null
-  series: { id: string; part: number; order: number }[]
+  series: { id: string; part: number; parts: string[]; order: number }[]
   features: string[]
   sortKey: string
   imageHash: string
@@ -71,7 +71,7 @@ export interface SeriesRecord {
   cover: string
   featured: string[]
   members: string[]
-  parts: { no: number; label: string; notes: string; representative: string; members: string[]; count: number; position: Position | null; dates: { from: string | null; to: string | null } }[]
+  parts: PartRecord[]
   places: string[]
   anchor: { lat: number; lon: number; mode: string } | null
   dates: { from: string | null; to: string | null; label: string }
@@ -79,6 +79,30 @@ export interface SeriesRecord {
   sources: string
   sortKey: string
 }
+/**
+ * A Part of a Series (standard 1.3). `id` "p<no>", `parent` a Part id or null, `depth` 1–3; `members` its own photos,
+ * `count` including sub-parts. Photos in no Part come first as the entry `p0` (depth 0, no name) when there are any,
+ * so a 1.2 site shows them as its part 1. `no`, `label`, `notes` (always empty: notes are private) are kept for 1.2 sites.
+ */
+export interface PartRecord {
+  id: string
+  parent: string | null
+  name: string
+  summary: string
+  writeup: string
+  order: number
+  depth: number
+  primary: string | null
+  no: number
+  label: string
+  notes: string
+  representative: string
+  members: string[]
+  count: number
+  position: Position | null
+  dates: { from: string | null; to: string | null }
+}
+
 export interface NodeRecord {
   id: string
   tree: string
@@ -112,6 +136,7 @@ export type WithdrawnRecord =
   | { type: 'photo'; id: string; names: string[]; redirect: string }
   | { type: 'series'; id: string; slugs: string[]; redirect: string }
   | { type: 'slug'; id: string; from: string; to: string }
+  | { type: 'node'; id: string; into: string }
 export interface FeatureRecord {
   slug: string
   title: string
@@ -332,14 +357,16 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   const prevNames = hist('photo')
   const prevSlugs = hist('series_slug')
 
-  // Series membership of each eligible photo (eligible Series only).
-  const photoSeries = new Map<number, { id: string; part: number; order: number }[]>()
+  // Series membership of each eligible photo (eligible Series only). 1.3: `parts` lists every Part the photo is in;
+  // `part` (1.2) is the first of them by tree order, else the number of the "not in a part" entry.
+  const photoSeries = new Map<number, { id: string; part: number; parts: string[]; order: number }[]>()
   for (const s of c.series) {
     const m = c.members.get(s.id)!
-    const partOf = new Map(s.members.map((id, i) => [id, s.memberParts[i] ?? 1]))
+    const lay = partLayout(s, new Set(m))
     m.forEach((id, i) => {
       const a = photoSeries.get(id) ?? []
-      a.push({ id: s.publicId, part: partOf.get(id) ?? 1, order: i + 1 })
+      const mine = lay.parts.filter((p) => p.own.includes(id))
+      a.push({ id: s.publicId, part: mine[0]?.part.no ?? lay.restNo, parts: mine.map((p) => `p${p.part.no}`), order: i + 1 })
       photoSeries.set(id, a)
     })
   }
@@ -430,7 +457,6 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   const pubSeriesNode = (sid: number, id: number): boolean => c.isPublicNode(id) && c.included.has(c.nodes.get(id)!.treeId) && (sNodeDomain.get(`${sid}:${id}`) ?? 'public') === 'public'
   for (const s of c.series) {
     const m = c.members.get(s.id)!
-    const partOf = new Map(s.members.map((id, i) => [id, s.memberParts[i] ?? 1]))
     const nodeIds = [s.primaryNodeId!, ...s.secondary.filter((id) => pubSeriesNode(s.id, id)), ...s.supporting.filter((id) => pubSeriesNode(s.id, id))]
     for (const id of nodeIds) {
       usedNodes.add(id)
@@ -446,23 +472,37 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       const ds = ids.map((id) => day(okPhoto.get(id)!.captured)).filter((x): x is string => !!x).sort()
       return { from: ds[0] ?? null, to: ds.at(-1) ?? null }
     }
-    const partNos = [...new Set(m.map((id) => partOf.get(id) ?? 1))].sort((a, b) => a - b)
-    const parts = partNos.map((no) => {
-      const pm = m.filter((id) => (partOf.get(id) ?? 1) === no)
-      const def = s.parts.find((x) => x.no === no)
-      const rep = def?.coverPhotoId !== null && def?.coverPhotoId !== undefined && pm.includes(def.coverPhotoId) ? def.coverPhotoId : pm[0]
+    const lay = partLayout(s, new Set(m))
+    const posOf = (rep: number): Position | null => {
       const rp = photoByRow.get(rep)!.position
-      return {
-        no,
-        label: def?.label ?? '',
-        notes: def?.notes ?? '',
+      return rp ? { lat: rp.lat, lon: rp.lon } : anchor ? { lat: anchor.lat, lon: anchor.lon } : null
+    }
+    const parts: PartRecord[] = []
+    if (lay.rest.length)
+      parts.push({ id: 'p0', parent: null, name: '', summary: '', writeup: '', order: 0, depth: 0, primary: null, no: lay.restNo, label: '', notes: '', representative: pid(lay.rest[0])!, members: lay.rest.map((id) => pid(id)!), count: lay.rest.length, position: posOf(lay.rest[0]), dates: dates(lay.rest) })
+    for (const { part, own, all } of lay.parts) {
+      const rep = part.coverPhotoId !== null && all.includes(part.coverPhotoId) ? part.coverPhotoId : all[0]
+      const parent = part.parentId !== null ? s.parts.find((x) => x.id === part.parentId) : undefined
+      parts.push({
+        id: `p${part.no}`,
+        parent: parent ? `p${parent.no}` : null,
+        name: part.name,
+        summary: part.summary,
+        writeup: part.writeup,
+        order: part.order,
+        depth: part.depth,
+        primary: part.primaryNodeId !== null && c.isPublicNode(part.primaryNodeId) && c.included.has(c.nodes.get(part.primaryNodeId)!.treeId) ? c.nodes.get(part.primaryNodeId)!.publicId : null,
+        no: part.no,
+        label: part.name,
+        notes: '',
         representative: pid(rep)!,
-        members: pm.map((id) => pid(id)!),
-        count: pm.length,
-        position: rp ? { lat: rp.lat, lon: rp.lon } : anchor ? { lat: anchor.lat, lon: anchor.lon } : null,
-        dates: dates(pm)
-      }
-    })
+        members: own.map((id) => pid(id)!),
+        count: all.length,
+        position: posOf(rep),
+        dates: dates(all)
+      })
+      if (parts.at(-1)!.primary) usedNodes.add(part.primaryNodeId!)
+    }
     const cover = s.coverPhotoId !== null && m.includes(s.coverPhotoId) ? s.coverPhotoId : m[0]
     const rec: SeriesRecord = {
       id: s.publicId,
@@ -646,7 +686,11 @@ export function albumPath(r: Records, nodeId: string): string | null {
   return `/albums/${n.tree}/${slugs.join('/')}/`
 }
 
-export function buildWithdrawn(lib: Library, r: Records, d: Diff): WithdrawnRecord[] {
+/**
+ * `since`: when the site was last published (the ledger's publishedAt). Keywords merged after that become
+ * `node` entries (1.3) so their Album addresses redirect; with nothing published yet there is nothing to redirect.
+ */
+export function buildWithdrawn(lib: Library, r: Records, d: Diff, since: string | null = null): WithdrawnRecord[] {
   const out: WithdrawnRecord[] = []
   const photoRow = lib.db.prepare('SELECT id, published_name FROM photos WHERE public_id = ?')
   const histP = lib.db.prepare("SELECT old_name FROM name_history WHERE kind = 'photo' AND row_id = ? ORDER BY id")
@@ -677,13 +721,77 @@ export function buildWithdrawn(lib: Library, r: Records, d: Diff): WithdrawnReco
   }
   const changed = new Set(d.changedSeries)
   for (const s of r.series) if (changed.has(s.id)) for (const old of s.previousSlugs) out.push({ type: 'slug', id: s.id, from: `/series/${old}/`, to: `/series/${s.slug}/` })
+  if (since) out.push(...mergedNodes(lib, since))
   return out
+}
+
+/** Keywords merged since `since`, each pointing at the keyword it now lives in (following merges of merges). [test] */
+export function mergedNodes(lib: Library, since: string): { type: 'node'; id: string; into: string }[] {
+  const rows = lib.db.prepare('SELECT id, public_id, merged_into FROM nodes WHERE merged_into IS NOT NULL AND merged_at > ? ORDER BY public_id').all(since) as { id: number; public_id: string; merged_into: number }[]
+  const next = lib.db.prepare('SELECT id, public_id, merged_into FROM nodes WHERE id = ?')
+  const out: { type: 'node'; id: string; into: string }[] = []
+  for (const r of rows) {
+    let t = next.get(r.merged_into) as { id: number; public_id: string; merged_into: number | null } | undefined
+    let guard = 0
+    while (t && t.merged_into !== null && guard++ < 20) t = next.get(t.merged_into) as typeof t
+    if (t && t.public_id !== r.public_id) out.push({ type: 'node', id: r.public_id, into: t.public_id })
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- Website view (0.7.0)
+
+/**
+ * The Album structure as a site would show it: every node a delivery would publish, with its publishable photo and
+ * Series counts. Uses the same selectContent and buildRecords as Publish (not a second copy of the rules). [test]
+ */
+export function websiteView(lib: Library, site: Site): { nodes: { nodeId: number; id: string; tree: string; parent: string | null; label: string; photoCount: number; seriesCount: number; hasDescription: boolean }[]; photos: number; series: number } {
+  const c = selectContent(lib, site)
+  const r = buildRecords(lib, c, new Map())
+  const byPub = new Map([...c.nodes.values()].map((n) => [n.publicId, n.id]))
+  return {
+    nodes: r.facets.nodes.map((n) => ({ nodeId: byPub.get(n.id)!, id: n.id, tree: n.tree, parent: n.parent, label: n.label, photoCount: n.photoCount, seriesCount: n.seriesCount, hasDescription: !!n.description.trim() })),
+    photos: r.photos.length,
+    series: r.series.length
+  }
+}
+
+// ---------------------------------------------------------------- Parts in a delivery (standard 1.3)
+
+/**
+ * The Parts of a Series as published: only eligible photos count; Parts with no eligible photo (also in their
+ * sub-parts) are left out. `rest`: eligible members in no Part. `restNo`: the 1.2 part number of that rest
+ * (1, unless a Part already has number 1, then 0).
+ */
+export function partLayout(s: Series, eligible: Set<number>): { parts: { part: SeriesPart; own: number[]; all: number[] }[]; rest: number[]; restNo: number } {
+  const order = new Map(s.members.map((id, i) => [id, i]))
+  const own = new Map(s.parts.map((p) => [p.id, p.members.filter((id) => eligible.has(id))]))
+  const kids = new Map<number, number[]>()
+  for (const p of s.parts) if (p.parentId !== null) kids.set(p.parentId, [...(kids.get(p.parentId) ?? []), p.id])
+  const all = (id: number): number[] => {
+    const out = new Set(own.get(id) ?? [])
+    for (const k of kids.get(id) ?? []) for (const x of all(k)) out.add(x)
+    return [...out]
+  }
+  const parts = s.parts.map((part) => {
+    const a = all(part.id)
+    const o = own.get(part.id) ?? []
+    // Own photos first in Part order, then sub-parts' photos in Series order.
+    return { part, own: o, all: [...o, ...a.filter((x) => !o.includes(x)).sort((x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0))] }
+  }).filter((x) => x.all.length > 0)
+  const inPart = new Set(parts.flatMap((p) => p.own))
+  const rest = s.members.filter((id) => eligible.has(id) && !inPart.has(id))
+  return { parts, rest, restNo: s.parts.some((p) => p.no === 1) ? 0 : 1 }
+}
+
+function themeNoRationale(c: Content, s: Series): boolean {
+  return s.primaryNodeId !== null && c.treeOf.get(s.primaryNodeId)?.key === 'theme' && !s.themeRationale.trim()
 }
 
 // ---------------------------------------------------------------- checks (standard 5.3)
 
 export interface Warning {
-  kind: 'alt' | 'title' | 'caption' | 'description' | 'cover' | 'representative' | 'duplicate'
+  kind: 'alt' | 'title' | 'caption' | 'description' | 'cover' | 'representative' | 'duplicate' | 'rationale'
   text: string
   photos: number[] // photo row ids to show
   pairs?: [number, number | null, string][] // duplicates: photo, other photo (or null when the other is only on the site), why
@@ -703,13 +811,11 @@ export function runChecks(c: Content, r: Records, ledger: Ledger | null, images:
   for (const s of c.series) {
     const m = c.members.get(s.id)!
     if (s.coverPhotoId === null || !m.includes(s.coverPhotoId)) w.push({ kind: 'cover', text: `${r.seriesByRow.get(s.id)!.label} has no publishable cover; the first photo is used`, photos: [m[0]] })
-    const parts = r.seriesByRow.get(s.id)!.parts
-    if (parts.length > 1)
-      for (const part of parts) {
-        const def = s.parts.find((x) => x.no === part.no)
-        const pm = m.filter((id) => (s.memberParts[s.members.indexOf(id)] ?? 1) === part.no)
-        if (!def || def.coverPhotoId === null || !pm.includes(def.coverPhotoId)) w.push({ kind: 'representative', text: `${r.seriesByRow.get(s.id)!.label} part ${part.no} has no representative photo; its first photo is used`, photos: pm.slice(0, 1) })
-      }
+    const lay = partLayout(s, new Set(m))
+    if (lay.parts.length + (lay.rest.length ? 1 : 0) > 1)
+      for (const { part, all } of lay.parts)
+        if (part.coverPhotoId === null || !all.includes(part.coverPhotoId)) w.push({ kind: 'representative', text: `${r.seriesByRow.get(s.id)!.label}: part "${part.name}" has no cover chosen; its first photo is used`, photos: all.slice(0, 1) })
+    if (themeNoRationale(c, s)) w.push({ kind: 'rationale', text: `${r.seriesByRow.get(s.id)!.label}: its Primary Facet is a Theme, and it has no rationale yet`, photos: [] })
   }
   // Possible duplicates (1.2).
   const pairs: [number, number | null, string][] = []

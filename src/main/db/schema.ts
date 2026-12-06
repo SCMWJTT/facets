@@ -521,6 +521,43 @@ export const MIGRATIONS: string[] = [
     sort_order INTEGER NOT NULL DEFAULT 0,
     UNIQUE (photo_id, feature_id)
   );
+  `,
+  // ---- 5 (0.7.0): Series Part tree, photos in several Parts, permanent Series delete, Working groups in the library,
+  //   merged-keyword redirects. Adds only; existing parts are converted once by Library.migrate (migratePartsV5).
+  `
+  ALTER TABLE series_parts ADD COLUMN parent_id INTEGER;          -- series_parts.id of the parent Part (NULL = top level)
+  ALTER TABLE series_parts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE series_parts ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series_parts ADD COLUMN writeup TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series_parts ADD COLUMN date_label TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series_parts ADD COLUMN primary_node_id INTEGER;
+  ALTER TABLE series_parts ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;  -- kept so its number is never reused
+  CREATE TABLE series_part_members (
+    id INTEGER PRIMARY KEY,
+    part_id INTEGER NOT NULL,
+    photo_id INTEGER NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (part_id, photo_id)
+  );
+  CREATE INDEX series_part_members_photo ON series_part_members(photo_id);
+  ALTER TABLE series ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE working_groups (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    color INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE working_group_members (
+    id INTEGER PRIMARY KEY,
+    group_id INTEGER NOT NULL,
+    photo_id INTEGER NOT NULL,
+    UNIQUE (group_id, photo_id)
+  );
+  CREATE INDEX working_group_members_photo ON working_group_members(photo_id);
+  ALTER TABLE nodes ADD COLUMN merged_into INTEGER;
+  ALTER TABLE nodes ADD COLUMN merged_at TEXT;
   `
 ]
 

@@ -45,11 +45,46 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export const nowIso = (): string => new Date().toISOString()
 
+/**
+ * Format 5 (0.7.0): convert the old numbered parts into the Part tree. Runs once, inside the upgrade transaction.
+ * - A Series with only part 1 and no label: every member is "Not in a part" (no Part is made).
+ * - Otherwise each part becomes a top-level Part named by its label (or "Part n"), in part-number order,
+ *   keeping its cover and notes; members are copied into series_part_members in Series order.
+ * series_members.part_no stays in the table untouched.
+ */
+export function migratePartsV5(db: Database.Database): void {
+  const series = db.prepare('SELECT id FROM series').all() as { id: number }[]
+  const partRows = db.prepare('SELECT id, part_no, label FROM series_parts WHERE series_id = ? ORDER BY part_no')
+  const members = db.prepare('SELECT photo_id, part_no FROM series_members WHERE series_id = ? ORDER BY position, id')
+  const insPart = db.prepare("INSERT INTO series_parts (series_id, part_no, label, cover_photo_id, notes) VALUES (?, ?, '', NULL, '')")
+  const upPart = db.prepare('UPDATE series_parts SET label = ?, sort_order = ?, parent_id = NULL, deleted = 0 WHERE id = ?')
+  const delPart = db.prepare('UPDATE series_parts SET deleted = 1 WHERE id = ?')
+  const insMember = db.prepare('INSERT OR IGNORE INTO series_part_members (part_id, photo_id, sort_order) VALUES (?, ?, ?)')
+  for (const { id: sid } of series) {
+    const defined = partRows.all(sid) as { id: number; part_no: number; label: string }[]
+    const mem = members.all(sid) as { photo_id: number; part_no: number }[]
+    const nos = [...new Set([...defined.map((d) => d.part_no), ...mem.map((m) => m.part_no ?? 1)])].sort((a, b) => a - b)
+    const label1 = defined.find((d) => d.part_no === 1)?.label.trim() ?? ''
+    if (nos.every((n) => n === 1) && !label1) {
+      for (const d of defined) delPart.run(d.id)
+      continue
+    }
+    nos.forEach((no, i) => {
+      let row = defined.find((d) => d.part_no === no)
+      const rid = row ? row.id : Number(insPart.run(sid, no).lastInsertRowid)
+      upPart.run(row?.label.trim() || `Part ${no}`, i + 1, rid)
+      let k = 0
+      for (const m of mem) if ((m.part_no ?? 1) === no) insMember.run(rid, m.photo_id, ++k)
+      row = undefined
+    })
+  }
+}
+
 const json = (v: unknown): string | null => (v === undefined ? null : JSON.stringify(v))
 const unjson = (s: string | null): unknown => (s === null ? null : JSON.parse(s))
 
 /** Tables whose rows carry a photo_id column (used to find which photo a change concerns). */
-const PHOTO_LINK_TABLES = new Set(['photo_nodes', 'set_members', 'photo_sites', 'photo_features', 'series_members', 'series_featured', 'progress'])
+const PHOTO_LINK_TABLES = new Set(['photo_nodes', 'set_members', 'photo_sites', 'photo_features', 'series_members', 'series_featured', 'series_part_members', 'working_group_members', 'progress'])
 
 export class LockedError extends Error {}
 
@@ -58,7 +93,7 @@ export class LockedError extends Error {}
  * All writes to catalogue data go through this class.
  */
 /** Link tables whose changes do not count as editing the photo itself (its "modified" time stays put). */
-const NOT_CONTENT = new Set(['photo_sites'])
+const NOT_CONTENT = new Set(['photo_sites', 'working_group_members'])
 
 export class Tx {
   touchedPhotos = new Set<number>()
@@ -193,6 +228,7 @@ export class Library {
     try {
       lib.migrate()
       if (!creating) lib.dailyBackup()
+      lib.purgeDeletedSeries()
     } catch (e) {
       lib.close()
       throw e
@@ -282,9 +318,28 @@ export class Library {
       const taken = rows.map((r) => r.short_name).filter(Boolean)
       const up = this.db.prepare('UPDATE series SET short_name = ? WHERE id = ?')
       for (const r of rows) if (!r.short_name) { const n = suggestShortName(r.title, taken); taken.push(n); up.run(n, r.id) }
+      // Format 5: existing Series parts become top-level Parts (0.7.0).
+      if (current >= 3 && current < 5) migratePartsV5(this.db)
     })
     run()
     this.log(`Library format upgraded from ${current} to ${SCHEMA_VERSION}`)
+  }
+
+  /**
+   * Series deleted in an earlier session: their links (members, Parts, keywords…) are cleared on open, so undo
+   * works only until the library is closed. The Series row stays (deleted, retired) so its ID, title and slugs
+   * are kept for the registry and for website redirects; the ID is never reused.
+   */
+  purgeDeletedSeries(): number {
+    const ids = (this.db.prepare('SELECT id FROM series WHERE deleted = 1').all() as { id: number }[]).map((r) => r.id)
+    if (!ids.length) return 0
+    const list = ids.join(',')
+    this.db.transaction(() => {
+      this.db.exec(`DELETE FROM series_part_members WHERE part_id IN (SELECT id FROM series_parts WHERE series_id IN (${list}))`)
+      for (const t of ['series_members', 'series_parts', 'series_featured', 'series_nodes', 'series_places']) this.db.exec(`DELETE FROM ${t} WHERE series_id IN (${list})`)
+      this.db.exec(`UPDATE series_registry SET state = 'deleted', retired_at = COALESCE(retired_at, '${nowIso()}') WHERE series_row_id IN (${list})`)
+    })()
+    return ids.length
   }
 
   // ---------- backups ----------

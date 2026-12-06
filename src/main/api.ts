@@ -22,7 +22,9 @@ import { GitHub, testGitHub, readSiteContents } from './services/publish/github'
 import { R2, testR2 } from './services/publish/r2'
 import type { FetchFn } from './services/publish/net'
 import { Publisher, setOnSynced } from './services/publish/run'
+import { websiteView } from './services/publish/build'
 import * as Fe from './services/features'
+import * as G from './services/groups'
 import { hasGps } from './services/exif'
 
 /** Electron's network stack (follows Windows proxy settings). */
@@ -428,11 +430,11 @@ export class Api {
       ids.length
     )
   }
-  createPath(treeId: number, labels: string[], assignTo: number[] = []): ActionResult {
+  createPath(treeId: number, labels: string[], assignTo: number[] = [], under: number | null = null): ActionResult {
     return this.act(
       'New entry',
       (tx, lib) => {
-        const id = C.findOrCreatePath(tx, lib, treeId, labels)
+        const id = C.findOrCreatePath(tx, lib, treeId, labels, under)
         if (id && assignTo.length) C.assignNode(tx, lib, assignTo, id)
         return id
       },
@@ -443,16 +445,31 @@ export class Api {
   updateNode(id: number, patch: Partial<TNode>): ActionResult {
     return this.act('Edit node', (tx) => C.updateNode(tx, id, patch), () => 'Node updated')
   }
-  moveNode(id: number, parentId: number | null, beforeId: number | null): ActionResult {
-    return this.act('Move node', (tx, lib) => C.moveNode(tx, lib, id, parentId, beforeId), () => `Moved ${this.nodeLabel(id)}`)
+  moveNode(id: number, parentId: number | null, beforeId: number | null, targetTree?: number): ActionResult {
+    return this.act('Move keyword', (tx, lib) => C.moveNode(tx, lib, id, parentId, beforeId, targetTree), () => `Moved ${this.nodeLabel(id)}`)
   }
-  mergeNodes(fromId: number, intoId: number): ActionResult {
-    const a = this.nodeLabel(fromId)
-    return this.act('Merge nodes', (tx, lib) => C.mergeNodes(tx, lib, fromId, intoId), (n) => `Merged ${a} into ${this.nodeLabel(intoId)}; ${n} photos moved`)
+  /** Several keywords at once (0.7.0), one undo step. */
+  moveNodes(ids: number[], parentId: number | null, beforeId: number | null, targetTree?: number): ActionResult {
+    return this.act('Move keywords', (tx, lib) => { for (const id of ids) C.moveNode(tx, lib, id, parentId, beforeId, targetTree); return ids.length }, (n) => (n === 1 ? `Moved ${this.nodeLabel(ids[0])}` : `${n} keywords moved`))
   }
-  deleteNode(id: number): ActionResult {
+  mergeNodes(fromId: number | number[], intoId: number): ActionResult {
+    const from = Array.isArray(fromId) ? fromId : [fromId]
+    const a = from.length === 1 ? this.nodeLabel(from[0]) : `${from.length} keywords`
+    return this.act('Merge keywords', (tx, lib) => from.reduce((n, f) => n + C.mergeNodes(tx, lib, f, intoId), 0), (n) => `Merged ${a} into ${this.nodeLabel(intoId)}; ${n} photo tag${n === 1 ? '' : 's'} moved`)
+  }
+  deleteNode(id: number, branch = false): ActionResult {
     const a = this.nodeLabel(id)
-    return this.act('Delete node', (tx, lib) => C.deleteNode(tx, lib, id), () => `Deleted ${a}`)
+    return this.act('Delete keyword', (tx, lib) => C.deleteNode(tx, lib, id, branch), (n) => (n > 1 ? `Deleted ${a} and ${n - 1} sub-keyword${n === 2 ? '' : 's'}` : `Deleted ${a}`))
+  }
+  retireNodes(ids: number[], retired = true): ActionResult {
+    return this.act(retired ? 'Retire keywords' : 'Bring back keywords', (tx) => { for (const id of ids) C.updateNode(tx, id, { retired }) }, () => `${ids.length} keyword${ids.length === 1 ? '' : 's'} ${retired ? 'retired (hidden from pickers, kept on photos)' : 'brought back'}`)
+  }
+  setNodeVisibility(ids: number[], domain: 'public' | 'private' | 'internal'): ActionResult {
+    return this.act('Keyword visibility', (tx, lib) => C.setNodeVisibility(tx, lib, ids, domain), () => `${ids.length} keyword${ids.length === 1 ? '' : 's'} now ${domain[0].toUpperCase()}${domain.slice(1)}`)
+  }
+  /** Website view (0.7.0): each published keyword with its publishable photo and Series counts for a site. */
+  websiteView(siteId: number) {
+    return websiteView(this.need(), this.site(siteId))
   }
   nodeInUse(id: number): boolean {
     return C.nodeHasUse(this.need(), id)
@@ -647,8 +664,8 @@ export class Api {
   updateSeries(id: number, patch: SeriesPatch): ActionResult {
     return this.act('Edit Series', (tx, lib) => S.updateSeries(tx, lib, id, patch), () => 'Series updated')
   }
-  addToSeries(id: number, ids: number[], partNo = 1): ActionResult {
-    return this.act('Add to Series', (tx, lib) => S.addMembers(tx, lib, id, ids, partNo), (n) => `${n} photo${n === 1 ? '' : 's'} added to the Series`, ids.length)
+  addToSeries(id: number, ids: number[], partId: number | null = null): ActionResult {
+    return this.act('Add to Series', (tx, lib) => S.addMembers(tx, lib, id, ids, partId), (n) => `${n} photo${n === 1 ? '' : 's'} added to the Series${partId !== null ? ' and the part' : ''}`, ids.length)
   }
   removeFromSeries(id: number, ids: number[]): ActionResult {
     return this.act('Remove from Series', (tx, lib) => S.removeMembers(tx, lib, id, ids), (n) => `${n} photo${n === 1 ? '' : 's'} removed from the Series`, ids.length)
@@ -665,18 +682,73 @@ export class Api {
   setSeriesSecondary(id: number, nodeId: number, on: boolean): ActionResult {
     return this.act(on ? 'Make Secondary Facet' : 'Remove Secondary Facet', (tx, lib) => S.setSecondary(tx, lib, id, nodeId, on), () => 'Series Facets updated')
   }
-  addSeriesPart(id: number, ids: number[], label: string): ActionResult {
-    return this.act('Add Series part', (tx, lib) => S.addPart(tx, lib, id, ids, label), (n) => `Part ${n} added with ${ids.length} photo${ids.length === 1 ? '' : 's'}`, ids.length)
+  // Parts (0.7.0)
+  createSeriesPart(id: number, parentId: number | null, name = 'New part'): ActionResult {
+    return this.act('New part', (tx, lib) => S.createPart(tx, lib, id, parentId, name), () => (parentId === null ? 'New part made' : 'New sub-part made'))
   }
-  setSeriesMemberPart(id: number, ids: number[], partNo: number): ActionResult {
-    return this.act('Move to part', (tx, lib) => S.setMemberPart(tx, lib, id, ids, partNo), (n) => `${n} photo${n === 1 ? '' : 's'} moved to part ${partNo}`, ids.length)
+  updateSeriesPart(id: number, partId: number, patch: S.PartPatch): ActionResult {
+    return this.act('Edit part', (tx, lib) => S.updatePart(tx, lib, id, partId, patch), () => 'Part updated')
   }
-  updateSeriesPart(id: number, partNo: number, patch: { label?: string; coverPhotoId?: number | null; notes?: string }): ActionResult {
-    return this.act('Edit Series part', (tx, lib) => S.updatePart(tx, lib, id, partNo, patch), () => `Part ${partNo} updated`)
+  moveSeriesPart(id: number, partId: number, parentId: number | null, beforeId: number | null = null): ActionResult {
+    return this.act('Move part', (tx, lib) => S.movePart(tx, lib, id, partId, parentId, beforeId), () => 'Part moved')
   }
-  removeSeriesPart(id: number, partNo: number): ActionResult {
-    return this.act('Remove Series part', (tx, lib) => S.removePart(tx, lib, id, partNo), () => `Part ${partNo} removed; its photos are back in part 1`)
+  deleteSeriesPart(id: number, partId: number): ActionResult {
+    return this.act('Delete part', (tx, lib) => S.deletePart(tx, lib, id, partId), (r) => `Part deleted: ${r.photos} photo${r.photos === 1 ? '' : 's'} back one level${r.subparts ? `, ${r.subparts} sub-part${r.subparts === 1 ? '' : 's'} moved up` : ''}`)
   }
+  movePhotosToPart(id: number, ids: number[], fromPart: number | null, toPart: number | null): ActionResult {
+    return this.act(toPart === null ? 'Take out of part' : 'Move to part', (tx, lib) => S.movePhotosToPart(tx, lib, id, ids, fromPart, toPart), (n) => `${n} photo${n === 1 ? '' : 's'} ${toPart === null ? 'taken out of the part' : 'moved'}`, ids.length)
+  }
+  copyPhotosToPart(id: number, ids: number[], partId: number): ActionResult {
+    return this.act('Copy to part', (tx, lib) => S.addToPart(tx, lib, id, partId, ids), (n) => `${n} photo${n === 1 ? '' : 's'} copied to the part`, ids.length)
+  }
+  takeOutOfPart(id: number, partId: number, ids: number[]): ActionResult {
+    return this.act('Take out of part', (tx, lib) => S.takeOutOfPart(tx, lib, id, partId, ids), (n) => `${n} photo${n === 1 ? '' : 's'} taken out of the part (still in the Series)`, ids.length)
+  }
+  reorderSeriesPart(id: number, partId: number, ordered: number[]): ActionResult {
+    return this.act('Reorder part', (tx, lib) => S.reorderPart(tx, lib, id, partId, ordered), () => 'Part order changed')
+  }
+  deleteSeries(id: number): ActionResult {
+    return this.act('Delete Series', (tx, lib) => S.deleteSeries(tx, lib, id), () => 'Series deleted (Undo works until the library is closed)')
+  }
+  duplicateSeriesStructure(id: number): ActionResult {
+    return this.act('Duplicate Series structure', (tx, lib) => S.duplicateStructure(tx, lib, id), () => 'Series duplicated (structure only, no photos)')
+  }
+  freeSeriesTitle(base: string): string {
+    return S.freeTitle(this.need(), base)
+  }
+  /** Titles for several photos at once (0.7.0 title maker): "Base 1", "Base 2"… in the order given, or all the same. */
+  applyTitles(ids: number[], base: string, numbered: boolean): ActionResult {
+    return this.act('Title maker', (tx) => C.makeTitles(tx, ids, base, numbered), (n) => `${n} title${n === 1 ? '' : 's'} set`, ids.length)
+  }
+
+  // Working groups (0.7.0)
+  createGroup(name: string, ids: number[]): ActionResult {
+    return this.act('New working group', (tx, lib) => G.createGroup(tx, lib, name, ids), () => `Working group made with ${ids.length} photo${ids.length === 1 ? '' : 's'}`, 0)
+  }
+  addToGroup(groupId: number, ids: number[]): ActionResult {
+    return this.act('Add to working group', (tx, lib) => G.addToGroup(tx, lib, groupId, ids), (n) => `${n} photo${n === 1 ? '' : 's'} added to the group`)
+  }
+  removeFromGroup(groupId: number, ids: number[]): ActionResult {
+    return this.act('Remove from working group', (tx, lib) => G.removeFromGroup(tx, lib, groupId, ids), (n) => `${n} photo${n === 1 ? '' : 's'} taken out of the group`)
+  }
+  updateGroup(groupId: number, patch: { name?: string; color?: number }): ActionResult {
+    return this.act('Edit working group', (tx) => G.updateGroup(tx, groupId, patch), () => 'Group updated')
+  }
+  deleteGroup(groupId: number): ActionResult {
+    return this.act('Delete working group', (tx, lib) => G.deleteGroup(tx, lib, groupId), () => 'Group deleted (the photos are not affected)')
+  }
+  /** Make a Series from a group: title = the group's name, its photos as members. */
+  seriesFromGroup(groupId: number): ActionResult {
+    const lib = this.need()
+    const g = G.readGroups(lib).find((x) => x.id === groupId)
+    if (!g) throw new Error('That group no longer exists.')
+    return this.act('Series from working group', (tx) => S.createSeries(tx, lib, { title: S.freeTitle(lib, g.name || g.code), primaryNodeId: null, photoIds: g.ids }), () => `Series made from ${g.code} with ${g.ids.length} photo${g.ids.length === 1 ? '' : 's'}`, g.ids.length)
+  }
+  /** Copy groups an earlier version kept on this computer into the library (once). */
+  importLegacyGroups(groups: G.LegacyGroup[]): ActionResult {
+    return this.act('Bring working groups into the library', (tx, lib) => G.importLegacyGroups(tx, lib, groups), () => `${groups.length} working group${groups.length === 1 ? '' : 's'} moved into the library`, 0, { undoable: false, source: 'migration' })
+  }
+
   setSeriesPlace(id: number, nodeId: number, on: boolean): ActionResult {
     return this.act(on ? 'Add Series place' : 'Remove Series place', (tx, lib) => S.setPlace(tx, lib, id, nodeId, on), () => 'Series places updated')
   }
@@ -709,6 +781,7 @@ export class Api {
     out.touchedTables.add('shoots')
     out.touchedTables.add('series')
     out.touchedTables.add('sets')
+    out.touchedTables.add('working_groups')
     const message = `Undone: ${out.value}`
     return { ok: true, message, delta: C.deltaFor(lib, out, message) }
   }
@@ -722,6 +795,7 @@ export class Api {
     out.touchedTables.add('shoots')
     out.touchedTables.add('series')
     out.touchedTables.add('sets')
+    out.touchedTables.add('working_groups')
     const message = `Redone: ${out.value}`
     return { ok: true, message, delta: C.deltaFor(lib, out, message) }
   }

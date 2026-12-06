@@ -26,14 +26,21 @@
     ],
     "parts": [
       {
-        "no": 1,
+        "id": "p3",
+        "parent": null,
+        "name": "First visit",
+        "summary": "January 2013, in the dry season.",
+        "writeup": "The estate house and the **drying racks**.",
+        "order": 1,
+        "depth": 1,
+        "primary": null,
+        "no": 3,
         "label": "First visit",
         "notes": "",
         "representative": "NRES-00001",
         "members": [
           "NRES-00001",
-          "NRES-00002",
-          "NRES-00003"
+          "NRES-00002"
         ],
         "count": 3,
         "position": {
@@ -46,6 +53,41 @@
         }
       },
       {
+        "id": "p4",
+        "parent": "p3",
+        "name": "Drying the beans",
+        "summary": "Beans on the sliding roofs.",
+        "writeup": "",
+        "order": 1,
+        "depth": 2,
+        "primary": "act-0009",
+        "no": 4,
+        "label": "Drying the beans",
+        "notes": "",
+        "representative": "NRES-00002",
+        "members": [
+          "NRES-00002",
+          "NRES-00003"
+        ],
+        "count": 2,
+        "position": {
+          "lat": 10.723511,
+          "lon": -61.290988
+        },
+        "dates": {
+          "from": "2013-01-15",
+          "to": "2013-01-15"
+        }
+      },
+      {
+        "id": "p2",
+        "parent": null,
+        "name": "2016 visit",
+        "summary": "March 2016.",
+        "writeup": "",
+        "order": 2,
+        "depth": 1,
+        "primary": null,
         "no": 2,
         "label": "2016 visit",
         "notes": "",

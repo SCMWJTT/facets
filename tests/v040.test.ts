@@ -61,22 +61,23 @@ describe('Place Facet', () => {
 })
 
 describe('Series parts and Secondary Facets', () => {
-  it('a return visit becomes part 2 with its own representative photo; undo removes it', () => {
+  it('a return visit becomes a Part with its own cover photo; undo removes it (0.7.0 model)', () => {
     const lib = newLib('v040parts')
     const a = addPhotos(lib, 5, 'A')
     const b = addPhotos(lib, 3, 'B')
     const sid = lib.action('s', (tx) => S.createSeries(tx, lib, { title: 'Harvesting Tomatoes', primaryNodeId: null, photoIds: a })).value!
-    lib.action('p', (tx) => S.addPart(tx, lib, sid, b, '2016 visit'))
+    const part = lib.action('p', (tx) => { const p = S.createPart(tx, lib, sid, null, '2016 visit'); S.addToPart(tx, lib, sid, p, b); return p }).value!
     let s = S.readSeriesFull(lib, [sid])[0]
-    expect(s.parts.map((p) => [p.no, p.count, p.label])).toEqual([[1, 5, ''], [2, 3, '2016 visit']])
-    expect(s.parts[1].coverPhotoId).toBe(b[0])
-    lib.action('c', (tx) => S.updatePart(tx, lib, sid, 2, { coverPhotoId: b[2] }))
-    expect(S.readSeriesFull(lib, [sid])[0].parts[1].coverPhotoId).toBe(b[2])
-    expect(() => lib.action('c', (tx) => S.updatePart(tx, lib, sid, 2, { coverPhotoId: a[0] }))).toThrow(/part 1/)
+    expect(s.parts.map((p) => [p.name, p.count])).toEqual([['2016 visit', 3]])
+    expect(s.members).toHaveLength(8)
+    expect(s.parts[0].cover).toBe(b[0])
+    lib.action('c', (tx) => S.updatePart(tx, lib, sid, part, { coverPhotoId: b[2] }))
+    expect(S.readSeriesFull(lib, [sid])[0].parts[0].coverPhotoId).toBe(b[2])
+    expect(() => lib.action('c', (tx) => S.updatePart(tx, lib, sid, part, { coverPhotoId: a[0] }))).toThrow(/part's photos/)
     lib.undo()
     lib.undo()
     s = S.readSeriesFull(lib, [sid])[0]
-    expect(s.parts).toHaveLength(1)
+    expect(s.parts).toHaveLength(0)
     expect(s.members).toHaveLength(5)
   })
 
@@ -114,7 +115,7 @@ describe('table edits, backups and sidecars', () => {
     const node = C.readNodes(lib)[2].id
     lib.action('a', (tx) => C.assignNode(tx, lib, ids, node))
     const sid = lib.action('s', (tx) => S.createSeries(tx, lib, { title: 'Backup test', primaryNodeId: node, photoIds: ids.slice(0, 2) })).value!
-    lib.action('p', (tx) => S.addPart(tx, lib, sid, ids.slice(2), 'Later'))
+    lib.action('p', (tx) => { const p = S.createPart(tx, lib, sid, null, 'Later'); S.addToPart(tx, lib, sid, p, ids.slice(2)) })
     const dir = path.dirname(lib.dir)
     const file = path.join(dir, 'backup.json')
     const res = B.exportBackupJson(lib, file)
@@ -129,7 +130,7 @@ describe('table edits, backups and sidecars', () => {
     expect(csv.photos).toBe(4)
     const text = fs.readFileSync(path.join(dir, 'all.csv'), 'utf8')
     expect(text.split('\r\n')).toHaveLength(5)
-    expect(text).toContain('SER-1: Backup (part 2)')
+    expect(text).toContain('SER-1: Backup test (Later)')
   })
 
   it('sidecars are written beside the JPEG, which is never changed', async () => {

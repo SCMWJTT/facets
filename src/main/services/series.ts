@@ -2,7 +2,7 @@
 // A Series is independent of Shoots: it never stores a shoot link, and changing its members
 // never changes a Photo's Shoot or Photo ID. Series IDs are issued outside the undo log.
 import type { Library, Tx } from '../db/library'
-import type { OverlapWarning, Series, SeriesPatch } from '@shared/types'
+import { PART_MAX_DEPTH, type OverlapWarning, type Series, type SeriesPatch } from '@shared/types'
 import { slugify } from '@shared/naming'
 import { SHORT_MAX, suggestShortName } from '@shared/shortname'
 import { assignNode, nodeDomain } from './catalog'
@@ -10,8 +10,45 @@ import { assignNode, nodeDomain } from './catalog'
 const nowIso = (): string => new Date().toISOString()
 const b = (v: unknown): boolean => v === 1 || v === true
 
+interface PartRow {
+  id: number
+  series_id: number
+  part_no: number
+  parent_id: number | null
+  sort_order: number
+  label: string
+  summary: string
+  writeup: string
+  date_label: string
+  notes: string
+  primary_node_id: number | null
+  cover_photo_id: number | null
+}
+
+/** Arrange Part rows as a tree: depth first, siblings by sort order (then number). */
+function partTree(rows: PartRow[]): { row: PartRow; depth: number }[] {
+  const kids = new Map<number | null, PartRow[]>()
+  const ids = new Set(rows.map((r) => r.id))
+  for (const r of rows) {
+    const p = r.parent_id !== null && ids.has(r.parent_id) ? r.parent_id : null
+    const a = kids.get(p) ?? []
+    a.push(r)
+    kids.set(p, a)
+  }
+  for (const a of kids.values()) a.sort((x, y) => x.sort_order - y.sort_order || x.part_no - y.part_no)
+  const out: { row: PartRow; depth: number }[] = []
+  const walk = (p: number | null, depth: number): void => {
+    for (const r of kids.get(p) ?? []) {
+      out.push({ row: r, depth })
+      if (depth < 50) walk(r.id, depth + 1)
+    }
+  }
+  walk(null, 1)
+  return out
+}
+
 export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
-  const where = ids ? `WHERE retired = 0 AND id IN (${ids.join(',') || '0'})` : 'WHERE retired = 0'
+  const where = ids ? `WHERE retired = 0 AND deleted = 0 AND id IN (${ids.join(',') || '0'})` : 'WHERE retired = 0 AND deleted = 0'
   const rows = lib.db.prepare(`SELECT * FROM series ${where} ORDER BY public_id`).all() as Record<string, unknown>[]
   const group = (sql: string): Map<number, number[]> => {
     const m = new Map<number, number[]>()
@@ -26,18 +63,16 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
     `SELECT m.series_id AS s, m.photo_id AS v FROM series_members m JOIN photos p ON p.id = m.photo_id AND p.retired = 0
      ORDER BY m.series_id, m.position, p.captured, p.raw_key`
   )
-  const memberParts = group(
-    `SELECT m.series_id AS s, m.part_no AS v FROM series_members m JOIN photos p ON p.id = m.photo_id AND p.retired = 0
-     ORDER BY m.series_id, m.position, p.captured, p.raw_key`
-  )
-  const partRows = new Map<number, Map<number, { label: string; cover: number | null; notes: string }>>()
-  for (const r of lib.db.prepare('SELECT series_id, part_no, label, cover_photo_id, notes FROM series_parts').all() as {
-    series_id: number; part_no: number; label: string; cover_photo_id: number | null; notes: string
-  }[]) {
-    let m = partRows.get(r.series_id)
-    if (!m) partRows.set(r.series_id, (m = new Map()))
-    m.set(r.part_no, { label: r.label, cover: r.cover_photo_id, notes: r.notes })
+  const partsBySeries = new Map<number, PartRow[]>()
+  for (const r of lib.db.prepare('SELECT * FROM series_parts WHERE deleted = 0').all() as PartRow[]) {
+    const a = partsBySeries.get(r.series_id) ?? []
+    a.push(r)
+    partsBySeries.set(r.series_id, a)
   }
+  const partMembers = group(
+    `SELECT pm.part_id AS s, pm.photo_id AS v FROM series_part_members pm JOIN photos p ON p.id = pm.photo_id AND p.retired = 0
+     ORDER BY pm.part_id, pm.sort_order, pm.id`
+  )
   const secondary = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role = 'secondary' ORDER BY id")
   const featured = group('SELECT series_id AS s, photo_id AS v FROM series_featured ORDER BY series_id, position')
   const supporting = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role IN ('supporting', 'secondary') ORDER BY id")
@@ -47,17 +82,43 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
   return rows.map((r) => {
     const id = r.id as number
     const mem = members.get(id) ?? []
-    const mp = memberParts.get(id) ?? []
-    const counts = new Map<number, number>()
-    for (const no of mp) counts.set(no, (counts.get(no) ?? 0) + 1)
-    const defined = partRows.get(id) ?? new Map()
-    const nos = [...new Set([1, ...counts.keys(), ...defined.keys()])].sort((a, b) => a - b)
-    const parts = nos.map((no) => {
-      const d = defined.get(no)
-      const first = mem[mp.indexOf(no)] ?? null
-      const cover = d?.cover && mem.includes(d.cover) && mp[mem.indexOf(d.cover)] === no ? d.cover : no === 1 && (r.cover_photo_id as number) && mp[mem.indexOf(r.cover_photo_id as number)] === 1 ? (r.cover_photo_id as number) : first
-      return { no, label: d?.label ?? '', coverPhotoId: cover, notes: d?.notes ?? '', count: counts.get(no) ?? 0 }
+    const inSeries = new Set(mem)
+    const tree = partTree(partsBySeries.get(id) ?? [])
+    // Own photos of each Part (only Series members count), then the totals including sub-parts.
+    const own = new Map<number, number[]>()
+    for (const { row } of tree) own.set(row.id, (partMembers.get(row.id) ?? []).filter((p) => inSeries.has(p)))
+    const childrenOf = new Map<number, number[]>()
+    for (const { row } of tree) if (row.parent_id !== null) childrenOf.set(row.parent_id, [...(childrenOf.get(row.parent_id) ?? []), row.id])
+    const all = (pid: number): number[] => {
+      const out = [...(own.get(pid) ?? [])]
+      const seen = new Set(out)
+      for (const c of childrenOf.get(pid) ?? []) for (const p of all(c)) if (!seen.has(p)) { seen.add(p); out.push(p) }
+      return out
+    }
+    const parts = tree.map(({ row, depth }) => {
+      const photos = all(row.id)
+      const chosen = row.cover_photo_id !== null && photos.includes(row.cover_photo_id) ? row.cover_photo_id : null
+      return {
+        id: row.id,
+        no: row.part_no,
+        parentId: row.parent_id,
+        depth,
+        order: row.sort_order,
+        name: row.label,
+        label: row.label,
+        summary: row.summary ?? '',
+        writeup: row.writeup ?? '',
+        dateLabel: row.date_label ?? '',
+        notes: row.notes ?? '',
+        primaryNodeId: row.primary_node_id ?? null,
+        coverPhotoId: chosen,
+        cover: chosen ?? photos[0] ?? null,
+        members: own.get(row.id) ?? [],
+        count: photos.length
+      }
     })
+    const partsOf = new Map<number, number[]>()
+    for (const p of parts) for (const ph of p.members) partsOf.set(ph, [...(partsOf.get(ph) ?? []), p.id])
     return {
       id,
       publicId: r.public_id as string,
@@ -83,7 +144,7 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
       provenance: r.provenance as string,
       createdAt: r.created_at as string,
       members: mem,
-      memberParts: mp,
+      memberParts: mem.map((p) => partsOf.get(p) ?? []),
       parts,
       secondary: secondary.get(id) ?? [],
       featured: featured.get(id) ?? [],
@@ -120,7 +181,7 @@ function checkTitle(lib: Library, title: string, exceptId: number | null): strin
   const t = title.trim()
   if (!t) throw new Error('A Series needs a title.')
   const clash = lib.db
-    .prepare('SELECT public_id FROM series WHERE retired = 0 AND title = ? COLLATE NOCASE AND id IS NOT ?')
+    .prepare('SELECT public_id FROM series WHERE retired = 0 AND deleted = 0 AND title = ? COLLATE NOCASE AND id IS NOT ?')
     .get(t, exceptId) as { public_id: string } | undefined
   if (clash)
     throw new Error(`Another Series (${clash.public_id}) already has this title. Add a year or a place to tell them apart.`)
@@ -128,7 +189,7 @@ function checkTitle(lib: Library, title: string, exceptId: number | null): strin
 }
 
 function takenShortNames(lib: Library, exceptId: number | null): string[] {
-  return (lib.db.prepare('SELECT short_name FROM series WHERE retired = 0 AND id IS NOT ?').all(exceptId) as { short_name: string }[]).map((r) => r.short_name).filter(Boolean)
+  return (lib.db.prepare('SELECT short_name FROM series WHERE retired = 0 AND deleted = 0 AND id IS NOT ?').all(exceptId) as { short_name: string }[]).map((r) => r.short_name).filter(Boolean)
 }
 
 function checkShortName(lib: Library, name: string, exceptId: number | null): string {
@@ -136,7 +197,7 @@ function checkShortName(lib: Library, name: string, exceptId: number | null): st
   if (!t) throw new Error('A Series needs a short name.')
   if (t.length > SHORT_MAX) throw new Error(`Short names can be at most ${SHORT_MAX} characters.`)
   const clash = lib.db
-    .prepare('SELECT public_id FROM series WHERE retired = 0 AND short_name = ? COLLATE NOCASE AND id IS NOT ?')
+    .prepare('SELECT public_id FROM series WHERE retired = 0 AND deleted = 0 AND short_name = ? COLLATE NOCASE AND id IS NOT ?')
     .get(t, exceptId) as { public_id: string } | undefined
   if (clash) throw new Error(`Another Series (${clash.public_id}) already uses the short name "${t}".`)
   return t
@@ -147,11 +208,25 @@ export function suggestSeriesShortName(lib: Library, title: string, exceptId: nu
   return suggestShortName(title, takenShortNames(lib, exceptId))
 }
 
-function checkPrimary(lib: Library, nodeId: number | null, rationale: string): void {
+/** The Primary Facet must come from a Facet tree. A Theme Primary without a rationale is only a warning (0.7.0). */
+function checkPrimary(lib: Library, nodeId: number | null): void {
   if (nodeId === null) return
   const f = facetKeyOfNode(lib, nodeId)
-  if (!f || f.kind !== 'facet') throw new Error('The primary keyword must come from one of the five Facets.')
-  if (f.key === 'theme' && !rationale.trim()) throw new Error('A Series whose Primary Facet is Theme needs a short rationale.')
+  if (!f || f.kind !== 'facet') throw new Error('The primary keyword must come from one of the Facets.')
+}
+
+/** 0.7.0: a Theme Primary without a rationale is a warning, not a block. [test] */
+export function themeRationaleMissing(lib: Library, s: { primaryNodeId: number | null; themeRationale: string }): boolean {
+  if (s.primaryNodeId === null) return false
+  return facetKeyOfNode(lib, s.primaryNodeId)?.key === 'theme' && !s.themeRationale.trim()
+}
+
+/** "New Series", "New Series 2"… : the first title no live Series uses. */
+export function freeTitle(lib: Library, base: string): string {
+  const b0 = base.trim() || 'New Series'
+  const taken = new Set((lib.db.prepare('SELECT title FROM series WHERE retired = 0 AND deleted = 0').all() as { title: string }[]).map((r) => r.title.toLowerCase()))
+  if (!taken.has(b0.toLowerCase())) return b0
+  for (let i = 2; ; i++) if (!taken.has(`${b0} ${i}`.toLowerCase())) return `${b0} ${i}`
 }
 
 /** Photos sorted by capture time, then raw key. */
@@ -174,9 +249,10 @@ export interface NewSeries {
   provenance?: string
 }
 
+/** Create a Series. It may be empty and have no Primary Facet yet (0.7.0); it cannot be published until it has one. */
 export function createSeries(tx: Tx, lib: Library, s: NewSeries): number {
   const title = checkTitle(lib, s.title, null)
-  checkPrimary(lib, s.primaryNodeId, s.themeRationale ?? '')
+  checkPrimary(lib, s.primaryNodeId)
   const shortName = s.shortName ? checkShortName(lib, s.shortName, null) : suggestSeriesShortName(lib, title)
   const publicId = issueSeriesId(lib, title)
   const id = tx.insert('series', {
@@ -238,9 +314,7 @@ export function updateSeries(tx: Tx, lib: Library, id: number, patch: SeriesPatc
     if (cur.slug_frozen && p.slug !== cur.slug)
       tx.insert('name_history', { kind: 'series_slug', row_id: id, old_name: cur.slug, new_name: p.slug, at: nowIso() })
   }
-  const primary = p.primaryNodeId !== undefined ? p.primaryNodeId : (cur.primary_node_id as number | null)
-  const rationale = p.themeRationale !== undefined ? p.themeRationale : (cur.theme_rationale as string)
-  if (p.primaryNodeId !== undefined || p.themeRationale !== undefined) checkPrimary(lib, primary, rationale)
+  if (p.primaryNodeId !== undefined) checkPrimary(lib, p.primaryNodeId)
   for (const [k, v] of Object.entries(p)) {
     const col = SERIES_FIELDS[k]
     if (!col) continue
@@ -259,16 +333,25 @@ function reorderByCapture(tx: Tx, lib: Library, sid: number): void {
   order.forEach((pid, i) => tx.set('series_members', byPhoto.get(pid)!, 'position', i + 1))
 }
 
-export function addMembers(tx: Tx, lib: Library, sid: number, ids: number[], partNo = 1): number {
+/**
+ * Add photos to a Series. They land in the Series itself ("Not in a part"); with `partId` they are also put in
+ * that Part. Returns how many photos are new to the Series.
+ */
+export function addMembers(tx: Tx, lib: Library, sid: number, ids: number[], partId: number | null = null): number {
+  liveSeries(lib, sid)
   const have = new Set(
     (lib.db.prepare('SELECT photo_id FROM series_members WHERE series_id = ?').all(sid) as { photo_id: number }[]).map((r) => r.photo_id)
   )
   const fresh = captureOrder(lib, ids.filter((id) => !have.has(id)))
-  if (!fresh.length) return 0
-  let pos = (lib.db.prepare('SELECT COALESCE(MAX(position), 0) AS n FROM series_members WHERE series_id = ?').get(sid) as { n: number }).n
-  for (const pid of fresh) tx.insert('series_members', { series_id: sid, photo_id: pid, position: ++pos, part_no: partNo })
-  const order = (lib.db.prepare('SELECT member_order FROM series WHERE id = ?').get(sid) as { member_order: string }).member_order
-  if (order === 'capture') reorderByCapture(tx, lib, sid)
+  if (fresh.length) {
+    let pos = (lib.db.prepare('SELECT COALESCE(MAX(position), 0) AS n FROM series_members WHERE series_id = ?').get(sid) as { n: number }).n
+    for (const pid of fresh) tx.insert('series_members', { series_id: sid, photo_id: pid, position: ++pos })
+    const order = (lib.db.prepare('SELECT member_order FROM series WHERE id = ?').get(sid) as { member_order: string }).member_order
+    if (order === 'capture') reorderByCapture(tx, lib, sid)
+    const cover = (lib.db.prepare('SELECT cover_photo_id AS c FROM series WHERE id = ?').get(sid) as { c: number | null }).c
+    if (cover === null) tx.set('series', sid, 'cover_photo_id', captureOrder(lib, fresh)[0])
+  }
+  if (partId !== null) addToPart(tx, lib, sid, partId, ids)
   tx.touchedTables.add('series')
   return fresh.length
 }
@@ -283,6 +366,11 @@ export function removeMembers(tx: Tx, lib: Library, sid: number, ids: number[]):
   }
   for (const r of lib.db.prepare('SELECT id, photo_id FROM series_featured WHERE series_id = ?').all(sid) as { id: number; photo_id: number }[])
     if (want.has(r.photo_id)) tx.delete('series_featured', r.id)
+  // Out of the Series means out of every Part. [test]
+  for (const r of lib.db
+    .prepare('SELECT pm.id, pm.photo_id FROM series_part_members pm JOIN series_parts sp ON sp.id = pm.part_id WHERE sp.series_id = ?')
+    .all(sid) as { id: number; photo_id: number }[])
+    if (want.has(r.photo_id)) tx.delete('series_part_members', r.id)
   const cover = (lib.db.prepare('SELECT cover_photo_id AS c FROM series WHERE id = ?').get(sid) as { c: number | null }).c
   if (cover !== null && want.has(cover)) {
     const next = lib.db.prepare('SELECT photo_id FROM series_members WHERE series_id = ? ORDER BY position LIMIT 1').get(sid) as
@@ -338,63 +426,278 @@ export function setSecondary(tx: Tx, lib: Library, sid: number, nodeId: number, 
   tx.touchedTables.add('series')
 }
 
-/** The next free part number of a Series. */
+// ---------------------------------------------------------------- Parts (0.7.0)
+
+function liveSeries(lib: Library, sid: number): void {
+  const r = lib.db.prepare('SELECT retired, deleted FROM series WHERE id = ?').get(sid) as { retired: number; deleted: number } | undefined
+  if (!r || r.deleted) throw new Error('That Series no longer exists.')
+}
+
+interface PartInfo {
+  id: number
+  series_id: number
+  parent_id: number | null
+  sort_order: number
+  part_no: number
+  label: string
+}
+
+function partRow(lib: Library, sid: number, partId: number): PartInfo {
+  const r = lib.db.prepare('SELECT id, series_id, parent_id, sort_order, part_no, label FROM series_parts WHERE id = ? AND deleted = 0').get(partId) as PartInfo | undefined
+  if (!r || r.series_id !== sid) throw new Error('That part no longer exists.')
+  return r
+}
+
+/** Level of a Part below its Series (1 = top). */
+function partDepth(lib: Library, partId: number | null): number {
+  let d = 0
+  let cur = partId
+  const st = lib.db.prepare('SELECT parent_id FROM series_parts WHERE id = ?')
+  while (cur !== null && d < 50) {
+    d++
+    cur = (st.get(cur) as { parent_id: number | null } | undefined)?.parent_id ?? null
+  }
+  return d
+}
+
+/** Ids of the live sub-parts of a Part, at any depth. */
+function descendants(lib: Library, partId: number): number[] {
+  const st = lib.db.prepare('SELECT id FROM series_parts WHERE parent_id = ? AND deleted = 0')
+  const out: number[] = []
+  const walk = (id: number): void => {
+    for (const r of st.all(id) as { id: number }[]) {
+      out.push(r.id)
+      if (out.length < 10000) walk(r.id)
+    }
+  }
+  walk(partId)
+  return out
+}
+
+/** How many levels a Part and its sub-parts occupy (a Part with no sub-parts = 1). */
+function height(lib: Library, partId: number): number {
+  const st = lib.db.prepare('SELECT id FROM series_parts WHERE parent_id = ? AND deleted = 0')
+  const h = (id: number, guard: number): number => 1 + Math.max(0, ...(guard > 50 ? [] : (st.all(id) as { id: number }[]).map((r) => h(r.id, guard + 1))))
+  return h(partId, 0)
+}
+
+function siblings(lib: Library, sid: number, parentId: number | null, except: number | null = null): number[] {
+  return (
+    lib.db
+      .prepare('SELECT id FROM series_parts WHERE series_id = ? AND parent_id IS ? AND deleted = 0 AND id IS NOT ? ORDER BY sort_order, part_no')
+      .all(sid, parentId, except) as { id: number }[]
+  ).map((r) => r.id)
+}
+
+/** The next Part number of a Series: never reused (deleted Parts keep theirs); new Parts start at 2. */
 export function nextPartNo(lib: Library, sid: number): number {
-  const a = (lib.db.prepare('SELECT COALESCE(MAX(part_no), 1) AS n FROM series_members WHERE series_id = ?').get(sid) as { n: number }).n
-  const b = (lib.db.prepare('SELECT COALESCE(MAX(part_no), 1) AS n FROM series_parts WHERE series_id = ?').get(sid) as { n: number }).n
-  return Math.max(a, b) + 1
+  const a = (lib.db.prepare('SELECT COALESCE(MAX(part_no), 1) AS n FROM series_parts WHERE series_id = ?').get(sid) as { n: number }).n
+  return Math.max(a, 1) + 1
 }
 
-/** Add photos to a Series as a new part (a return visit). Photos already in the Series move to the new part. */
-export function addPart(tx: Tx, lib: Library, sid: number, ids: number[], label: string): number {
-  const no = nextPartNo(lib, sid)
-  tx.insert('series_parts', { series_id: sid, part_no: no, label: label.trim(), cover_photo_id: null, notes: '' })
-  addMembers(tx, lib, sid, ids, no)
-  setMemberPart(tx, lib, sid, ids, no)
-  return no
+const DEPTH_MSG = `Parts go at most ${PART_MAX_DEPTH} levels deep (Part › Sub-part › Sub-sub-part).`
+
+/** Make a new Part, at the top of its level. `parentId` null = top level. Refuses a fourth level. [test] */
+export function createPart(tx: Tx, lib: Library, sid: number, parentId: number | null, name = 'New part'): number {
+  liveSeries(lib, sid)
+  if (parentId !== null) partRow(lib, sid, parentId)
+  if (partDepth(lib, parentId) + 1 > PART_MAX_DEPTH) throw new Error(DEPTH_MSG)
+  const sibs = siblings(lib, sid, parentId)
+  const id = tx.insert('series_parts', {
+    series_id: sid,
+    part_no: nextPartNo(lib, sid),
+    label: name.trim() || 'New part',
+    cover_photo_id: null,
+    notes: '',
+    parent_id: parentId,
+    sort_order: 1
+  })
+  sibs.forEach((p, i) => tx.set('series_parts', p, 'sort_order', i + 2))
+  tx.touchedTables.add('series')
+  return id
 }
 
-/** Move members of a Series into a part. */
-export function setMemberPart(tx: Tx, lib: Library, sid: number, ids: number[], partNo: number): number {
+export interface PartPatch {
+  name?: string
+  summary?: string
+  writeup?: string
+  dateLabel?: string
+  notes?: string
+  coverPhotoId?: number | null
+  primaryNodeId?: number | null
+}
+
+/** Change a Part's name, texts, cover or Primary Facet. */
+export function updatePart(tx: Tx, lib: Library, sid: number, partId: number, patch: PartPatch): void {
+  partRow(lib, sid, partId)
+  if (patch.name !== undefined) {
+    const n = patch.name.trim()
+    if (!n) throw new Error('A part needs a name.')
+    tx.set('series_parts', partId, 'label', n)
+  }
+  if (patch.summary !== undefined) tx.set('series_parts', partId, 'summary', patch.summary.trim())
+  if (patch.writeup !== undefined) tx.set('series_parts', partId, 'writeup', patch.writeup)
+  if (patch.dateLabel !== undefined) tx.set('series_parts', partId, 'date_label', patch.dateLabel.trim())
+  if (patch.notes !== undefined) tx.set('series_parts', partId, 'notes', patch.notes)
+  if (patch.primaryNodeId !== undefined) {
+    if (patch.primaryNodeId !== null) {
+      const f = facetKeyOfNode(lib, patch.primaryNodeId)
+      if (!f || f.kind !== 'facet') throw new Error('A part\'s Primary Facet must come from one of the Facets.')
+    }
+    tx.set('series_parts', partId, 'primary_node_id', patch.primaryNodeId)
+  }
+  if (patch.coverPhotoId !== undefined) {
+    if (patch.coverPhotoId !== null) {
+      const inside = [partId, ...descendants(lib, partId)]
+      const ok = lib.db
+        .prepare(`SELECT 1 FROM series_part_members WHERE photo_id = ? AND part_id IN (${inside.join(',')})`)
+        .get(patch.coverPhotoId)
+      if (!ok) throw new Error('The cover must be one of the part\'s photos.')
+    }
+    tx.set('series_parts', partId, 'cover_photo_id', patch.coverPhotoId)
+  }
+  tx.touchedTables.add('series')
+}
+
+/**
+ * Move a Part: under another Part (or the top level, `parentId` null), placed before `beforeId` (or last).
+ * Its sub-parts move with it. Refuses a cycle or more than three levels. [test]
+ */
+export function movePart(tx: Tx, lib: Library, sid: number, partId: number, parentId: number | null, beforeId: number | null = null): void {
+  partRow(lib, sid, partId)
+  if (parentId !== null) {
+    partRow(lib, sid, parentId)
+    if (parentId === partId || descendants(lib, partId).includes(parentId)) throw new Error('A part cannot be moved inside itself.')
+  }
+  if (partDepth(lib, parentId) + height(lib, partId) > PART_MAX_DEPTH) throw new Error(DEPTH_MSG)
+  tx.set('series_parts', partId, 'parent_id', parentId)
+  const sibs = siblings(lib, sid, parentId, partId)
+  const at = beforeId !== null ? sibs.indexOf(beforeId) : -1
+  if (at >= 0) sibs.splice(at, 0, partId)
+  else sibs.push(partId)
+  sibs.forEach((p, i) => tx.set('series_parts', p, 'sort_order', i + 1))
+  tx.touchedTables.add('series')
+}
+
+/**
+ * Delete a Part. Its own photos go to the parent level (they stay in the Series; under a parent Part they join
+ * that Part), its sub-parts move up one level into its place. The row is kept (deleted) so its number is never
+ * reused. [test]
+ */
+export function deletePart(tx: Tx, lib: Library, sid: number, partId: number): { photos: number; subparts: number } {
+  const p = partRow(lib, sid, partId)
+  const own = (lib.db.prepare('SELECT id, photo_id FROM series_part_members WHERE part_id = ? ORDER BY sort_order, id').all(partId) as { id: number; photo_id: number }[])
+  if (p.parent_id !== null) addToPart(tx, lib, sid, p.parent_id, own.map((r) => r.photo_id))
+  for (const r of own) tx.delete('series_part_members', r.id)
+  const kids = siblings(lib, sid, partId)
+  const sibs = siblings(lib, sid, p.parent_id)
+  const at = sibs.indexOf(partId)
+  sibs.splice(at, 1, ...kids)
+  for (const k of kids) tx.set('series_parts', k, 'parent_id', p.parent_id)
+  sibs.forEach((x, i) => tx.set('series_parts', x, 'sort_order', i + 1))
+  tx.set('series_parts', partId, 'deleted', 1)
+  tx.touchedTables.add('series')
+  return { photos: own.length, subparts: kids.length }
+}
+
+/** Put photos into a Part (copy: they stay in any other Part). Photos not yet in the Series are added to it. */
+export function addToPart(tx: Tx, lib: Library, sid: number, partId: number, ids: number[]): number {
+  partRow(lib, sid, partId)
+  const inSeries = new Set((lib.db.prepare('SELECT photo_id FROM series_members WHERE series_id = ?').all(sid) as { photo_id: number }[]).map((r) => r.photo_id))
+  const missing = ids.filter((id) => !inSeries.has(id))
+  if (missing.length) addMembers(tx, lib, sid, missing)
+  const have = new Set((lib.db.prepare('SELECT photo_id FROM series_part_members WHERE part_id = ?').all(partId) as { photo_id: number }[]).map((r) => r.photo_id))
+  let pos = (lib.db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS n FROM series_part_members WHERE part_id = ?').get(partId) as { n: number }).n
+  // New photos join in Series order.
+  const order = new Map(
+    (lib.db.prepare('SELECT photo_id, position FROM series_members WHERE series_id = ?').all(sid) as { photo_id: number; position: number }[]).map((r) => [r.photo_id, r.position])
+  )
+  const fresh = [...new Set(ids)].filter((id) => !have.has(id)).sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+  for (const id of fresh) tx.insert('series_part_members', { part_id: partId, photo_id: id, sort_order: ++pos })
+  tx.touchedTables.add('series')
+  return fresh.length
+}
+
+/** Take photos out of one Part. They stay in the Series and in any other Part. [test] */
+export function takeOutOfPart(tx: Tx, lib: Library, sid: number, partId: number, ids: number[]): number {
+  partRow(lib, sid, partId)
   const want = new Set(ids)
   let n = 0
-  for (const r of lib.db.prepare('SELECT id, photo_id, part_no FROM series_members WHERE series_id = ?').all(sid) as { id: number; photo_id: number; part_no: number }[]) {
-    if (!want.has(r.photo_id) || r.part_no === partNo) continue
-    tx.set('series_members', r.id, 'part_no', partNo)
-    n++
-  }
-  if (partNo !== 1 && !lib.db.prepare('SELECT 1 FROM series_parts WHERE series_id = ? AND part_no = ?').get(sid, partNo))
-    tx.insert('series_parts', { series_id: sid, part_no: partNo, label: '', cover_photo_id: null, notes: '' })
+  for (const r of lib.db.prepare('SELECT id, photo_id FROM series_part_members WHERE part_id = ?').all(partId) as { id: number; photo_id: number }[])
+    if (want.has(r.photo_id) && tx.delete('series_part_members', r.id)) n++
   tx.touchedTables.add('series')
   return n
 }
 
-/** Change a part's label, representative photo or notes. */
-export function updatePart(tx: Tx, lib: Library, sid: number, partNo: number, patch: { label?: string; coverPhotoId?: number | null; notes?: string }): void {
-  let row = lib.db.prepare('SELECT id FROM series_parts WHERE series_id = ? AND part_no = ?').get(sid, partNo) as { id: number } | undefined
-  const id = row?.id ?? tx.insert('series_parts', { series_id: sid, part_no: partNo, label: '', cover_photo_id: null, notes: '' })
-  if (patch.label !== undefined) tx.set('series_parts', id, 'label', patch.label.trim())
-  if (patch.notes !== undefined) tx.set('series_parts', id, 'notes', patch.notes)
-  if (patch.coverPhotoId !== undefined) {
-    if (patch.coverPhotoId !== null) {
-      const m = lib.db.prepare('SELECT part_no FROM series_members WHERE series_id = ? AND photo_id = ?').get(sid, patch.coverPhotoId) as { part_no: number } | undefined
-      if (!m) throw new Error('The representative photo must be in the Series.')
-      if (m.part_no !== partNo) throw new Error(`That photo is in part ${m.part_no}, not part ${partNo}.`)
-    }
-    tx.set('series_parts', id, 'cover_photo_id', patch.coverPhotoId)
+/**
+ * Move photos into a Part (`toPart`), or out to the Series itself (`toPart` null = "Not in a part").
+ * `fromPart`: the Part they were shown in; they leave it. When they were shown for the whole Series or
+ * "Not in a part" (`fromPart` null), a move takes them out of every other Part. [test]
+ */
+export function movePhotosToPart(tx: Tx, lib: Library, sid: number, ids: number[], fromPart: number | null, toPart: number | null): number {
+  liveSeries(lib, sid)
+  if (toPart !== null) addToPart(tx, lib, sid, toPart, ids)
+  const want = new Set(ids)
+  const rows = lib.db
+    .prepare('SELECT pm.id, pm.photo_id, pm.part_id FROM series_part_members pm JOIN series_parts sp ON sp.id = pm.part_id WHERE sp.series_id = ?')
+    .all(sid) as { id: number; photo_id: number; part_id: number }[]
+  for (const r of rows) {
+    if (!want.has(r.photo_id) || r.part_id === toPart) continue
+    if (fromPart === null || r.part_id === fromPart) tx.delete('series_part_members', r.id)
   }
-  row = undefined
+  tx.touchedTables.add('series')
+  return ids.length
+}
+
+/** Put a Part's photos in a manual order (photos not listed keep their place after). */
+export function reorderPart(tx: Tx, lib: Library, sid: number, partId: number, ordered: number[]): void {
+  partRow(lib, sid, partId)
+  const rows = lib.db.prepare('SELECT id, photo_id FROM series_part_members WHERE part_id = ? ORDER BY sort_order, id').all(partId) as { id: number; photo_id: number }[]
+  const byPhoto = new Map(rows.map((r) => [r.photo_id, r.id]))
+  const rest = rows.map((r) => r.photo_id).filter((p) => !ordered.includes(p))
+  ;[...ordered.filter((p) => byPhoto.has(p)), ...rest].forEach((pid, i) => tx.set('series_part_members', byPhoto.get(pid)!, 'sort_order', i + 1))
   tx.touchedTables.add('series')
 }
 
-/** Remove an empty part (its members, if any, go back to part 1). */
-export function removePart(tx: Tx, lib: Library, sid: number, partNo: number): void {
-  if (partNo === 1) throw new Error('Part 1 always exists.')
-  for (const r of lib.db.prepare('SELECT id FROM series_members WHERE series_id = ? AND part_no = ?').all(sid, partNo) as { id: number }[])
-    tx.set('series_members', r.id, 'part_no', 1)
-  const row = lib.db.prepare('SELECT id FROM series_parts WHERE series_id = ? AND part_no = ?').get(sid, partNo) as { id: number } | undefined
-  if (row) tx.delete('series_parts', row.id)
+/**
+ * Delete a Series permanently (0.7.0). Undo works until the library is closed; then its links are cleared
+ * (Library.purgeDeletedSeries). The Series ID stays in the registry and is never reused. Photos are not affected. [test]
+ */
+export function deleteSeries(tx: Tx, lib: Library, sid: number): number {
+  liveSeries(lib, sid)
+  const n = (lib.db.prepare('SELECT COUNT(*) AS n FROM series_members WHERE series_id = ?').get(sid) as { n: number }).n
+  tx.set('series', sid, 'deleted', 1)
+  tx.set('series', sid, 'retired', 1)
+  // Members are listed as changed so their tiles stop showing the Series.
+  for (const r of lib.db.prepare('SELECT photo_id FROM series_members WHERE series_id = ?').all(sid) as { photo_id: number }[]) tx.touchedPhotos.add(r.photo_id)
   tx.touchedTables.add('series')
+  return n
+}
+
+/** A new Series with the same Facets, keywords and Part tree (names only), and no photos. */
+export function duplicateStructure(tx: Tx, lib: Library, sid: number): number {
+  const src = readSeriesFull(lib, [sid])[0]
+  if (!src) throw new Error('That Series no longer exists.')
+  const id = createSeries(tx, lib, { title: freeTitle(lib, `${src.title} (copy)`), primaryNodeId: src.primaryNodeId, themeRationale: src.themeRationale, summary: src.summary, photoIds: [] })
+  for (const n of src.supporting) if (!src.secondary.includes(n)) setSupporting(tx, lib, id, n, true)
+  for (const n of src.secondary) setSecondary(tx, lib, id, n, true)
+  const map = new Map<number, number>()
+  for (const p of src.parts) {
+    const nid = tx.insert('series_parts', {
+      series_id: id,
+      part_no: nextPartNo(lib, id),
+      label: p.name,
+      cover_photo_id: null,
+      notes: '',
+      summary: p.summary,
+      date_label: p.dateLabel,
+      primary_node_id: p.primaryNodeId,
+      parent_id: p.parentId !== null ? map.get(p.parentId) ?? null : null,
+      sort_order: p.order
+    })
+    map.set(p.id, nid)
+  }
+  return id
 }
 
 export function setPlace(tx: Tx, lib: Library, sid: number, nodeId: number, on: boolean): void {
@@ -453,7 +756,7 @@ export function overlapWarnings(
 export interface SeriesRegistryRow {
   publicId: string
   title: string
-  state: 'active' | 'retired'
+  state: 'active' | 'retired' | 'deleted'
   issuedAt: string
   titles: string[] // earlier titles, oldest first
   aliases: string[]
@@ -462,10 +765,10 @@ export interface SeriesRegistryRow {
 export function readSeriesRegistry(lib: Library): SeriesRegistryRow[] {
   const rows = lib.db
     .prepare(
-      `SELECT r.public_id, r.title AS first_title, r.issued_at, s.id, s.title, s.retired
+      `SELECT r.public_id, r.title AS first_title, r.issued_at, r.state AS rstate, s.id, s.title, s.retired, s.deleted
        FROM series_registry r LEFT JOIN series s ON s.public_id = r.public_id ORDER BY r.public_id`
     )
-    .all() as { public_id: string; first_title: string; issued_at: string; id: number | null; title: string | null; retired: number | null }[]
+    .all() as { public_id: string; first_title: string; issued_at: string; rstate: string; id: number | null; title: string | null; retired: number | null; deleted: number | null }[]
   return rows.map((r) => {
     const titles =
       r.id === null
@@ -480,7 +783,7 @@ export function readSeriesRegistry(lib: Library): SeriesRegistryRow[] {
     return {
       publicId: r.public_id,
       title: r.title ?? r.first_title,
-      state: r.id !== null && r.retired === 0 ? 'active' : 'retired',
+      state: r.deleted === 1 || r.rstate === 'deleted' ? 'deleted' : r.id !== null && r.retired === 0 ? 'active' : 'retired',
       issuedAt: r.issued_at,
       titles,
       aliases
@@ -494,7 +797,7 @@ export function seriesHistory(lib: Library, sid: number): { at: string; label: s
     .prepare(
       `SELECT o.at, o.label, o.undone, c.tbl, c.op, c.field, c.old_value, c.new_value FROM changes c JOIN operations o ON o.id = c.op_id
        WHERE (c.tbl = 'series' AND c.row_id = ?)
-          OR (c.tbl IN ('series_members','series_featured','series_nodes','series_places')
+          OR (c.tbl IN ('series_members','series_featured','series_nodes','series_places','series_parts')
               AND COALESCE(json_extract(c.new_value, '$.series_id'), json_extract(c.old_value, '$.series_id')) = ?)
        ORDER BY c.id DESC LIMIT 400`
     )
@@ -506,7 +809,7 @@ export function seriesHistory(lib: Library, sid: number): { at: string; label: s
       return v
     }
   }
-  const tblName: Record<string, string> = { series_members: 'members', series_featured: 'featured', series_nodes: 'supporting keywords', series_places: 'places' }
+  const tblName: Record<string, string> = { series_members: 'members', series_featured: 'featured', series_nodes: 'supporting keywords', series_places: 'places', series_parts: 'parts' }
   return rows.map((r) => ({
     at: r.at,
     label: r.label,

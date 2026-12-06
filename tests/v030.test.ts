@@ -30,7 +30,7 @@ describe('short names', () => {
     expect(all.find((x) => x.id === a)!.shortName).toBe('Vegetable')
     expect(all.find((x) => x.id === b)!.shortName).toBe('Vegetable2')
     expect(() => lib.action('x', (tx) => S.updateSeries(tx, lib, b, { shortName: 'vegetable' }))).toThrow(/already uses/)
-    expect(() => lib.action('x', (tx) => S.updateSeries(tx, lib, b, { shortName: 'Much too long' }))).toThrow(/at most 10/)
+    expect(() => lib.action('x', (tx) => S.updateSeries(tx, lib, b, { shortName: 'Much too long for a short name, really' }))).toThrow(/at most 30/)
     lib.action('Edit Series', (tx) => S.updateSeries(tx, lib, b, { shortName: 'Veg 14' }))
     expect(S.readSeriesFull(lib, [b])[0].shortName).toBe('Veg 14')
     lib.undo()

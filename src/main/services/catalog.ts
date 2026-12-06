@@ -21,6 +21,7 @@ import { publishedName } from '@shared/naming'
 import { readSeriesFull } from './series'
 import { readSites } from './sites'
 import { readFeatures } from './features'
+import { readGroups } from './groups'
 
 const b = (v: unknown): boolean => v === 1 || v === true
 
@@ -36,6 +37,7 @@ export interface PhotoLinks {
   siteTicks: number[]
   siteChanged: number[]
   features: number[]
+  groups: number[]
 }
 
 export function mapPhoto(r: Record<string, unknown>, l: PhotoLinks): PhotoRow {
@@ -119,12 +121,13 @@ export function readPhotos(lib: Library, ids?: number[]): PhotoRow[] {
     const sets = groupLinks(lib, 'SELECT photo_id, set_id AS v FROM set_members WHERE 1=1', chunk)
     const series = groupLinks(
       lib,
-      'SELECT m.photo_id, m.series_id AS v FROM series_members m JOIN series s ON s.id = m.series_id WHERE s.retired = 0',
+      'SELECT m.photo_id, m.series_id AS v FROM series_members m JOIN series s ON s.id = m.series_id WHERE s.retired = 0 AND s.deleted = 0',
       chunk
     )
     const sites = groupLinks(lib, "SELECT photo_id, site_id AS v FROM photo_sites WHERE state = 'published'", chunk)
     const ticks = groupLinks(lib, 'SELECT photo_id, site_id AS v FROM photo_sites WHERE ticked = 1', chunk)
     const feats = groupLinks(lib, 'SELECT photo_id, feature_id AS v FROM photo_features WHERE 1 = 1', chunk)
+    const groups = groupLinks(lib, 'SELECT photo_id, group_id AS v FROM working_group_members WHERE 1 = 1', chunk)
     const changed = groupLinks(
       lib,
       `SELECT ps.photo_id, ps.site_id AS v FROM photo_sites ps JOIN photos ph ON ph.id = ps.photo_id
@@ -143,7 +146,8 @@ export function readPhotos(lib: Library, ids?: number[]): PhotoRow[] {
           sites: sites.get(id) ?? NONE,
           siteTicks: ticks.get(id) ?? NONE,
           siteChanged: changed.get(id) ?? NONE,
-          features: feats.get(id) ?? NONE
+          features: feats.get(id) ?? NONE,
+          groups: groups.get(id) ?? NONE
         })
       )
     }
@@ -198,6 +202,7 @@ export function readNodes(lib: Library): TNode[] {
     domain: r.domain as TNode['domain'],
     hidden: b(r.hidden),
     retired: b(r.retired),
+    mergedInto: (r.merged_into as number) ?? null,
     xrefs: xrefs.get(r.id as number) ?? []
   }))
 }
@@ -264,6 +269,7 @@ export function snapshot(lib: Library): Snapshot {
     settings: lib.getSettings(),
     sites: readSites(lib),
     features: readFeatures(lib),
+    groups: readGroups(lib),
     canUndo: lib.undoLabel(),
     canRedo: lib.redoLabel()
   }
@@ -283,6 +289,7 @@ export function deltaFor(lib: Library, out: Pick<ActionOutcome<unknown>, 'touche
   if (t.has('sets') || t.has('set_members')) d.sets = readSets(lib)
   if (t.has('sites')) d.sites = readSites(lib)
   if (t.has('features') || t.has('photo_features')) d.features = readFeatures(lib)
+  if (t.has('working_groups') || t.has('working_group_members')) d.groups = readGroups(lib)
   if (out.touchedPhotos.size) {
     const ids = [...out.touchedPhotos]
     d.photos = readPhotos(lib, ids)
@@ -331,6 +338,16 @@ export function applyRowEdits(tx: Tx, rows: { id: number; field: EditableField; 
     if (tx.set('photos', r.id, col, v)) changed.add(r.id)
   }
   return changed.size
+}
+
+/**
+ * Title maker (0.7.0): "Base 1", "Base 2"… in the order given (the grid's order), or the same title for all.
+ * Existing titles are replaced. One undo step when run in one action. Returns how many titles changed. [test]
+ */
+export function makeTitles(tx: Tx, ids: number[], base: string, numbered: boolean): number {
+  const t = base.trim()
+  if (!t) throw new Error('Type a title first.')
+  return applyRowEdits(tx, ids.map((id, i) => ({ id, field: 'title' as const, value: numbered ? `${t} ${i + 1}` : t })))
 }
 
 function joinText(a: string, c: string): string {
@@ -593,13 +610,13 @@ export function createNode(tx: Tx, lib: Library, treeId: number, parentId: numbe
 }
 
 /** Find a node by label path under a hierarchy, creating missing nodes. */
-export function findOrCreatePath(tx: Tx, lib: Library, treeId: number, labels: string[]): number | null {
-  let parent: number | null = null
+export function findOrCreatePath(tx: Tx, lib: Library, treeId: number, labels: string[], under: number | null = null): number | null {
+  let parent: number | null = under
   for (const raw of labels) {
     const label = raw.trim()
     if (!label) continue
     const found = lib.db
-      .prepare('SELECT id FROM nodes WHERE tree_id = ? AND parent_id IS ? AND label = ? COLLATE NOCASE LIMIT 1')
+      .prepare('SELECT id FROM nodes WHERE tree_id = ? AND parent_id IS ? AND label = ? COLLATE NOCASE AND retired = 0 LIMIT 1')
       .get(treeId, parent, label) as { id: number } | undefined
     parent = found ? found.id : createNode(tx, lib, treeId, parent, label)
   }
@@ -651,52 +668,117 @@ export function updateNode(tx: Tx, id: number, patch: Partial<TNode>): void {
   }
 }
 
-export function moveNode(tx: Tx, lib: Library, id: number, newParent: number | null, beforeId?: number | null): void {
+/** All descendants of a node (any depth), not including itself. */
+function nodeDescendants(lib: Library, id: number): number[] {
+  const st = lib.db.prepare('SELECT id FROM nodes WHERE parent_id = ?')
+  const out: number[] = []
+  const walk = (x: number): void => {
+    for (const r of st.all(x) as { id: number }[]) {
+      out.push(r.id)
+      if (out.length < 100000) walk(r.id)
+    }
+  }
+  walk(id)
+  return out
+}
+
+function treeInfo(lib: Library, treeId: number): { kind: string; key: string } {
+  return lib.db.prepare('SELECT kind, key FROM trees WHERE id = ?').get(treeId) as { kind: string; key: string }
+}
+
+/**
+ * Move a keyword (with its sub-keywords and all its photo and Series assignments) under `newParent` (or to the top
+ * of `targetTree`), placed before `beforeId` or last. Works across trees (0.7.0): that is how imported keywords are
+ * sorted into the Facets. The Location tree only takes Location entries, and its entries stay in it. Public IDs
+ * never change. Moving out of a keyword tree into a Facet makes its Internal (Lightroom) tags Public. [test]
+ */
+export function moveNode(tx: Tx, lib: Library, id: number, newParent: number | null, beforeId?: number | null, targetTree?: number): void {
+  const me = lib.db.prepare('SELECT tree_id FROM nodes WHERE id = ?').get(id) as { tree_id: number } | undefined
+  if (!me) throw new Error('That keyword no longer exists.')
+  let treeId = targetTree ?? me.tree_id
   if (newParent !== null) {
     const cyc = lib.db.prepare('SELECT 1 FROM node_closure WHERE ancestor = ? AND descendant = ?').get(id, newParent)
-    if (cyc || newParent === id) throw new Error('A node cannot be moved inside itself.')
-    const ph = lib.db.prepare('SELECT tree_id FROM nodes WHERE id = ?').get(newParent) as { tree_id: number }
-    const me = lib.db.prepare('SELECT tree_id FROM nodes WHERE id = ?').get(id) as { tree_id: number }
-    if (ph.tree_id !== me.tree_id) throw new Error('Nodes can only be moved within their own hierarchy.')
+    if (cyc || newParent === id || nodeDescendants(lib, id).includes(newParent)) throw new Error('A keyword cannot be moved inside itself.')
+    treeId = (lib.db.prepare('SELECT tree_id FROM nodes WHERE id = ?').get(newParent) as { tree_id: number }).tree_id
+  }
+  if (treeId !== me.tree_id) {
+    const from = treeInfo(lib, me.tree_id)
+    const to = treeInfo(lib, treeId)
+    if (from.kind === 'location' || to.kind === 'location')
+      throw new Error(from.kind === 'location' ? 'Location entries stay in the Location tree.' : 'The Location tree only takes places on the map.')
+    const moving = [id, ...nodeDescendants(lib, id)]
+    for (const n of moving) tx.set('nodes', n, 'tree_id', treeId)
+    if (from.kind !== 'facet' && to.kind === 'facet') {
+      const st = lib.db.prepare("SELECT id FROM photo_nodes WHERE node_id = ? AND domain = 'internal'")
+      for (const n of moving) {
+        const own = (lib.db.prepare('SELECT domain FROM nodes WHERE id = ?').get(n) as { domain: string }).domain
+        if (own === 'private' || own === 'internal') continue
+        for (const r of st.all(n) as { id: number }[]) tx.set('photo_nodes', r.id, 'domain', 'public')
+      }
+    }
   }
   tx.set('nodes', id, 'parent_id', newParent)
   // Renumber siblings so the node sits before `beforeId` (or at the end).
-  const hid = (lib.db.prepare('SELECT tree_id FROM nodes WHERE id = ?').get(id) as { tree_id: number })
-    .tree_id
   const sibs = (
     lib.db
       .prepare('SELECT id FROM nodes WHERE tree_id = ? AND parent_id IS ? AND id != ? ORDER BY sort_order, id')
-      .all(hid, newParent, id) as { id: number }[]
+      .all(treeId, newParent, id) as { id: number }[]
   ).map((r) => r.id)
   const at = beforeId ? sibs.indexOf(beforeId) : -1
   if (at >= 0) sibs.splice(at, 0, id)
   else sibs.push(id)
   sibs.forEach((sid, i) => tx.set('nodes', sid, 'sort_order', i + 1))
+  rebuildClosure(lib)
 }
 
+/** True when a keyword is in use now: on photos, on Series or Parts, or it has sub-keywords. */
 export function nodeHasUse(lib: Library, id: number): boolean {
   return !!(
     lib.db.prepare('SELECT 1 FROM photo_nodes WHERE node_id = ? LIMIT 1').get(id) ||
     lib.db.prepare('SELECT 1 FROM series_nodes WHERE node_id = ? LIMIT 1').get(id) ||
-    lib.db.prepare('SELECT 1 FROM series WHERE primary_node_id = ? LIMIT 1').get(id) ||
-    lib.db.prepare('SELECT 1 FROM nodes WHERE parent_id = ? LIMIT 1').get(id) ||
-    lib.db.prepare('SELECT 1 FROM changes WHERE tbl = ? AND op = ? AND json_extract(new_value, ?) = ? LIMIT 1')
-      .get('photo_nodes', 'insert', '$.node_id', id)
+    lib.db.prepare('SELECT 1 FROM series_places WHERE node_id = ? LIMIT 1').get(id) ||
+    lib.db.prepare('SELECT 1 FROM series WHERE primary_node_id = ? AND deleted = 0 LIMIT 1').get(id) ||
+    lib.db.prepare('SELECT 1 FROM series_parts WHERE primary_node_id = ? AND deleted = 0 LIMIT 1').get(id) ||
+    lib.db.prepare('SELECT 1 FROM nodes WHERE parent_id = ? LIMIT 1').get(id)
   )
 }
 
-export function deleteNode(tx: Tx, lib: Library, id: number): void {
-  if (nodeHasUse(lib, id)) throw new Error('This node has been used, so it can only be retired, not deleted.')
-  tx.delete('nodes', id)
+/**
+ * Delete a keyword that nothing uses (no photos, no Series, no sub-keywords). With `branch`, a whole branch is
+ * deleted when nothing in it is used. Otherwise the interface offers Retire or Merge. [test]
+ */
+export function deleteNode(tx: Tx, lib: Library, id: number, branch = false): number {
+  const all = branch ? [...nodeDescendants(lib, id).reverse(), id] : [id]
+  const used = (n: number): boolean =>
+    !!(lib.db.prepare('SELECT 1 FROM photo_nodes WHERE node_id = ? LIMIT 1').get(n) ||
+      lib.db.prepare('SELECT 1 FROM series_nodes WHERE node_id = ? LIMIT 1').get(n) ||
+      lib.db.prepare('SELECT 1 FROM series_places WHERE node_id = ? LIMIT 1').get(n) ||
+      lib.db.prepare('SELECT 1 FROM series WHERE primary_node_id = ? AND deleted = 0 LIMIT 1').get(n) ||
+      lib.db.prepare('SELECT 1 FROM series_parts WHERE primary_node_id = ? AND deleted = 0 LIMIT 1').get(n))
+  if (all.some(used)) throw new Error('This keyword is in use (photos or Series). Retire it, or merge it into another keyword.')
+  if (!branch && lib.db.prepare('SELECT 1 FROM nodes WHERE parent_id = ? LIMIT 1').get(id)) throw new Error('This keyword has sub-keywords. Delete the whole branch, or move them first.')
+  for (const n of all) {
+    for (const x of lib.db.prepare('SELECT id FROM node_xrefs WHERE node_id = ? OR other_node_id = ?').all(n, n) as { id: number }[]) tx.delete('node_xrefs', x.id)
+    tx.delete('nodes', n)
+  }
+  rebuildClosure(lib)
+  return all.length
 }
 
+/**
+ * Merge `fromId` into `intoId`: its photos, Series references and sub-keywords move to the target; its label
+ * becomes an alias of the target; it is retired and remembers where it went (merged_into), so the website can
+ * redirect its Album address (standard 1.3). Works across trees except into or out of Location. [test]
+ */
 export function mergeNodes(tx: Tx, lib: Library, fromId: number, intoId: number): number {
-  if (fromId === intoId) throw new Error('Choose two different nodes.')
-  const a = lib.db.prepare('SELECT tree_id FROM nodes WHERE id = ?').get(fromId) as { tree_id: number }
-  const c = lib.db.prepare('SELECT tree_id FROM nodes WHERE id = ?').get(intoId) as { tree_id: number }
-  if (a.tree_id !== c.tree_id) throw new Error('Only nodes in the same hierarchy can be merged.')
-  if (lib.db.prepare('SELECT 1 FROM node_closure WHERE ancestor = ? AND descendant = ?').get(fromId, intoId))
-    throw new Error('A node cannot be merged into one of its own children.')
+  if (fromId === intoId) throw new Error('Choose two different keywords.')
+  const a = lib.db.prepare('SELECT tree_id, label, aliases FROM nodes WHERE id = ?').get(fromId) as { tree_id: number; label: string; aliases: string } | undefined
+  const c = lib.db.prepare('SELECT tree_id, aliases FROM nodes WHERE id = ?').get(intoId) as { tree_id: number; aliases: string } | undefined
+  if (!a || !c) throw new Error('That keyword no longer exists.')
+  if (a.tree_id !== c.tree_id && (treeInfo(lib, a.tree_id).kind === 'location' || treeInfo(lib, c.tree_id).kind === 'location'))
+    throw new Error('Location entries can only be merged with other Location entries.')
+  if (nodeDescendants(lib, fromId).includes(intoId)) throw new Error('A keyword cannot be merged into one of its own sub-keywords.')
+  const toFacet = treeInfo(lib, c.tree_id).kind === 'facet' && treeInfo(lib, a.tree_id).kind !== 'facet'
   const links = lib.db.prepare('SELECT id, photo_id, domain, provenance, confidence FROM photo_nodes WHERE node_id = ?').all(fromId) as {
     id: number
     photo_id: number
@@ -707,17 +789,44 @@ export function mergeNodes(tx: Tx, lib: Library, fromId: number, intoId: number)
   for (const l of links) {
     tx.delete('photo_nodes', l.id)
     if (!lib.db.prepare('SELECT 1 FROM photo_nodes WHERE photo_id = ? AND node_id = ?').get(l.photo_id, intoId))
-      tx.insert('photo_nodes', { photo_id: l.photo_id, node_id: intoId, domain: l.domain, provenance: l.provenance, confidence: l.confidence })
+      tx.insert('photo_nodes', { photo_id: l.photo_id, node_id: intoId, domain: toFacet && l.domain === 'internal' ? 'public' : l.domain, provenance: l.provenance, confidence: l.confidence })
   }
+  // Series references follow.
+  for (const r of lib.db.prepare('SELECT id, series_id FROM series_nodes WHERE node_id = ?').all(fromId) as { id: number; series_id: number }[]) {
+    if (lib.db.prepare('SELECT 1 FROM series_nodes WHERE series_id = ? AND node_id = ?').get(r.series_id, intoId)) tx.delete('series_nodes', r.id)
+    else tx.set('series_nodes', r.id, 'node_id', intoId)
+  }
+  for (const r of lib.db.prepare('SELECT id, series_id FROM series_places WHERE node_id = ?').all(fromId) as { id: number; series_id: number }[]) {
+    if (lib.db.prepare('SELECT 1 FROM series_places WHERE series_id = ? AND node_id = ?').get(r.series_id, intoId)) tx.delete('series_places', r.id)
+    else tx.set('series_places', r.id, 'node_id', intoId)
+  }
+  for (const r of lib.db.prepare('SELECT id FROM series WHERE primary_node_id = ?').all(fromId) as { id: number }[]) tx.set('series', r.id, 'primary_node_id', intoId)
+  for (const r of lib.db.prepare('SELECT id FROM series_parts WHERE primary_node_id = ?').all(fromId) as { id: number }[]) tx.set('series_parts', r.id, 'primary_node_id', intoId)
   const kids = lib.db.prepare('SELECT id FROM nodes WHERE parent_id = ?').all(fromId) as { id: number }[]
-  for (const k of kids) tx.set('nodes', k.id, 'parent_id', intoId)
-  const alts = new Set<string>([
-    ...JSON.parse((lib.db.prepare('SELECT aliases FROM nodes WHERE id = ?').get(intoId) as { aliases: string }).aliases),
-    (lib.db.prepare('SELECT label FROM nodes WHERE id = ?').get(fromId) as { label: string }).label
-  ])
+  for (const k of kids) {
+    if (c.tree_id !== a.tree_id) for (const n of [k.id, ...nodeDescendants(lib, k.id)]) tx.set('nodes', n, 'tree_id', c.tree_id)
+    tx.set('nodes', k.id, 'parent_id', intoId)
+  }
+  const alts = new Set<string>([...JSON.parse(c.aliases), a.label, ...JSON.parse(a.aliases)])
   tx.set('nodes', intoId, 'aliases', JSON.stringify([...alts]))
   tx.set('nodes', fromId, 'retired', 1)
+  tx.set('nodes', fromId, 'parent_id', null)
+  tx.set('nodes', fromId, 'merged_into', intoId)
+  tx.set('nodes', fromId, 'merged_at', nowIso())
+  rebuildClosure(lib)
+  tx.touchedTables.add('series')
   return links.length
+}
+
+/** Set who may see a keyword (Public / Private / Internal) and bring its photo assignments into line. */
+export function setNodeVisibility(tx: Tx, lib: Library, ids: number[], domain: Domain): number {
+  let n = 0
+  for (const id of ids) {
+    tx.set('nodes', id, 'domain', domain)
+    for (const r of lib.db.prepare('SELECT id FROM photo_nodes WHERE node_id = ? AND domain != ?').all(id, domain) as { id: number }[])
+      if (tx.set('photo_nodes', r.id, 'domain', domain)) n++
+  }
+  return n
 }
 
 /** Rebuild the ancestor table from parent links. Derived data, not part of undo. */

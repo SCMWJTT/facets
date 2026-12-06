@@ -108,7 +108,7 @@ describe('Choosing and records (standard 4–6)', () => {
     expect(c.blocked).toEqual([{ photoId: fx.ids[3], label: pubId(fx, 3), reason: 'The photo is Private' }])
     const r = buildRecords(fx.lib, c, new Map())
     const p0 = r.photos[0]
-    expect(p0.series).toEqual([{ id: r.series[0].id, part: 1, order: 1 }]) // the Private Series is not named
+    expect(p0.series).toEqual([{ id: r.series[0].id, part: 1, parts: [], order: 1 }]) // the Private Series is not named
     expect(r.series.map((s) => s.title)).toEqual(['Cocoa estates of the Northern Range'])
     expect(p0.facets.people).toEqual([])
     expect(p0.facets.subject).toEqual([C.readNodes(fx.lib).find((n) => n.id === fx.nodes.cocoa)!.publicId])
@@ -226,7 +226,7 @@ describe('Images, sidecars and privacy (standard 7–8)', () => {
     const { files, manifest } = deliveryFiles(p, { appVersion: '0.6.0', note: 'first' }, images)
     expect(files.at(-1)!.path).toBe('manifest.json')
     expect(files.some((f) => f.path.startsWith('images/'))).toBe(false) // R2 site: images go to the bucket
-    expect(manifest).toMatchObject({ format: 'facets-export/1', standard: '1.2', publishId: 'P-0001', previousPublishId: null, position: { decimals: 6, elevation: true }, images: { store: 'r2', base: 'https://img.example/fotografia', naming: '<size>/<id>-<hash8>.jpg', sent: 3 } })
+    expect(manifest).toMatchObject({ format: 'facets-export/1', standard: '1.3', publishId: 'P-0001', previousPublishId: null, position: { decimals: 6, elevation: true }, images: { store: 'r2', base: 'https://img.example/fotografia', naming: '<size>/<id>-<hash8>.jpg', sent: 3 } })
     const text = files.map((f) => f.text ?? '').join('\n')
     expect(text).not.toMatch(/GZ3A7/)
     expect(text).not.toContain('pics')

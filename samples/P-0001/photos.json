@@ -48,7 +48,10 @@
     "series": [
       {
         "id": "SER-000001",
-        "part": 1,
+        "part": 3,
+        "parts": [
+          "p3"
+        ],
         "order": 1
       }
     ],
@@ -109,7 +112,11 @@
     "series": [
       {
         "id": "SER-000001",
-        "part": 1,
+        "part": 3,
+        "parts": [
+          "p3",
+          "p4"
+        ],
         "order": 2
       }
     ],
@@ -168,7 +175,10 @@
     "series": [
       {
         "id": "SER-000001",
-        "part": 1,
+        "part": 4,
+        "parts": [
+          "p4"
+        ],
         "order": 3
       }
     ],
@@ -228,6 +238,9 @@
       {
         "id": "SER-000001",
         "part": 2,
+        "parts": [
+          "p2"
+        ],
         "order": 4
       }
     ],

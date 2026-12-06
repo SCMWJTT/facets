@@ -1,5 +1,7 @@
-/** Series short names: unique, at most 10 characters (shown as "SER-12: Short"). */
-export const SHORT_MAX = 10
+/** Series short names: unique, at most 30 characters (0.7.0; was 10), shown as "SER-12: Short". */
+export const SHORT_MAX = 30
+/** Suggestions stay short even though longer names are allowed. */
+const SUGGEST_MAX = 12
 
 const SMALL = new Set(['a', 'an', 'the', 'of', 'and', 'to', 'in', 'on', 'at', 'from', 'for', 'with', 'by'])
 
@@ -12,14 +14,14 @@ export function suggestShortName(title: string, taken: Iterable<string>): string
   let base = ''
   for (const w of pool) {
     const next = base ? `${base} ${w}` : w
-    if (next.length > SHORT_MAX) break
+    if (next.length > SUGGEST_MAX) break
     base = next
   }
-  if (!base) base = (pool[0] ?? 'Series').slice(0, SHORT_MAX)
+  if (!base) base = (pool[0] ?? 'Series').slice(0, SUGGEST_MAX)
   if (!used.has(base.toLowerCase())) return base
   for (let i = 2; i < 1000; i++) {
     const suf = String(i)
-    const cand = `${base.slice(0, SHORT_MAX - suf.length).trimEnd()}${suf}`
+    const cand = `${base.slice(0, SUGGEST_MAX - suf.length).trimEnd()}${suf}`
     if (!used.has(cand.toLowerCase())) return cand
   }
   return base

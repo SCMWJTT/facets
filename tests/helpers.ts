@@ -23,8 +23,19 @@ export async function makeJpeg(file: string, tags: Record<string, unknown>, colo
   }
 }
 
+/** Undo the format-5 (0.7.0) additions in a closed library file, so it looks like a 0.6 library. */
+export function stripFormat5(db: import('better-sqlite3').Database): void {
+  for (const c of ['parent_id', 'sort_order', 'summary', 'writeup', 'date_label', 'primary_node_id', 'deleted']) db.exec(`ALTER TABLE series_parts DROP COLUMN ${c}`)
+  db.exec('DROP INDEX IF EXISTS series_part_members_photo; DROP INDEX IF EXISTS working_group_members_photo')
+  for (const t of ['series_part_members', 'working_groups', 'working_group_members']) db.exec(`DROP TABLE ${t}`)
+  db.exec('ALTER TABLE series DROP COLUMN deleted')
+  db.exec('ALTER TABLE nodes DROP COLUMN merged_into')
+  db.exec('ALTER TABLE nodes DROP COLUMN merged_at')
+}
+
 /** Undo the format-4 (0.6.0) additions in a closed library file, so it looks like a 0.4/0.5 library. */
 export function stripFormat4(db: import('better-sqlite3').Database): void {
+  stripFormat5(db)
   for (const c of ['ticked', 'live_hash', 'live_image_hash', 'live_publish']) db.exec(`ALTER TABLE photo_sites DROP COLUMN ${c}`)
   for (const c of ['ticked', 'live_hash', 'live_publish']) db.exec(`ALTER TABLE series_sites DROP COLUMN ${c}`)
   for (const t of ['publishes', 'publish_items', 'features', 'photo_features']) db.exec(`DROP TABLE ${t}`)

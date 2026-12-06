@@ -75,9 +75,17 @@ run('sample delivery', () => {
     const ser = lib.action('s', (tx) => S.createSeries(tx, lib, { title: 'Cocoa estates of the Northern Range', primaryNodeId: n.cocoa, photoIds: ids.slice(0, 4) })).value!
     lib.action('s', (tx) => {
       S.updateSeries(tx, lib, ser, { privacy: 'public', summary: 'Two visits to a working cocoa estate above Maracas Valley, in 2013 and 2016.', narrative: 'The estate still ferments and dries its beans by hand.\n\n# The second visit\n\nIn 2016 the **fermenting boxes** were rebuilt in cedar.', coverPhotoId: ids[0], dateLabel: '2013 and 2016' })
-      S.addPart(tx, lib, ser, [ids[3]], '2016 visit')
-      S.updatePart(tx, lib, ser, 1, { label: 'First visit', coverPhotoId: ids[0] })
-      S.updatePart(tx, lib, ser, 2, { coverPhotoId: ids[3] })
+      // 1.3: a Part tree. "2016 visit" is made first, so "First visit" (made next) sits above it.
+      const later = S.createPart(tx, lib, ser, null, '2016 visit')
+      const first = S.createPart(tx, lib, ser, null, 'First visit')
+      const drying = S.createPart(tx, lib, ser, first, 'Drying the beans')
+      S.addToPart(tx, lib, ser, first, ids.slice(0, 3))
+      S.addToPart(tx, lib, ser, drying, [ids[1], ids[2]])
+      S.takeOutOfPart(tx, lib, ser, first, [ids[2]])
+      S.addToPart(tx, lib, ser, later, [ids[3]])
+      S.updatePart(tx, lib, ser, first, { coverPhotoId: ids[0], summary: 'January 2013, in the dry season.', writeup: 'The estate house and the **drying racks**.' })
+      S.updatePart(tx, lib, ser, drying, { summary: 'Beans on the sliding roofs.', primaryNodeId: n.processing })
+      S.updatePart(tx, lib, ser, later, { coverPhotoId: ids[3], summary: 'March 2016.' })
       S.setFeatured(tx, lib, ser, ids[0], true)
       S.setSupporting(tx, lib, ser, n.processing, true)
       S.setPlace(tx, lib, ser, n.northern, true)
@@ -89,7 +97,7 @@ run('sample delivery', () => {
     const { images } = await makeImages(lib, site, selectContent(lib, site).photos)
     const p = prepare(lib, site, null, images)
     if (!p.audit.passed) throw new Error(p.audit.problems.join('; '))
-    const { files } = deliveryFiles(p, { appVersion: '0.6.0', note: 'Sample delivery made by the Facets tests', createdAt: '2026-12-04T09:00:00-04:00' }, images)
+    const { files } = deliveryFiles(p, { appVersion: '0.7.0', note: 'Sample delivery made by the Facets tests', createdAt: '2026-12-04T09:00:00-04:00' }, images)
     const out = path.resolve(__dirname, '..', 'samples', 'P-0001')
     fs.rmSync(path.resolve(__dirname, '..', 'samples'), { recursive: true, force: true })
     writeDeliveryFolder(out, files)
@@ -103,11 +111,11 @@ run('sample delivery', () => {
         fs.copyFileSync(m.files[size], target)
       }
     }
-    fs.writeFileSync(path.resolve(__dirname, '..', 'samples', 'README.md'), `# Sample delivery (Web Content Standard 1.2)
+    fs.writeFileSync(path.resolve(__dirname, '..', 'samples', 'README.md'), `# Sample delivery (Web Content Standard 1.3)
 
 Made by Facets' tests (\`tests/sample.test.ts\`, run with \`FACETS_SAMPLE=1\`). © Cynmark Systems Limited.
 
-- \`P-0001/\`: a complete first delivery for **Fotografia** with image store \`r2\`: 5 photos (one Shoot \`NRES\`), one Public Series with two parts (\`SER-1\`), Albums in Subject, Activity and Place, one Location branch, one Feature tag, full-accuracy positions with elevation, camera details, public sidecars. It is what Facets commits to \`incoming/P-0001/\`.
+- \`P-0001/\`: a complete first delivery for **Fotografia** with image store \`r2\`: 5 photos (one Shoot \`NRES\`), one Public Series (\`SER-1\`) with a Part tree (standard 1.3: "First visit" with the sub-part "Drying the beans", and "2016 visit"; one photo in two Parts), Albums in Subject, Activity and Place, one Location branch, one Feature tag, full-accuracy positions with elevation, camera details, public sidecars. It is what Facets commits to \`incoming/P-0001/\`.
 - \`r2/\`: the image files as they would sit in the R2 bucket (\`<site folder>/<size>/<Photo ID>-<hash8>.jpg\`), so a site can be previewed locally by serving this folder in place of \`https://img.cynmark.app\`.
 
 The pictures are synthetic (flat colours). Camera file names never appear anywhere; Facets' privacy check passed.

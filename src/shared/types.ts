@@ -86,6 +86,7 @@ export interface PhotoRow {
   siteTicks: number[] // 0.6.0: sites the photo is ticked for directly
   siteChanged: number[] // 0.6.0: live sites where the photo changed since it was published
   features: number[] // 0.6.0: Feature tags
+  groups: number[] // 0.7.0: Working group ids
 }
 
 /** Editable photo fields and their database columns. */
@@ -150,6 +151,7 @@ export interface TNode {
   domain: Domain | '' // '' = the tree's default
   hidden: boolean
   retired: boolean
+  mergedInto: number | null // 0.7.0: merged into this keyword (then also retired)
   xrefs: number[] // cross-references to nodes in other trees (both directions)
 }
 
@@ -166,21 +168,38 @@ export interface Shoot {
   nextNumber: number
 }
 
-/** A part of a Series: usually a return visit. Parts need not share a place. */
+/**
+ * A Part of a Series (0.7.0): a named group inside the Series, up to three levels deep
+ * (Part › Sub-part › Sub-sub-part). A photo can be in several Parts of the same Series.
+ */
 export interface SeriesPart {
-  no: number
-  label: string
-  coverPhotoId: number | null // the representative photo shown on the map
-  notes: string
-  count: number
+  id: number // row id: what the interface uses
+  no: number // stable number within the Series, never shown, never reused (website id "p<no>")
+  parentId: number | null // the parent Part's id, null at the top level
+  depth: number // 1–3
+  order: number // among its siblings (1 = top)
+  name: string
+  label: string // = name (kept for older code and standard 1.2)
+  summary: string
+  writeup: string // Markdown, like the Series narrative
+  dateLabel: string
+  notes: string // private, never published
+  primaryNodeId: number | null // optional Primary Facet keyword of this Part
+  coverPhotoId: number | null // the chosen cover, if still in the Part (or its sub-parts)
+  cover: number | null // the cover shown: the chosen one, else the first photo (own, then sub-parts)
+  members: number[] // its own photos (not its sub-parts'), in Part order
+  count: number // photos in the Part and its sub-parts (each counted once)
 }
+
+/** Deepest level a Part may have below its Series. */
+export const PART_MAX_DEPTH = 3
 
 /** An editorial collection: independent of Shoots, one Primary Facet, its own permanent Series ID. */
 export interface Series {
   id: number
   publicId: string // SER-000014
   title: string
-  shortName: string // unique, up to 10 characters; shown as "SER-14: Short"
+  shortName: string // unique, up to 30 characters; shown as "SER-14: Short"
   slug: string
   slugFrozen: boolean
   summary: string
@@ -205,8 +224,8 @@ export interface Series {
   supporting: number[] // supporting node IDs (any Facet)
   places: number[] // Location node IDs
   secondary: number[] // up to two Secondary Facet keywords, ranked below the Primary
-  memberParts: number[] // part number of each member, in the same order as members
-  parts: SeriesPart[] // always at least part 1
+  memberParts: number[][] // 0.7.0: the Part ids each member is in (empty = "Not in a part"), same order as members
+  parts: SeriesPart[] // 0.7.0: the Part tree, depth first, siblings in order (may be empty)
   sites: number[] // 0.6.0: sites the Series is ticked for
   sitesLive: number[] // 0.6.0: sites the Series is live on
 }
@@ -398,6 +417,20 @@ export interface Feature {
   count: number
 }
 
+/** A Working group (0.7.0, stored in the library): a flat, temporary container for sorting photos. */
+export interface WorkingGroup {
+  id: number
+  code: string // G1, G2…
+  name: string
+  color: number // index into GROUP_PALETTE
+  createdAt: string
+  sortOrder: number
+  ids: number[]
+}
+
+/** Twelve clearly different colours for Working groups (0.7.0). */
+export const GROUP_PALETTE = ['#4f8ff7', '#e5484d', '#30a46c', '#f5a524', '#8e4ec6', '#12a594', '#e93d82', '#a18072', '#7ce2fe', '#c2da2b', '#ff8b3e', '#9ba1a6']
+
 export interface Snapshot {
   photos: PhotoRow[]
   trees: Tree[]
@@ -409,6 +442,7 @@ export interface Snapshot {
   settings: Settings
   sites: Site[]
   features: Feature[]
+  groups: WorkingGroup[]
   canUndo: string | null
   canRedo: string | null
 }
@@ -426,6 +460,7 @@ export interface Delta {
   settings?: Settings
   sites?: Site[]
   features?: Feature[]
+  groups?: WorkingGroup[]
   full?: boolean // the interface should reload everything
   canUndo: string | null
   canRedo: string | null

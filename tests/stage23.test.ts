@@ -200,14 +200,16 @@ describe('Series', () => {
     expect(C.readPhotos(lib, [s3.members[0]])[0].series).toContain(sid)
   })
 
-  it('needs a title unique among active Series, a Facet primary keyword, and a rationale for Theme', () => {
+  it('needs a title unique among active Series and a Facet primary keyword; a Theme rationale is only a warning (0.7.0)', () => {
     const harvest = C.readNodes(lib).find((n) => n.label === 'Cocoa harvesting')!.id
     expect(() => lib.action('x', (tx) => S.createSeries(tx, lib, { title: 'cocoa harvesting in trinidad', primaryNodeId: harvest, photoIds: [] }))).toThrow(/already has this title/)
     const trinidad = C.readNodes(lib).find((n) => n.label === 'Trinidad')!.id
-    expect(() => lib.action('x', (tx) => S.createSeries(tx, lib, { title: 'Somewhere', primaryNodeId: trinidad, photoIds: [] }))).toThrow(/five Facets/)
+    expect(() => lib.action('x', (tx) => S.createSeries(tx, lib, { title: 'Somewhere', primaryNodeId: trinidad, photoIds: [] }))).toThrow(/one of the Facets/)
     const heritage = C.readNodes(lib).find((n) => n.label === 'Heritage')!.id
-    expect(() => lib.action('x', (tx) => S.createSeries(tx, lib, { title: 'Heritage walk', primaryNodeId: heritage, photoIds: [] }))).toThrow(/rationale/)
-    lib.action('ok', (tx) => S.createSeries(tx, lib, { title: 'Heritage walk', primaryNodeId: heritage, themeRationale: 'Old buildings across years.', photoIds: [] }))
+    const hw = lib.action('ok', (tx) => S.createSeries(tx, lib, { title: 'Heritage walk', primaryNodeId: heritage, photoIds: [] })).value!
+    expect(S.themeRationaleMissing(lib, S.readSeriesFull(lib, [hw])[0])).toBe(true)
+    lib.action('ok', (tx) => S.updateSeries(tx, lib, hw, { themeRationale: 'Old buildings across years.' }))
+    expect(S.themeRationaleMissing(lib, S.readSeriesFull(lib, [hw])[0])).toBe(false)
   })
 
   it('warns on a near-identical Series and lets the user proceed', () => {

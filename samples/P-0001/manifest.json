@@ -1,6 +1,6 @@
 {
   "format": "facets-export/1",
-  "standard": "1.2",
+  "standard": "1.3",
   "publishId": "P-0001",
   "previousPublishId": null,
   "site": {
@@ -10,7 +10,7 @@
   },
   "app": {
     "name": "Facets",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "createdAt": "2026-12-04T09:00:00-04:00",
   "complete": true,
@@ -47,12 +47,12 @@
     "NRES-00005": "sha256:78dd556dac69edcf027297320afa08f82bf0c1acde249f0277b008248186f2b9"
   },
   "recordHashes": {
-    "photo:NRES-00001": "sha256:eb1957843366bc0bf0fd2f466e3706e0e9165f32657798aa68095facc91dc00f",
-    "photo:NRES-00002": "sha256:6e381e1931abe644f458c96ee1c57c49cdc7c4f0eb8c78fcd6604245d9bf264e",
-    "photo:NRES-00003": "sha256:237bc3abbd6ecdbd0cc1b8230b94343de0f6a181b74c2c543b87829c55385edd",
-    "photo:NRES-00004": "sha256:aaa8074b7af363bb84121b7a014415310a96f4dd9d346430c001198e070ce251",
+    "photo:NRES-00001": "sha256:e7e8feffbb2a7dbd92c0c0f79133c4228b960630519f3333a3095f4bfb309290",
+    "photo:NRES-00002": "sha256:e1a5805ac6ae17b845f30fdb4bb6eeef97f848c0f8486c48c1cbb4fbf7611bb5",
+    "photo:NRES-00003": "sha256:bf3add6a7d54c64446f6688c9c6a4f04c42ec63beb3714bdd47d5d627cd5c5fe",
+    "photo:NRES-00004": "sha256:db4f027edb658f82267362af7f1f4830991cedf25979fbe06de6d990157fd77c",
     "photo:NRES-00005": "sha256:b5ed7f62b65c90b930232b95acd1ef91e01785554cb7ed7aade7ad464ba60e0d",
-    "series:SER-000001": "sha256:195a834316ba4e792b1662cb1048d7cf0d619182c2b82cca5b7b9aa6b334a092"
+    "series:SER-000001": "sha256:3538e6acbcf11c526f2a95e0e6cd136644b191f43df66f7b97f79ee0315b324b"
   },
   "privacyAudit": {
     "passed": true,

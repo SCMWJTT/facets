@@ -8,8 +8,20 @@ import { Library } from '../db/library'
 import { readNodes, readPhotos, readTrees } from './catalog'
 import { readSeriesFull } from './series'
 import { seriesLabel } from '@shared/shortname'
+import type { Series } from '@shared/types'
 
 export const BACKUP_FORMAT = 'facets-backup/1'
+
+/** Names of the Parts a photo is in, as paths ("Hummingbirds › In flight"). */
+function partNames(s: Series, ids: number[]): string[] {
+  const by = new Map(s.parts.map((p) => [p.id, p]))
+  return ids.map((id) => {
+    const out: string[] = []
+    let p = by.get(id)
+    while (p && out.length < 5) { out.unshift(p.name); p = p.parentId !== null ? by.get(p.parentId) : undefined }
+    return out.join(' › ')
+  })
+}
 
 /** Tables that hold derived data: rebuilt automatically, never backed up. */
 const DERIVED = /^(sqlite_|photo_fts|photo_rtree|series_fts|node_closure)/
@@ -61,12 +73,12 @@ export function exportBackupJson(lib: Library, file: string, opts: { includeHist
   }
   const paths = nodePaths(lib)
   const series = readSeriesFull(lib)
-  const seriesOf = new Map<number, { series: string; part: number }[]>()
+  const seriesOf = new Map<number, { series: string; parts: string[] }[]>()
   for (const s of series)
     s.members.forEach((pid, i) => {
       let a = seriesOf.get(pid)
       if (!a) seriesOf.set(pid, (a = []))
-      a.push({ series: `${seriesLabel(s)} · ${s.title}`, part: s.memberParts[i] ?? 1 })
+      a.push({ series: `${seriesLabel(s)} · ${s.title}`, parts: partNames(s, s.memberParts[i] ?? []) })
     })
   const photos = readPhotos(lib)
   const doc = {
@@ -164,8 +176,8 @@ export function exportCsv(lib: Library, file: string, ids?: number[]): { file: s
     s.members.forEach((pid, i) => {
       let a = seriesOf.get(pid)
       if (!a) seriesOf.set(pid, (a = []))
-      const part = s.memberParts[i] ?? 1
-      a.push(`${seriesLabel(s)}${s.parts.length > 1 ? ` (part ${part})` : ''}`)
+      const parts = partNames(s, s.memberParts[i] ?? [])
+      a.push(`${seriesLabel(s)}${parts.length ? ` (${parts.join(', ')})` : ''}`)
     })
   const photos = readPhotos(lib, ids)
   const head = ['Filename', 'Photo ID', 'Title', 'Caption', 'Description', 'Alt text', 'Rating', 'Status', 'Captured', 'Latitude', 'Longitude', 'Location state', 'Shoot', 'Series', ...trees.map((t) => t.name), 'Full path']
