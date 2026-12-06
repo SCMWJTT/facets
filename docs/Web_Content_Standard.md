@@ -1,6 +1,6 @@
 # Facets Web Content Standard
 
-**Version 1.2, 3 December 2026.** Export format `facets-export/1`. Version 1.1 added the **image store** choice (section 7.1). Version 1.2 adds the site's **position accuracy and elevation** settings (section 4), camera details in images and sidecars (sections 7 and 8), **Feature tags** (section 6.8) and the duplicate check (section 5.3). All additive: a 1.0 or 1.1 site still works. © Cynmark Systems Limited.
+**Version 1.3, 6 December 2026.** Export format `facets-export/1`. Version 1.1 added the **image store** choice (section 7.1). Version 1.2 added the site's **position accuracy and elevation** settings (section 4), camera details in images and sidecars (sections 7 and 8), **Feature tags** (section 6.8) and the duplicate check (section 5.3). Version 1.3 adds the **Part tree** of a Series with names and write-ups (section 6.3), **photos in several Parts** (section 6.2) and **redirects for merged keywords** (section 6.7). All additive: a 1.0, 1.1 or 1.2 site still works. © Cynmark Systems Limited.
 
 This file is identical in two repositories: `SCMWJTT/facets` (the app that writes the content) and `SCMWJTT/photo` (Fotografia, the first site that reads it). If one copy changes, change the other in the same session.
 
@@ -26,7 +26,7 @@ It is the contract between a cataloguing app (Facets) and any website built to r
 | | **Albums** | **Series** | **Features** |
 |---|---|---|---|
 | In one line | Photos *sorted* by keyword | Photos *curated* into a story of a visit or subject | A topic *written* in depth |
-| What it is | Every Public node of a Facet tree that has published photos becomes an Album. Built automatically | An editorial collection made in Facets: title, summary, narrative, cover, featured photos, ordered members, parts (return visits), one Primary Facet | An article about a place, a thing or an activity, heavily written and illustrated, drawing on any Albums, Series, places and single photos |
+| What it is | Every Public node of a Facet tree that has published photos becomes an Album (keywords still waiting in Subject › Unsorted do not). Built automatically | An editorial collection made in Facets: title, summary, narrative, cover, featured photos, ordered members, a tree of named Parts with their own write-ups (1.3), one Primary Facet | An article about a place, a thing or an activity, heavily written and illustrated, drawing on any Albums, Series, places and single photos |
 | Made in | Facets (keywording) | Facets (Series editor) | The site repository (Markdown and illustration files), outside Facets |
 | Writing needed | None; the node's description becomes the Album introduction | Light: summary and narrative | Heavy |
 | Site pages | One page per Album, nested as the tree is | One page per Series, plus the **Atlas** | One page per Feature |
@@ -165,7 +165,7 @@ incoming/P-0007/
 ```json
 {
   "format": "facets-export/1",
-  "standard": "1.2",
+  "standard": "1.3",
   "publishId": "P-0007",
   "previousPublishId": "P-0006",
   "site": { "key": "fotografia", "name": "Fotografia", "url": "https://fotografia.cynmark.app" },
@@ -215,7 +215,7 @@ An array, ordered by Photo ID.
     "place": ["plc-0031"]
   },
   "location": "loc-0107",
-  "series": [{ "id": "SER-000014", "part": 1, "order": 3 }],
+  "series": [{ "id": "SER-000014", "part": 3, "parts": ["p3", "p7"], "order": 3 }],
   "features": [],
   "sortKey": "2026-02-18T09:14:22|ASHW-00001",
   "imageHash": "sha256:…"
@@ -224,7 +224,7 @@ An array, ordered by Photo ID.
 
 - `facets` holds only the **chosen** nodes per tree, Public only; ancestors are implied and found in `facets.json`. Trees the owner added appear under their own key.
 - `position` is `null` when no position may be published. Coordinates are already reduced (section 4).
-- `series` lists only eligible Series.
+- `series` lists only eligible Series. 1.3: `parts` lists every Part of that Series the photo is in (their `id`s; empty when it is in no Part). `part` is kept for 1.2 sites: the `no` of the first of those Parts in tree order, or the `no` of the "not in a part" entry (see 6.3).
 - Text fields use "Markdown-light": paragraphs separated by a blank line, `*italic*`, `**bold**`, links `[text](https://…)`. No HTML.
 
 ### 6.3 `series.json`
@@ -247,11 +247,17 @@ An array, ordered by Photo ID.
   "featured": ["ASHW-00004", "ASHW-00011"],
   "members": ["ASHW-00001", "ASHW-00004", "ASHW-00011"],
   "parts": [
-    { "no": 1, "label": "First visit", "notes": "", "representative": "ASHW-00004",
-      "members": ["ASHW-00001", "ASHW-00004"], "count": 2,
+    { "id": "p0", "parent": null, "name": "", "summary": "", "writeup": "", "order": 0, "depth": 0, "primary": null,
+      "no": 1, "label": "", "notes": "", "representative": "ASHW-00002", "members": ["ASHW-00002"], "count": 1,
       "position": { "lat": 10.72, "lon": -61.29 }, "dates": { "from": "2013-01-15", "to": "2013-01-15" } },
-    { "no": 2, "label": "2016 visit", "notes": "", "representative": "ASHW-00011",
-      "members": ["ASHW-00011"], "count": 1, "position": null, "dates": { "from": "2016-03-01", "to": "2016-03-01" } }
+    { "id": "p3", "parent": null, "name": "First visit", "summary": "January, in the dry season.", "writeup": "Markdown-light, may use # headings.",
+      "order": 1, "depth": 1, "primary": null,
+      "no": 3, "label": "First visit", "notes": "", "representative": "ASHW-00004",
+      "members": ["ASHW-00001", "ASHW-00004"], "count": 3,
+      "position": { "lat": 10.72, "lon": -61.29 }, "dates": { "from": "2013-01-15", "to": "2013-01-15" } },
+    { "id": "p7", "parent": "p3", "name": "Drying the beans", "summary": "", "writeup": "", "order": 1, "depth": 2, "primary": "act-0077",
+      "no": 7, "label": "Drying the beans", "notes": "", "representative": "ASHW-00011",
+      "members": ["ASHW-00004", "ASHW-00011"], "count": 2, "position": null, "dates": { "from": "2013-01-15", "to": "2013-01-15" } }
   ],
   "places": ["loc-0107"],
   "anchor": { "lat": 10.72, "lon": -61.29, "mode": "approximate" },
@@ -262,8 +268,16 @@ An array, ordered by Photo ID.
 }
 ```
 
-- `members` is the editorial order (capture time or manual, as set in Facets). Part `members` keep that order.
-- A part's `position` is its representative photo's published position, else the Series anchor (after precision), else `null`. **Atlas markers use part positions.**
+- `members` is the editorial order (capture time or manual, as set in Facets). All the Series' photos are listed here, whether or not they are in a Part.
+- **Part tree (1.3).** A Series has Parts up to three levels deep (Part › Sub-part › Sub-sub-part), each with a name and its own write-up. `parts` lists them depth first, siblings in order:
+  - `id` is `p<no>`, stable within the Series (never reused); `parent` is the parent Part's `id` or `null`; `depth` 1–3; `order` the place among its siblings (1 = first).
+  - `name`, `summary` (one or two sentences), `writeup` (Markdown-light), `primary` (optional: a Facet node id the Part is about, for Album links; `null` when none or not published).
+  - `members` lists the Part's **own** photos in the Part's order (not its sub-parts'); `count` includes its sub-parts' photos, each once. A photo can be in several Parts (section 6.2).
+  - `representative` is the Part's cover (chosen in Facets, else its first photo, own then sub-parts'); `position` is that photo's published position, else the Series anchor (after precision), else `null`.
+  - Parts with no published photo (also in their sub-parts) are left out.
+  - **Photos in no Part** come first as one entry with `id` `"p0"`, `depth` 0 and an empty name, when there are any. A Series with no Parts has only this entry, exactly like a one-part Series in 1.2.
+  - Kept for 1.2 sites: `no` (the Part's number; the "p0" entry has `no` 1, or 0 if a Part already uses 1), `label` (= `name`) and `notes` (always empty: Part notes are private and never published). A 1.2 site shows every entry as a part, so photos in no Part appear as its part 1.
+- **Atlas markers use part positions**: one marker per entry with a position.
 - `anchor` is `null` when the anchor is hidden or absent.
 
 ### 6.4 `facets.json`
@@ -302,6 +316,8 @@ Same shape as a node, tree `location`, with `position` (after the site's precisi
 ```
 
 Also lists renames: a Series whose slug changed appears with `"type": "slug"` and its old and new address.
+
+**Merged keywords (1.3).** When the owner merges one keyword into another in Facets after the site's last publish, the delivery lists it so the old Album address can redirect: `{ "type": "node", "id": "subj-0142", "into": "subj-0098" }`. The site looks up the old node's address in its previous `facets.json` and redirects it to the Album of `into`. A 1.2 site ignores this entry.
 
 ### 6.8 `features.json` (added in 1.2)
 
@@ -514,6 +530,7 @@ Features are files in the repository: they are covered by ordinary Git history a
 
 | Version | Date | Change |
 |---|---|---|
+| 1.3 | 6 Dec 2026 | Series Part tree (`parts[]` gains `id`, `parent`, `name`, `summary`, `writeup`, `order`, `depth`, `primary`; Part `members` are its own photos, `count` includes sub-parts; photos in no Part come first as entry `p0`; Part notes are never published); `photos.json` › `series[]` gains `parts`; `withdrawn.json` gains `"type": "node"` for merged keywords; Subject › Unsorted (keywords waiting to be sorted) is never published as an Album. All additive: 1.2 sites keep working |
 | 1.2 | 3 Dec 2026 | Position accuracy and elevation become site settings (full accuracy allowed; never inside image files); per-photo precision `site` / `approximate` / `hidden`; manifest `position`; camera details kept in images and added to sidecars; Feature tags (`features.json`, `photos.json` › `features`); duplicate check |
 | 1.1 | 3 Dec 2026 | Added the image store choice (section 7.1): images in a Cloudflare R2 bucket with versioned file names, uploaded by Facets; repository mode unchanged. New manifest fields `images.store`, `images.base`, `images.naming`; new setting in 10.1 |
 | 1.0 | 3 Dec 2026 | First version: three content types (Albums, Series, Features), the site tick, delivery by commit to `incoming/`, image sizes and public sidecars made by Facets, the ledger, rollback |

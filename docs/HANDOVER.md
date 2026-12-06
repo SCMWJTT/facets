@@ -2,7 +2,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-Last updated: 5 December 2026, after release **0.6.1** (Settings › Sites fix). The first real publish to Fotografia worked (5 Dec 2026). **Next: build 0.7 from `docs/Facets_0.7_Spec.md`** (Series and Parts tree, Working groups in the library, selection, title maker, Hierarchies module, standard 1.3).
+Last updated: 6 December 2026, after release **0.7.0** (Series and their Part tree, Working groups in the library, sticky selection, title maker, short context menus, Hierarchies module, Web Content Standard 1.3). **Next: the owner tests 0.7.0 on his library; then the Fotografia website session shows the Part tree (note in `SCMWJTT/photo/docs/HANDOVER.md`)**. Features (long-form, spec 0.7 §10) are the next generation.
 © Cynmark Systems Limited.
 
 ---
@@ -29,15 +29,16 @@ Last updated: 5 December 2026, after release **0.6.1** (Settings › Sites fix).
 | 0.3.0 | 23 Nov 2026 | Working groups (T001…), first Map module, pinnable/resizable Locate map, Series short names (`SER-12: Short`), Series line on tiles, icon bar filter |
 | 0.4.0 | 1 Dec 2026 | Place Facet (sixth), Series parts (return visits) with representative photos, Secondary Facets, Details tab, wide inspector, editing table with Excel copy/paste, Map "Series" view, tile indicator row, JSON backup and restore, CSV export, XMP sidecars |
 | 0.5.0 | 3 Dec 2026 | Owner's working notes: Series tab stays put (no swapping), large preview in Details, quick keywords, Select Inverse everywhere, table column resize + tick column, light grey theme, filmstrip option, Series module in three resizable panes, Settings as one fixed window (Appearance, Files and exports, Shortcuts), sidecar report |
+| 0.7.0 | 6 Dec 2026 | Built from `docs/Facets_0.7_Spec.md`: Series module with Structure (Part tree, three levels) over the photos and the normal inspector beside it; Parts with names, covers, summaries, write-ups; photos in several Parts (move/copy/take out); New (empty) Series; permanent Delete Series; short names to 30; Theme rationale a warning; title maker; publishing history per Series; Working groups in the library (G1…, twelve colours, dots on tiles); sticky selection; short context menus; Hierarchies module (Facets / Keywords / Places columns, Detail pane, cross-tree move, merge with redirects, delete, suggestions, Website view); Subject › Unsorted no longer published; library format 5; standard 1.3 in both repositories |
 | 0.6.1 | 5 Dec 2026 | Settings › Sites: fields save on leaving them, no look-alike example text, keys no longer wipe unsaved edits, name and key editable until the first publish, **Use Fotografia's values**, wider window. Cause of the "Fotographia" problem: the name typed at Add site became the name and key, the grey examples looked like stored values, and edits needed a Save button |
 | 0.6.0 | 4 Dec 2026 | Publishing to websites, complete: Publish module (summary, New/Changed/Removed/Blocked/Warnings, note, Publish, Save to folder), checks incl. duplicates, privacy audit, image sizes with cache, public sidecars, R2 upload, one GitHub commit, watching the site, history, rollback trigger, Remove images now, Check a delivery, Feature tags, status-bar progress |
 | 0.6.0-a | 3 Dec 2026 | Websites, test build 1: library format 4; Settings › Sites (presets, accuracy, elevation, R2 image store, encrypted keys), Test connection (GitHub + R2), What's on the site; the site tick on Series, photos and Sets; globe icon and icon-bar filters; Websites section in the navigator. Released as a GitHub pre-release |
 
 All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.5.0`, then `v0.6.0-a` (pre-release) and `v0.6.0`; the workflow marks any version with a hyphen as pre-release).
 
-**Agreed next build: 0.6.0, publishing to websites** (stage 7 in the brief), fully specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md`. See section 10.
+Publishing to websites (0.6.0) is specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md` (now 1.3); 0.7.0 in `docs/Facets_0.7_Spec.md`. See section 10.
 
-Tests: **83 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **103 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -109,7 +110,8 @@ Claude-Session: <the current session link>
 | | `src/main/db/schema.ts` | `MIGRATIONS[]` (one SQL string per library format version) and `SCHEMA_VERSION` |
 | | `src/main/db/library.ts` | Open/create/upgrade, Legend-library refusal, locking, backups, `action()` with persistent undo/redo, default settings |
 | | `src/main/services/catalog.ts` | Photos, trees, nodes, Sets, Shoots, field edits, positions, default trees (`FACET_TREES`), shoot proposals |
-| | `src/main/services/series.ts` | Series: IDs, short names, members, parts, featured, supporting/secondary, places, overlap warnings, registry |
+| | `src/main/services/series.ts` | Series: IDs, short names, members, the Part tree (create, move, delete, add/take out/move photos, reorder), delete Series, duplicate structure, featured, supporting/secondary, places, overlap warnings, registry, publishing history |
+| | `src/main/services/groups.ts` | Working groups (0.7.0): read, create (code, colour), add/remove, rename/colour, delete, `nextGroupColor`, `importLegacyGroups` |
 | | `src/main/services/taxonomy.ts` | Tree JSON import/export, cross-references, tidy report |
 | | `src/main/services/importer.ts` | Folder import, re-read metadata, Filter manifest |
 | | `src/main/services/thumbs.ts` | Thumbnail queue (grid and preview sizes) |
@@ -119,12 +121,13 @@ Claude-Session: <the current session link>
 | Shared | `src/shared/types.ts` | All shared types (`PhotoRow`, `Series`, `SeriesPart`, `Tree`, `TNode`, `PHOTO_FIELDS`, `LOCATION_STATES`…) |
 | | `src/shared/shortname.ts` | Series short names, `seriesNumber`, `seriesLabel` ("SER-12: Short") |
 | | `src/shared/naming.ts` | Slugs and naming helpers |
+| | `src/shared/similar.ts` | Keyword suggestions (0.7.0): `similarity` (case, plurals, spelling distance) |
 | Renderer | `src/renderer/src/store.ts` | zustand store: data snapshot, source, filters, selection, UI prefs (`facets.ui` in localStorage, `prefsVer` 4), working groups |
 | | `logic.ts` | Filtering (`filterPhotos`, `useVisible`), context (`useCtx`), tile icons (`TILE_ICONS`, `iconHit`), required-field checks |
 | | `commands.ts` | Menu/keyboard commands (selection, Sets, Shoots, Series, working groups, backups, sidecars) |
 | | `paste.ts` | Editing-table columns, Excel clipboard parsing, paste plan (pure, tested) |
 | | `App.tsx` | Title bar, modules, keyboard shortcuts, workspace layout, splitters |
-| | `components/*` | `LibraryView` (grid, single view, tiles, icon bar), `EditTable`, `Navigator`, `Inspector`, `SeriesEditor` (+ `PhotoSeriesTab`), `SeriesWorkspace`, `MapView` (Map module), `MapPanel` (small Locate map), `Explorer` (Hierarchies), `Registry`, `MenuBar`, `Dialogs`, `Dialogs2`, `NodePicker`, `Icon`, `ui` (menus, prompts, Dialog), `StatusBar`, `Welcome` |
+| | `components/*` | `LibraryView` (grid, single view, tiles, icon bar), `EditTable`, `Navigator`, `Inspector` (also inside the Series module, with `TitleMaker`), `SeriesEditor` (+ `PartEditor`, `PhotoSeriesTab`, `deleteSeries`, `partTreeMenu`), `SeriesWorkspace` (list, `Structure`, `SeriesPhotos`), `MapView` (Map module), `MapPanel` (small Locate map), `Explorer` (Hierarchies: `Structures`, `Column`, `KeywordPicker`, `DetailPane`, Cross view, Tidy-up), `Registry`, `MenuBar`, `Dialogs`, `Dialogs2`, `NodePicker`, `Icon`, `ui` (menus, prompts, Dialog), `StatusBar`, `Welcome` |
 | | `styles.css` | All styling (Legend's design tokens; 0.3.0 and 0.4.0 blocks at the end) |
 
 ### 4.2 How a change flows
@@ -136,7 +139,7 @@ Claude-Session: <the current session link>
 ### 4.3 Library and settings
 - A library is a folder `Name.facetslib/` holding `library.sqlite`, `thumbs/`, `backups/`, `logs/`, `exports/`.
 - `meta.format = 'facets-library/1'`, `meta.library_id` (uuid), `meta.schema_version`.
-- App settings: `%APPDATA%\Facets\`. Interface preferences: `localStorage['facets.ui']`. Working groups: `localStorage['facets.groups.<library path>']` (per computer, not in the library).
+- App settings: `%APPDATA%\Facets\`. Interface preferences: `localStorage['facets.ui']` (`prefsVer` 6). Working groups: in the library since 0.7.0 (format 5); the old per-computer copy `localStorage['facets.groups.<library path>']` is moved in once on the first open and kept aside as `….moved-0.7`.
 - Legend libraries are refused before any write (`Library.isLegend`).
 
 ### 4.4 Library format versions (migrations only add)
@@ -146,7 +149,8 @@ Claude-Session: <the current session link>
 | 2 | 0.3.0 | `series.short_name` (existing Series get one on upgrade) |
 | 3 | 0.4.0 | `series_parts` table; `series_members.part_no` (default 1) |
 | 4 | 0.6.0-a | `photo_sites` / `series_sites` gain `ticked`, `live_hash`, (`live_image_hash`), `live_publish`; new `publishes`, `publish_items`, `features`, `photo_features` |
-Also on open: missing Facet trees are added (`addMissingFacets`, used for Place). Tests cover upgrading format 1 → 3.
+| 5 | 0.7.0 | `series_parts` gains `parent_id`, `sort_order`, `summary`, `writeup`, `date_label`, `primary_node_id`, `deleted`; new `series_part_members`; `series.deleted`; new `working_groups`, `working_group_members`; `nodes.merged_into`, `merged_at`. Old parts converted once by `migratePartsV5` (library.ts); `series_members.part_no` stays but is no longer used |
+Also on open: missing Facet trees are added (`addMissingFacets`, used for Place), and Series deleted in an earlier session have their links cleared (`purgeDeletedSeries`; the Series row stays, deleted and retired, for the registry and redirects). Tests cover upgrading formats 1, 3 and 4 to 5.
 
 Tables: `meta settings photos photo_fts photo_rtree shoots series series_members series_featured series_nodes series_places series_fts series_parts trees nodes node_closure node_xrefs photo_nodes sets set_members saved_views palettes palette_buttons sites photo_sites series_sites id_registry series_registry name_history aliases imports exports operations changes ai_batches ai_proposals progress`. Tables for Palettes, sites, AI and progress exist but are not used yet.
 
@@ -172,15 +176,16 @@ Tables: `meta settings photos photo_fts photo_rtree shoots series series_members
 
 ### 5.2 Series
 - Each Series has exactly one **Primary Facet** keyword (its home; "This Series exists mainly to document ___"), up to **two Secondary Facets** (0.4.0; stored as `series_nodes.role = 'secondary'`), and any number of supporting keywords.
-- **Short name** (0.3.0): unique among live Series, at most 10 characters, suggested from the title, editable. Displayed everywhere as **`SER-12: Short`** (number from the `SER-000012` ID). The full ID never changes.
-- **Parts** (0.4.0): a return visit is Part 2, 3… of the same Series. Parts need not share a place. Each part has a label, notes and a **representative photo** (`series_parts.cover_photo_id`; defaults to the first member of the part). Part 1 always exists. Removing a part moves its photos back to Part 1.
+- **Short name** (0.3.0): unique among live Series, at most **30** characters since 0.7.0 (suggestions stay about 12), suggested from the title, editable. Displayed everywhere as **`SER-12: Short`** (number from the `SER-000012` ID). The full ID never changes.
+- **Parts** (0.7.0, replaces the 0.4.0 numbered parts): a tree of named Parts up to three levels below the Series (`PART_MAX_DEPTH`). New Parts go to the top of their level. Each Part has a name, cover (chosen, else its first photo, own then sub-parts'), summary, write-up, date label, private notes and an optional Primary Facet keyword. `part_no` is a stable number, never reused (deleted Parts are kept with `deleted = 1`; new Parts start at 2 so that 1 can stand for "not in a part" on 1.2 sites). Photos added to a Series are "Not in a part"; a photo can be in several Parts (`series_part_members`, own order per Part). Out of the Series = out of every Part. Deleting a Part: its photos go to the parent Part (or stay in the Series), its sub-parts move up into its place. In `Series`: `parts` (depth first), `memberParts[i]` = the Part ids of member i.
+- **Delete Series** (0.7.0): `series.deleted = 1` and `retired = 1` in one undoable step; on the next open the links are cleared (`purgeDeletedSeries`), the registry shows it as deleted, the ID is never reused. If it was live, the next publish withdraws it with a redirect.
 - Cover photo, featured photos (max 12), manual or capture-time member order, places, anchor, privacy, summary/narrative, slug (follows title until frozen), name history, overlap warning (> 80 % shared members + same primary or similar title).
 - **Navigator:** a flat list in number order, `SER-12  Short` (the Facet grouping was removed at the owner's request; it looked too complicated). The **Series module** (0.5.0) does group them by Primary Facet, with rich rows.
 
 ### 5.3 Other concepts
 - **Sets:** saved working scopes (Set state remembered; duplicate, replace, archive).
 - **Shoots:** capture provenance, codes like `MALM`; propose Shoots by time gap and distance.
-- **Working groups** (0.3.0): quick temporary selections T001, T002… (Ctrl+T), shown in the navigator, used as the main or secondary layers on the Map; can be saved as a Set. Stored per computer.
+- **Working groups** (0.7.0 form): flat, temporary sorting containers in the library, codes G1, G2…, each with one of twelve colours (`GROUP_PALETTE`; lowest unused, repeating only past twelve). Membership is not content (no modified-time change). Thumbnails show one dot per group (up to four, then +n). Used as Map layers and as a source; Make a Series from a group; "Take these n photos out of the group" offer; empty group offers to delete itself.
 - **Domains:** public / private / internal on keyword assignments. Lightroom keywords arrive as Internal (dashed chips). "Promote to Public" is still to come (stage 7).
 - **Location states:** known, missing GPS, intentionally unknown/hidden/not kept.
 
@@ -237,6 +242,7 @@ Tables: `meta settings photos photo_fts photo_rtree shoots series series_members
 
 | Date | Decision |
 |---|---|
+| 6 Dec 2026 | **0.7.0 built from `docs/Facets_0.7_Spec.md`** (spec decisions in its §11). Build-session choices, for the owner to confirm in use: (1) Subject › Unsorted is **not published** as Albums (it is "not yet in the structure"); (2) moving a keyword into another tree **keeps its public ID** (the prefix shows where it came from) and makes its Internal Lightroom tags Public when it lands in a Facet; (3) the photos in no Part go first as entry `p0` in a delivery (a 1.2 site shows them as part 1); (4) keyword suggestions: four letters or fewer must match exactly, five or six may differ by one letter, longer by two; (5) a photo whose only keywords are unsorted counts in Needs attention; (6) Part notes are never published (1.2 sent them) |
 | 3 Dec 2026 (pm) | **Standard 1.2** (both repositories): position accuracy and elevation are **site settings**; Fotografia publishes full accuracy (6 decimals) and elevation; never GPS inside image files; camera details kept in images and sidecars; Feature tags (`features.json`); duplicate warning. Per-photo precision is Site setting / Approximate / Hidden (`exact` and `rounded` both mean "site setting") |
 | 3 Dec 2026 (pm) | **Images in Cloudflare R2 from the first publish** (photo docs/07), versioned names; R2 moved into 0.6.0 |
 | 3 Dec 2026 (pm) | Facets reads what is on the site from GitHub (no local copy); direct commit, no pull requests; image sizes are per-site presets; Series need only be Public to tick (no shortcut); sites added by the owner (nothing seeded); keys in Facets' settings on the PC |
@@ -327,9 +333,18 @@ The Fotografia site is **not built yet** (no code, no Cloudflare project). Facet
 
 **Next:** the Fotografia site session (photo docs/06), so deliveries are processed instead of waiting; then the owner's findings from real publishing.
 
-### 10.2 Next: 0.7
+### 10.2 0.7.0 (6 Dec 2026): built
 
-The owner's notes after the first real publish were discussed and settled on 5 Dec 2026. **`docs/Facets_0.7_Spec.md` is the brief for the next session** (its section 0 says what the session does). Key decisions: Working groups stay flat (no sub-groups); Series have Parts up to three levels deep, named not numbered, newest on top; a photo can be in several Parts; permanent Delete Series; Facet and keyword hierarchies in 0.7 (the website's Albums depend on them); Features move to the next generation.
+Built in one session from **`docs/Facets_0.7_Spec.md`**, released as `Facets-Setup-0.7.0.exe` (stages A–D of its §9). Tests: `tests/v070.test.ts` (18: Parts depth, several Parts, move/copy/take out, delete Part, delete Series, rules, title maker, group colours and migration, keyword path/move/merge/delete, suggestions, Website view, format 5 upgrade, 1.3 records) and `tests/v070store.test.ts` (sticky selection). Screens checked by screenshots: Series module (Part and Series focus), Library with group dots and the short menus (also in a group view with the take-out bar), Hierarchies (three columns, Detail pane, Place under… picker, Website view).
+
+Standard 1.3 is in both repositories; `samples/` regenerated (a Part tree with a sub-part and a photo in two Parts) and copied to `SCMWJTT/photo/samples/`; the unchanged site passes its tests and sample build with them. A note for the website session is in `SCMWJTT/photo/docs/HANDOVER.md` §7.
+
+### 10.3 Next
+
+1. The owner tries 0.7.0 on his library: first open converts the parts and moves his working groups in (a backup is made first). Collect his notes.
+2. Fotografia website session: show the Part tree on the Series page, use `series[].parts`, add the `node` redirects (photo HANDOVER §7).
+3. Next generation: **Features** (spec 0.7 §10), after the Atlas, Gallery and keywording are right on the website.
+4. Still open from the brief: Legend import (stage 4), Palettes (stage 5), Map additions (stage 6), AI exchange (stage 8), history revert (stage 9).
 
 Sandbox note: `safeStorage` is not available under xvfb, so keys cannot be saved in screenshots; on Windows it uses DPAPI.
 
@@ -338,10 +353,10 @@ Sandbox note: `safeStorage` is not available under xvfb, so keys cannot be saved
 ## 11. Known limitations and loose ends
 
 - Map tiles need an internet connection (street and satellite). Offline, markers still show.
-- Working groups live on one computer (localStorage), not in the library or backups.
 - The editing table cannot edit keywords or status (use Details); status may be made editable once Ready checks exist.
 - `Inspector.tsx` still contains the old `History` component (unused since the tab was removed); remove or reuse in stage 9.
-- The Series module has no inspector, so individual photo fields are edited back in the Library (double-click a photo there, or "Show in Library").
+- Series module: the photos pane is a plain grid (not virtualised); fine for Series of a few thousand photos. Reordering by drag works within a Part (own photos) or the whole Series.
+- Hierarchies: Expand all opens every keyword of the column; very large Lightroom trees are best explored with the search box.
 - In the Map module Ctrl+A now selects the map's main layer (fixed in 0.5.0).
 - The 100,000-photo targets (§30) have been tested for import/filter (`tests/scale.test.ts`) but not for the Map module.
 - Restore keeps the backup's `library_id`; opening the original and the restored library at the same time is allowed (they are separate folders).
@@ -362,6 +377,8 @@ Sandbox note: `safeStorage` is not available under xvfb, so keys cannot be saved
 | `tests/paste.test.ts` (3) | Excel clipboard parsing, Filename matching, unmatched/ignored/invalid handling, fill-down |
 | `tests/v050.test.ts` (3) | Quick keywords (cleaning, Subject › Unsorted, reuse, undo); sidecar report folders and failures |
 | `tests/v060.test.ts` (16) | Eligibility, positions (full, 3 decimals, approximate, private place), determinism, differences and withdrawals, Feature tags, image cache and metadata (camera kept, no GPS or serials), delivery and sidecars, privacy audit, repository-store delivery and Check a delivery (also a tampered one), publishing against a fake GitHub + R2 (waiting, live, refused, failed upload, branch moved, Save to folder, Remove images now, rollback dispatch) |
+| `tests/v070.test.ts` (18) | Series Parts (depth, top of level, numbers never reused, several Parts, move/copy/take out, delete Part), new empty Series, Delete Series (undo, purge on reopen, ID kept), short names 30, Theme warning, title maker, Working group colours and legacy import, keyword path/move across trees/merge/delete, suggestions, Website view = delivery counts (Unsorted not published), format 4 → 5 upgrade with parts, standard 1.3 records and node redirects |
+| `tests/v070store.test.ts` (2) | Sticky selection at store level |
 | `tests/v060a.test.ts` (13) | Format 3 → 4 upgrade; sites (defaults, presets, accuracy, key frozen after publish, undo); ticks on photos, Series (Public only), Sets, retired sites; ticking is not an edit; changed since publish; key store; SigV4 example; R2 test with a fake bucket; GitHub test and site contents against a fake server |
 
 Rule: every new feature that touches the data gets a test; every new library format gets an upgrade test from format 1.
