@@ -2,7 +2,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-Last updated: 5 December 2026, after release **0.6.1** (Settings › Sites fix). Next: the owner's first real publish, then the 0.7 requirements (Series/Parts tree, Working groups, selection, title maker; see §10.2).
+Last updated: 5 December 2026, after release **0.6.1** (Settings › Sites fix). The first real publish to Fotografia worked (5 Dec 2026). **Next: build 0.7 from `docs/Facets_0.7_Spec.md`** (Series and Parts tree, Working groups in the library, selection, title maker, Hierarchies module, standard 1.3).
 © Cynmark Systems Limited.
 
 ---
@@ -327,15 +327,9 @@ The Fotografia site is **not built yet** (no code, no Cloudflare project). Facet
 
 **Next:** the Fotografia site session (photo docs/06), so deliveries are processed instead of waiting; then the owner's findings from real publishing.
 
-### 10.2 The owner's notes after testing 0.6.0 (5 Dec 2026), for 0.7
+### 10.2 Next: 0.7
 
-Discussed, not yet settled; to be written up as `docs/Facets_0.7_Requirements.md` after the owner's first real publish:
-- **Series and Parts:** parts as a tree (named, no numbers, newest on top, own cover and write-up, drag to reorder keeping children); the Series module shows the tree with covers; photos land in the Series' outer container, then multi-select and move/copy into parts; Select all/none; New empty Series; Delete (never published) vs Retire (published); longer short name; "Series: None" not orange; editing works on the part in focus; inspectors (Details, Locate…) available in the Series module; a **title maker** in Details ("Pelicans at Crown Point" with optional numbering); publishing history per Series and part.
-- **Working groups:** a colour each, a small dot per group on the thumbnail (replacing the tick mark); sub-groups; **Make Series from group** (sub-groups become parts), optionally removing moved photos and deleting empty groups; context menus.
-- **Selection:** sticky across views and modules; clear Select none.
-- **Facets and hierarchies (0.8):** one page with Facet, Keyword and Location structures side by side (merge, move, delete); a review list for unassigned (grey) keywords; "Theme needs a rationale" becomes a warning.
-- **Features (later):** Features tab, grouped by Facet, text-driven (title, blurb, three heading levels), images tagged to sections with captions, other media as linked objects.
-- Open questions put to the owner: part depth (three levels?), the same photo in two parts of one Series (changes the standard), Make Series from group, delete vs retire, the 0.7/0.8 split.
+The owner's notes after the first real publish were discussed and settled on 5 Dec 2026. **`docs/Facets_0.7_Spec.md` is the brief for the next session** (its section 0 says what the session does). Key decisions: Working groups stay flat (no sub-groups); Series have Parts up to three levels deep, named not numbered, newest on top; a photo can be in several Parts; permanent Delete Series; Facet and keyword hierarchies in 0.7 (the website's Albums depend on them); Features move to the next generation.
 
 Sandbox note: `safeStorage` is not available under xvfb, so keys cannot be saved in screenshots; on Windows it uses DPAPI.
 
