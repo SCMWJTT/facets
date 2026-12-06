@@ -217,8 +217,30 @@ export function locationDecided(p: PhotoRow): boolean {
 }
 
 /** Required fields for Ready (the amber dot-ring marker on thumbnails lists them). */
-export function missingRequired(p: PhotoRow, _ctx?: Ctx): string[] {
+/** 0.7.0: keywords not yet in the Facet structure (keyword trees and Subject › Unsorted), per ctx. */
+const looseCache = new WeakMap<Ctx, Set<number>>()
+export function looseNodes(ctx: Ctx): Set<number> {
+  let s = looseCache.get(ctx)
+  if (s) return s
+  s = new Set<number>()
+  const kw = new Set(ctx.trees.filter((t) => t.kind === 'legacy').map((t) => t.id))
+  const subj = ctx.hByKey.get('subject')
+  const uns = subj ? (ctx.children.get(`${subj.id}:0`) ?? []).find((n) => n.label.toLowerCase() === 'unsorted') : undefined
+  const under = uns ? descendants(uns.id, ctx) : new Set<number>()
+  for (const n of ctx.nodeById.values()) if (kw.has(n.treeId) || under.has(n.id)) s.add(n.id)
+  looseCache.set(ctx, s)
+  return s
+}
+
+export function missingRequired(p: PhotoRow, ctx?: Ctx): string[] {
   const out: string[] = []
+  // A photo whose only keywords are not yet in a Facet counts as not classified (0.7.0).
+  if (ctx && p.nodes.length) {
+    const loose = looseNodes(ctx)
+    const loc = ctx.hByKey.get('location')?.id
+    const kws = p.nodes.filter((id) => ctx.nodeById.get(id)?.treeId !== loc)
+    if (kws.length && kws.every((id) => loose.has(id))) out.push('a Facet keyword (only unsorted keywords)')
+  }
   if (p.shootId === null) out.push('Shoot')
   if (!p.publicId) out.push('Photo ID')
   if (!p.title.trim()) out.push('title')

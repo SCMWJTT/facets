@@ -7,7 +7,7 @@ import type { Series, Tree, WorkingGroup } from '@shared/types'
 import { GROUP_PALETTE } from '@shared/types'
 import { deleteSeries } from './SeriesEditor'
 import { Icon, facetColor, treeIcon } from './Icon'
-import { openMenu, prompt, confirm, type MenuItem } from './ui'
+import { openMenu, openMenuAt, prompt, confirm, type MenuItem } from './ui'
 import * as cmd from '../commands'
 
 export const DRAG_TYPE = 'application/x-facets-photos'
@@ -110,7 +110,7 @@ function Item({
   )
 }
 
-function Section({ id, title, children, onAdd, addTitle }: { id: string; title: string; children: ReactNode; onAdd?: () => void; addTitle?: string }) {
+function Section({ id, title, children, onAdd, addTitle }: { id: string; title: string; children: ReactNode; onAdd?: (el: HTMLElement) => void; addTitle?: string }) {
   const closed = useStore((s) => !!s.ui.navCollapsed[`sec:${id}`])
   const setUi = useStore((s) => s.setUi)
   const toggle = (): void => setUi({ navCollapsed: { ...useStore.getState().ui.navCollapsed, [`sec:${id}`]: !closed } })
@@ -120,7 +120,7 @@ function Section({ id, title, children, onAdd, addTitle }: { id: string; title: 
         <span className="caret"><Icon name="down" size={11} stroke={2} /></span>
         {title}
         {onAdd && (
-          <button className="iconbtn add" style={{ width: 22, height: 22 }} title={addTitle} onClick={(e) => { e.stopPropagation(); onAdd() }}>
+          <button className="iconbtn add" style={{ width: 22, height: 22 }} title={addTitle} onClick={(e) => { e.stopPropagation(); onAdd(e.currentTarget) }}>
             <Icon name="plus" size={13} />
           </button>
         )}
@@ -308,7 +308,11 @@ export function Navigator() {
         ))}
       </Section>
 
-      <Section id="series" title="Series" onAdd={() => cmd.newSeries()} addTitle="New Series from selection (Ctrl+Shift+N)">
+      <Section id="series" title="Series" addTitle="New Series"
+        onAdd={(el) => openMenuAt(el, [
+          { label: 'New Series (empty)', icon: 'plus', onClick: () => void cmd.newEmptySeries() },
+          { label: 'New Series from the selected photos…', icon: 'series', key: 'Ctrl+Shift+N', disabled: !useStore.getState().selected.size, onClick: () => cmd.newSeries() }
+        ])}>
         {series.length === 0 && quiet('Select photos, then New Series (Ctrl+Shift+N)')}
         {[...series].sort((a, b) => a.publicId.localeCompare(b.publicId)).map((x) => <SeriesItem key={x.id} x={x} n={counts.ser.get(x.id) ?? 0} depth={0} />)}
       </Section>

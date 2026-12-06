@@ -46,7 +46,7 @@ export function NewSeriesDialog({ close, ids }: { close: () => void; ids: number
   }
   const nodeTree = node !== null ? ctx.trees.find((t) => t.id === ctx.nodeById.get(node)?.treeId) : undefined
   const isTheme = nodeTree?.key === 'theme'
-  const ok = !!title.trim() && !titleClash && !!short.trim() && short.trim().length <= SHORT_MAX && !shortClash && (!isTheme || !!rationale.trim())
+  const ok = !!title.trim() && !titleClash && !!short.trim() && short.trim().length <= SHORT_MAX && !shortClash
   const create = async (): Promise<void> => {
     setBusy(true)
     const r = await act('createSeries', { title: title.trim(), shortName: short.trim(), primaryNodeId: node, themeRationale: rationale, summary, photoIds: ids })
@@ -54,6 +54,8 @@ export function NewSeriesDialog({ close, ids }: { close: () => void; ids: number
     if (r?.ok) {
       close()
       cmd.openSeriesModule(r.data as number)
+      const src = useStore.getState().source
+      if (src.kind === 'group') cmd.offerTakeOut(src.code, ids)
     }
   }
   return (
@@ -87,7 +89,7 @@ export function NewSeriesDialog({ close, ids }: { close: () => void; ids: number
       </div>
       {isTheme && (
         <div>
-          <div className="label">Theme rationale <span className="hint">required for Theme</span></div>
+          <div className="label">Theme rationale <span className="hint">recommended for Theme; can be written later</span></div>
           <textarea className="field" rows={2} value={rationale} onChange={(e) => setRationale(e.target.value)} placeholder="One or two sentences on why these photos express this idea." />
         </div>
       )}

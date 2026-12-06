@@ -200,13 +200,16 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
   const included = new Set(facetTrees.filter((t) => !site.trees.length || site.trees.includes(t.key)).map((t) => t.id))
   const locationTree = trees.find((t) => t.kind === 'location' && !t.archived) ?? null
 
-  // A node is Public when it and every ancestor are Public and not retired.
+  // A node is Public when it and every ancestor are Public and not retired. 0.7.0: Subject › Unsorted (quick keywords and
+  // flat Lightroom keywords waiting to be sorted) is not part of the published structure.
+  const subjTree = trees.find((t) => t.key === 'subject')
+  const unsorted = subjTree ? allNodes.find((n) => n.treeId === subjTree.id && n.parentId === null && n.label.toLowerCase() === 'unsorted' && !n.mergedInto) : undefined
   const memo = new Map<number, boolean>()
   const isPublicNode = (id: number): boolean => {
     if (memo.has(id)) return memo.get(id)!
     const n = nodes.get(id)
     let ok = false
-    if (n && !n.retired) {
+    if (n && !n.retired && n.id !== unsorted?.id) {
       const t = treeById.get(n.treeId)
       const dom = n.domain || t?.domainDefault || 'public'
       ok = dom === 'public' && !!t && !t.archived && (n.parentId === null || isPublicNode(n.parentId))

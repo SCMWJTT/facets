@@ -1194,3 +1194,47 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .title-maker { background: var(--bg2); border-radius: 8px; padding: 8px 10px; margin-top: -4px; }
 .btn.danger { color: var(--bad); }
 .btn.danger:hover { background: rgba(184, 68, 58, .15); }
+
+/* Hierarchies 0.7.0: all structures side by side */
+.hier { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg0); }
+.hier-tabs { display: flex; gap: 2px; padding: 6px 10px 0; }
+.hier-tabs button { border: 0; background: none; color: var(--text3); padding: 6px 14px; border-radius: 8px 8px 0 0; cursor: pointer; font: inherit; font-size: 13px; }
+.hier-tabs button.on { background: var(--bg1); color: var(--text); font-weight: 600; }
+.hier-tabs button:hover:not(.on) { color: var(--text); }
+.hier-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg1); flex-wrap: wrap; }
+.hier-bar .seg button { display: inline-flex; align-items: center; gap: 4px; }
+.hier-cols { flex: 1; min-height: 0; display: flex; gap: 0; padding-top: 2px; }
+.hier-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg1); border-radius: 10px 10px 0 0; flex: none; }
+.hc-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px 2px; font-size: 13.5px; }
+.hc-hint { font-size: 11.5px; padding: 0 12px 6px; }
+.hc-scroll { flex: 1; overflow: auto; padding: 0 6px 24px; outline: none; }
+.hc-tree { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px; margin-top: 6px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 12.5px; position: sticky; top: 0; background: var(--bg1); z-index: 1; }
+.hc-tree .lbl { color: var(--text); }
+.hc-tree .tw { width: 14px; display: grid; place-items: center; color: var(--text4); }
+.hc-tree:hover { background: var(--bg2); }
+.hc-tree.drop-in { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-ring); }
+.hier-col.grey .tree-row .lbl { color: var(--text3); }
+.hier-col.grey .tree-row.on .lbl { color: var(--text); }
+.hier-col .tree-row { position: relative; }
+.tree-row.focus { box-shadow: inset 3px 0 0 var(--blue); }
+.tree-row.faint .lbl { opacity: .5; }
+.tree-row.drop-after::after { content: ''; position: absolute; left: calc(6px + var(--d) * 16px); right: 8px; bottom: -1px; height: 2px; background: var(--accent); border-radius: 2px; }
+.tree-row .sn { color: var(--blue); }
+.tree-row .nodesc { color: var(--warn); display: grid; }
+.tree-row .dom { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.tree-row .dom.private { background: var(--d-private); }
+.tree-row .dom.internal { border: 1.5px dashed var(--d-internal); }
+.unplaced-head { margin: 0 10px 6px; border: 0; background: var(--accent-soft); color: var(--text); border-radius: 7px; padding: 6px 10px; text-align: left; cursor: pointer; font: inherit; font-size: 12px; }
+.unplaced-head.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.hier-detail { flex: none; min-width: 300px; display: flex; flex-direction: column; min-height: 0; }
+.hier-detail > section { background: var(--bg1); border-radius: 10px 10px 0 0; flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.hier-detail .insp-body { overflow: visible; }
+.explorer.one { grid-template-columns: 1fr; flex: 1; min-height: 0; }
+.explorer.one > section { border-radius: 10px 10px 0 0; }
+.part-cover.small { width: 84px; height: 63px; }
+.kp .kp-list { max-height: 50vh; overflow: auto; margin: 6px 0 10px; }
+.kp-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.kp-row:hover { background: var(--bg3); }
+.kp-tag { font-size: 10.5px; color: var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 0 7px; }
+.sm-label { white-space: nowrap; overflow: hidden; }
+.sm-label .mono { flex: none; }

@@ -377,6 +377,11 @@ describe('Keyword hierarchies', () => {
     expect([hbView.photoCount, hbView.seriesCount]).toEqual([2, 1])
     expect(v.nodes.find((n) => n.nodeId === birds)!.photoCount).toBe(3)
     expect([v.photos, v.series]).toEqual([3, 1])
+    // Subject › Unsorted is waiting to be sorted: never an Album on the website.
+    act(lib, (tx) => C.addQuickKeywords(tx, lib, [ids[3]], ['Heron']))
+    const v2 = websiteView(lib, W.readSites(lib)[0])
+    expect(v2.nodes.some((n) => n.label === 'Unsorted' || n.label === 'Heron')).toBe(false)
+    expect(v2.photos).toBe(3)
   })
 })
 
