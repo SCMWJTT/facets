@@ -819,3 +819,27 @@ export function seriesHistory(lib: Library, sid: number): { at: string; label: s
     newValue: r.tbl === 'series' ? parse(r.new_value) : null
   }))
 }
+
+/**
+ * Publishing history of a Series per website (0.7.0, spec 2.6), from publishes and publish_items:
+ * when it first went live and the last publish that changed it. Parts show the Series' history.
+ */
+export function seriesPublishHistory(lib: Library, sid: number): { siteId: number; since: string | null; lastChanged: string | null; removed: string | null }[] {
+  const pub = lib.db.prepare('SELECT public_id FROM series WHERE id = ?').get(sid) as { public_id: string } | undefined
+  if (!pub) return []
+  const rows = lib.db
+    .prepare(
+      `SELECT p.site_id, p.publish_id, i.change FROM publish_items i JOIN publishes p ON p.id = i.publish_id
+       WHERE i.kind = 'series' AND i.public_id = ? AND p.state IN ('live', 'by_hand') AND p.rollback_of IS NULL ORDER BY p.id`
+    )
+    .all(pub.public_id) as { site_id: number; publish_id: string; change: string }[]
+  const out = new Map<number, { siteId: number; since: string | null; lastChanged: string | null; removed: string | null }>()
+  for (const r of rows) {
+    const h = out.get(r.site_id) ?? { siteId: r.site_id, since: null, lastChanged: null, removed: null }
+    if (r.change === 'new') { h.since = r.publish_id; h.lastChanged = null; h.removed = null }
+    else if (r.change === 'changed') h.lastChanged = r.publish_id
+    else if (r.change === 'removed') h.removed = r.publish_id
+    out.set(r.site_id, h)
+  }
+  return [...out.values()]
+}

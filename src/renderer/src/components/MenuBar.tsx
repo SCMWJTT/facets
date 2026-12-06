@@ -146,10 +146,10 @@ function organiseMenu(): MenuItem[] {
       label: 'Add to Working Group',
       sub: () =>
         s.groups.length
-          ? s.groups.map((g) => ({ label: `${g.code}${g.name ? ` · ${g.name}` : ''}`, onClick: () => cmd.addToGroup(g.code) }))
+          ? s.groups.map((g) => ({ label: `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''}`, onClick: () => cmd.addToGroup(g.code) }))
           : [{ label: 'No working groups yet', disabled: true }]
     },
-    { label: 'Clear All Working Groups', disabled: !s.groups.length, onClick: () => cmd.clearGroups() },
+    { label: 'Delete All Working Groups…', disabled: !s.groups.length, onClick: async () => { if (await confirm('Delete all working groups?', 'Only the groups go; the photos are not affected.', 'Delete all', true)) void cmd.clearGroups() } },
     { sep: true },
     { label: 'New Set from Selection…', icon: 'set', onClick: () => void cmd.newSet() },
     { label: 'New Set from Current View…', onClick: () => void cmd.newSetFromView() },
@@ -166,11 +166,12 @@ function organiseMenu(): MenuItem[] {
     { label: 'Withdraw Photo IDs', onClick: () => { const ids = cmd.need(); if (ids) void act('withdrawNames', ids) } },
     { sep: true },
     { label: 'New Series from Selection…', icon: 'series', key: 'Ctrl+Shift+N', onClick: cmd.newSeries },
+    { label: 'New Empty Series', onClick: () => void cmd.newEmptySeries() },
     {
       label: 'Add to Series',
       sub: () =>
         s.series.length
-          ? s.series.map((x) => ({ label: `${seriesLabel(x)} · ${x.title}`, onClick: () => { const ids = cmd.need(); if (ids) void act('addToSeries', x.id, ids) } }))
+          ? s.series.map((x) => ({ label: `${seriesLabel(x)} · ${x.title}`, onClick: () => { const ids = cmd.need(); if (ids) void cmd.addToSeries(x.id, ids) } }))
           : [{ label: 'No Series yet', disabled: true }]
     },
     {
@@ -179,6 +180,7 @@ function organiseMenu(): MenuItem[] {
       onClick: () => s.openDialog('applySeries', { id: s.seriesTarget ?? (s.source as { id: number }).id })
     },
     { sep: true },
+    { label: 'Reset to Camera Position', icon: 'reset', onClick: () => { const ids = cmd.need(); if (ids) void act('resetToCamera', ids) } },
     {
       label: 'Set Location state',
       sub: () => LOCATION_STATES.map(([k, l]) => ({ label: l, onClick: () => { const ids = cmd.need(); if (ids) void act('setLocationState', ids, k) } }))

@@ -1,9 +1,11 @@
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import { act } from '../api'
-import { useStore, EMPTY_FILTERS, groupColor, type Source } from '../store'
-import { seriesNumber } from '@shared/shortname'
+import { useStore, EMPTY_FILTERS, colorOf, type Source } from '../store'
+import { seriesLabel, seriesNumber } from '@shared/shortname'
 import { ancestors, kidsOf, pathLabel, useCtx, missingRequired, locationDecided, visibleTrees, siteCounts, type Ctx } from '../logic'
-import type { Series, Tree } from '@shared/types'
+import type { Series, Tree, WorkingGroup } from '@shared/types'
+import { GROUP_PALETTE } from '@shared/types'
+import { deleteSeries } from './SeriesEditor'
 import { Icon, facetColor, treeIcon } from './Icon'
 import { openMenu, prompt, confirm, type MenuItem } from './ui'
 import * as cmd from '../commands'
@@ -252,27 +254,15 @@ export function Navigator() {
         <Item src={{ kind: 'pending' }} icon={<Icon name="tag" size={15} dash />} label="Pending review" n={counts.pending} />
       </Section>
 
-      <Section id="groups" title="Working groups" onAdd={() => cmd.newGroup()} addTitle="New working group from selection (Ctrl+T)">
-        {groups.length === 0 && quiet('Select photos, then Ctrl+T for a quick group (T001, T002…)')}
+      <Section id="groups" title="Working groups" onAdd={() => void cmd.newGroup()} addTitle="New working group from selection (Ctrl+T)">
+        {groups.length === 0 && quiet('Select photos, then Ctrl+T for a working group (G1, G2…)')}
         {groups.map((g) => (
-          <Item key={g.code} src={{ kind: 'group', code: g.code }}
-            icon={<span className="gdot" style={{ background: groupColor(g.code) }} />}
-            label={<><span className="mono" style={{ fontSize: 11.5 }}>{g.code}</span>{g.name && <span className="muted"> · {g.name}</span>}</>}
+          <Item key={g.id} src={{ kind: 'group', code: g.code }}
+            icon={<span className="gdot" style={{ background: colorOf(g) }} />}
+            label={<><span className="mono" style={{ fontSize: 11.5 }}>{g.code}</span>{g.name && g.name !== g.code && <span className="muted"> · {g.name}</span>}</>}
             n={g.ids.length}
             onDropIds={(ids) => cmd.addToGroup(g.code, ids)}
-            onContext={(e) => openMenu(e, [
-              { head: `${g.code}${g.name ? ` · ${g.name}` : ''}` },
-              { label: 'Select its photos', icon: 'check', onClick: () => cmd.selectGroup(g.code) },
-              { label: 'Add selected photos', icon: 'plus', onClick: () => cmd.addToGroup(g.code) },
-              { label: 'Remove selected photos', onClick: () => cmd.removeFromGroup(g.code) },
-              { sep: true },
-              { label: 'Show on the map as the main group', icon: 'map', onClick: () => { const s = useStore.getState(); s.setUi({ map: { ...s.ui.map, primary: g.code, secondary: s.ui.map.secondary.filter((c) => c !== g.code) } }); s.set({ workspace: 'map' }) } },
-              { label: 'Name…', icon: 'pencil', onClick: () => void cmd.renameGroup(g.code) },
-              { label: 'Save as a Set…', icon: 'set', onClick: () => void cmd.groupToSet(g.code) },
-              { sep: true },
-              { label: 'Delete group', icon: 'trash', onClick: () => cmd.deleteGroup(g.code) },
-              { label: 'Delete all groups', onClick: async () => { if (await confirm('Delete all working groups?', 'Only the groups go; the photos are not affected.', 'Delete all', true)) cmd.clearGroups() } }
-            ])}
+            onContext={(e) => openMenu(e, groupNavMenu(g))}
           />
         ))}
       </Section>
@@ -451,23 +441,42 @@ function SeriesItem({ x, n, depth }: { x: Series; n: number; depth: number }) {
       extra={x.privacy === 'private' ? <span title="Private Series" style={{ color: 'var(--d-private)', display: 'grid' }}><Icon name="lock" size={11} /></span> : undefined}
       n={n}
       onClick={() => cmd.editSeries(x.id, true)}
-      onDropIds={(ids) => void act('addToSeries', x.id, ids)}
+      onDropIds={(ids) => void cmd.addToSeries(x.id, ids)}
       onContext={(e) => openMenu(e, seriesMenu(x))}
     />
   )
 }
 
+/** Navigator › a Series (0.7.0, spec 5). */
 export function seriesMenu(x: Series): MenuItem[] {
   return [
-    { label: 'Edit in the Series tab', icon: 'pencil', onClick: () => cmd.editSeries(x.id, false) },
-    { label: 'Open in the Series module', icon: 'series', onClick: () => cmd.openSeriesModule(x.id) },
-    { label: 'Show its photos in the Library', icon: 'image', onClick: () => cmd.showSeriesInLibrary(x.id) },
-    { label: 'Add selected photos', icon: 'plus', onClick: () => { const ids = cmd.need(); if (ids) void act('addToSeries', x.id, ids) } },
-    { label: 'Remove selected photos', onClick: () => { const ids = cmd.need(); if (ids) void act('removeFromSeries', x.id, ids) } },
-    { label: 'Apply Series keywords to members…', icon: 'tag', onClick: () => useStore.getState().openDialog('applySeries', { id: x.id }) },
+    { head: `${seriesLabel(x)} · ${x.title}` },
+    { label: 'Open in Series module', icon: 'series', onClick: () => cmd.openSeriesModule(x.id) },
+    { label: 'Select its photos', icon: 'check', onClick: () => useStore.getState().select(x.members) },
+    ...cmd.seriesSitesMenu(x.id),
     { sep: true },
-    { label: 'Retire Series…', icon: 'trash', onClick: async () => { if (await confirm(`Retire "${x.title}"?`, `Its ID ${x.publicId} is kept in the registry and never reused. The photos are not affected. You can undo this.`, 'Retire', true)) void act('retireSeries', x.id) } },
-    ...cmd.seriesSitesMenu(x.id)
+    { label: 'Delete…', icon: 'trash', onClick: () => void deleteSeries(x) }
+  ]
+}
+
+/** Navigator › a Working group (0.7.0, spec 3.3 and 5). */
+function groupNavMenu(g: WorkingGroup): MenuItem[] {
+  return [
+    { head: `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''} · ${g.ids.length} photo${g.ids.length === 1 ? '' : 's'}` },
+    { label: 'Make a Series from this group', icon: 'series', disabled: !g.ids.length, onClick: () => void cmd.seriesFromGroup(g.code) },
+    {
+      label: 'Add its photos to Series', icon: 'plus', disabled: !g.ids.length,
+      sub: () => {
+        const list = [...useStore.getState().series].sort((a, b) => a.publicId.localeCompare(b.publicId))
+        return list.length
+          ? [{ head: 'They land in "Not in a part"' }, ...list.map((x) => ({ label: `${seriesLabel(x)} · ${x.title}`, onClick: async () => { await act('addToSeries', x.id, g.ids, null); cmd.offerTakeOut(g.code, g.ids) } }))]
+          : [{ label: 'No Series yet', disabled: true }]
+      }
+    },
+    { label: 'Rename…', icon: 'pencil', onClick: () => void cmd.renameGroup(g.code) },
+    { label: 'Colour', sub: () => GROUP_PALETTE.map((c, i) => ({ label: `${i === g.color ? '● ' : ''}Colour ${i + 1}`, icon: 'dot:' + c, onClick: () => void act('updateGroup', g.id, { color: i }) })) },
+    { sep: true },
+    { label: 'Delete group', icon: 'trash', onClick: () => cmd.deleteGroup(g.code) }
   ]
 }
 

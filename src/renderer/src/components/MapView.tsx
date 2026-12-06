@@ -9,6 +9,7 @@ import { act, thumbUrl } from '../api'
 import { useStore, groupColor } from '../store'
 import { seriesNumber } from '@shared/shortname'
 import type { Ctx, Group } from '../logic'
+import { notInPart, partPath, partPhotos } from '../logic'
 import { Icon } from './Icon'
 import { DRAG_TYPE } from './Navigator'
 import { round } from './MapPanel'
@@ -30,12 +31,14 @@ interface SeriesMark {
   color?: string
 }
 
+const esc = (t: string): string => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
 function seriesIcon(m: SeriesMark, size: number, selected: boolean): L.DivIcon {
   const url = thumbUrl(m.rep.id, m.rep.thumbVer)
   const s = Math.max(48, size + 8)
   return L.divIcon({
     className: '',
-    html: `<div class="mthumb ser${selected ? ' sel' : ''}" style="width:${s}px;height:${s}px;--fc:var(--f-${m.color ?? 'none'}, #7aa7e0)">${url ? `<img src="${url}" draggable="false">` : ''}<span class="mser">${m.label.split(':')[0].replace('SER-', '')}${m.parts > 1 ? `·${m.part}` : ''}</span><span class="mcount">${m.ids.length}</span></div>`,
+    html: `<div class="mthumb ser${selected ? ' sel' : ''}" style="width:${s}px;height:${s}px;--fc:var(--f-${m.color ?? 'none'}, #7aa7e0)">${url ? `<img src="${url}" draggable="false">` : ''}<span class="mser">${m.label.split(':')[0].replace('SER-', '')}</span><span class="mcount">${m.ids.length}</span></div>`,
     iconSize: [s, s],
     iconAnchor: [s / 2, s / 2]
   })
@@ -119,15 +122,20 @@ export function MapView({ visible }: { visible: Visible }) {
       const tree = node ? visible.ctx.trees.find((t) => t.id === node.treeId) : undefined
       if (seriesFacet && tree?.key !== seriesFacet) continue
       x.members.forEach((id) => inShown.add(id))
-      for (const part of x.parts) {
-        const ids = x.members.filter((_, i) => (x.memberParts[i] ?? 1) === part.no)
-        if (!ids.length) continue
-        const rep = part.coverPhotoId !== null ? byId.get(part.coverPhotoId) : undefined
+      // 0.7.0: one marker for the photos in no Part (if any), then one per Part (its photos include its sub-parts').
+      const rest = notInPart(x)
+      const entries = [
+        ...(rest.length ? [{ no: 0, label: '', ids: rest, cover: null as number | null }] : []),
+        ...x.parts.map((p) => ({ no: p.no, label: partPath(x, p.id), ids: partPhotos(x, p.id, true), cover: p.cover }))
+      ].filter((e) => e.ids.length)
+      for (const part of entries) {
+        const ids = part.ids
+        const rep = part.cover !== null ? byId.get(part.cover) : undefined
         const at = rep && placed(rep) ? rep : ids.map((id) => byId.get(id)).find((p): p is PhotoRow => !!p && placed(p))
-        const lat = at?.lat ?? (part.no === 1 ? x.anchorLat : null)
-        const lon = at?.lon ?? (part.no === 1 ? x.anchorLon : null)
+        const lat = at?.lat ?? x.anchorLat
+        const lon = at?.lon ?? x.anchorLon
         if (lat === null || lon === null || lat === undefined || lon === undefined) { unplacedParts++; continue }
-        marks.push({ seriesId: x.id, part: part.no, parts: x.parts.length, label: `SER-${seriesNumber(x.publicId)}: ${x.shortName}`, title: x.title, partLabel: part.label, ids, rep: rep ?? at ?? byId.get(ids[0])!, lat, lon, color: tree?.key })
+        marks.push({ seriesId: x.id, part: part.no, parts: entries.length, label: `SER-${seriesNumber(x.publicId)}: ${x.shortName}`, title: x.title, partLabel: part.label, ids, rep: rep ?? at ?? byId.get(ids[0])!, lat, lon, color: tree?.key })
       }
     }
     return { marks, unplaced: unplacedParts, inShown }
@@ -348,7 +356,7 @@ export function MapView({ visible }: { visible: Visible }) {
       const isSel = mark.ids.some((id) => sel.has(id))
       const mk = L.marker([mark.lat, mark.lon], { icon: seriesIcon(mark, size, isSel), riseOnHover: true }) as L.Marker & { mark?: SeriesMark }
       mk.mark = mark
-      mk.bindTooltip(`<b>${mark.label}</b><br>${mark.title}${mark.parts > 1 ? `<br>Part ${mark.part} of ${mark.parts}${mark.partLabel ? ` · ${mark.partLabel}` : ''}` : ''}<br>${mark.ids.length} photo${mark.ids.length === 1 ? '' : 's'}`, { direction: 'top', offset: [0, -size / 2] })
+      mk.bindTooltip(`<b>${mark.label}</b><br>${mark.title}${mark.parts > 1 ? `<br>${mark.partLabel ? esc(mark.partLabel) : 'Not in a part'}` : ''}<br>${mark.ids.length} photo${mark.ids.length === 1 ? '' : 's'}`, { direction: 'top', offset: [0, -size / 2] })
       mk.on('click', (e: L.LeafletMouseEvent) => {
         if (modeRef.current === 'place') return
         const s = useStore.getState()

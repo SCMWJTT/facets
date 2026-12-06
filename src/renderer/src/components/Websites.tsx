@@ -335,7 +335,7 @@ function SiteContentsView({ c, name }: { c: SiteContents; name: string }) {
                 {c.series.map((s) => (
                   <div key={s.id}>
                     <div><span className="mono">{s.label}</span> {s.title} <span className="muted">· {s.count}</span></div>
-                    {s.parts.length > 1 && s.parts.map((p) => <div key={p.no} className="muted" style={{ paddingLeft: 18 }}>Part {p.no}{p.label ? `: ${p.label}` : ''} · {p.count}</div>)}
+                    {s.parts.length > 1 && s.parts.map((p) => <div key={p.no} className="muted" style={{ paddingLeft: 18 }}>{p.label || 'Not in a part'} · {p.count}</div>)}
                   </div>
                 ))}
               </div>

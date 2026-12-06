@@ -8,6 +8,7 @@ import { Icon } from './Icon'
 import { Dialog, Splitter, confirm, prompt, openMenu } from './ui'
 import type { CheckLine, PhotoRow } from '@shared/types'
 import * as cmd from '../commands'
+import { clickSelect } from './LibraryView'
 
 // ---------------------------------------------------------------- types from the main process (kept loose here)
 
@@ -74,7 +75,9 @@ export function PublishWorkspace() {
   const sites = useStore((s) => s.sites).filter((x) => !x.retired)
   const ui = useStore((s) => s.ui)
   const setUi = useStore((s) => s.setUi)
-  const [cur, setCur] = useState<number | null>(sites[0]?.id ?? null)
+  const focus = useStore((s) => s.publishFocus)
+  const [cur, setCur] = useState<number | null>(focus?.siteId ?? sites[0]?.id ?? null)
+  useEffect(() => { if (focus) setCur(focus.siteId) }, [focus])
   const site = sites.find((x) => x.id === cur) ?? sites[0] ?? null
   useEffect(() => listenPublish(), [])
 
@@ -288,8 +291,13 @@ function Steps({ p, store }: { p: Progress; store: string }) {
   )
 }
 
+/** A Publish list (0.7.0: click selects, Ctrl-click adds, Shift-click a range; Ctrl+A, Ctrl+Shift+I and Ctrl+D work here;
+ *  double-click shows the photo in the Library). */
 function Thumbs({ ids, byId, onShow, extra, empty }: { ids: number[]; byId: Map<number, PhotoRow>; onShow: (ids: number[]) => void; extra: string; empty: string }) {
+  const selected = useStore((s) => s.selected)
+  cmd.setDisplayed('publish', ids)
   if (!ids.length && !extra) return <div className="muted">{empty}</div>
+  const order = ids.map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p)
   return (
     <>
       {extra && <div style={{ fontSize: 12.5, marginBottom: 6 }}>{extra}</div>}
@@ -297,7 +305,8 @@ function Thumbs({ ids, byId, onShow, extra, empty }: { ids: number[]; byId: Map<
         {ids.slice(0, 300).map((id) => {
           const p = byId.get(id)
           const url = p ? thumbUrl(p.id, p.thumbVer) : null
-          return <div key={id} className="t" title={`${p?.publicId ?? ''} ${p?.title ?? ''}`} onClick={() => onShow([id])}>{url ? <img src={url} loading="lazy" /> : <Icon name="image" size={16} />}<span>{p?.publicId}</span></div>
+          return <div key={id} className={'t' + (selected.has(id) ? ' sel' : '')} title={`${p?.publicId ?? ''} ${p?.title ?? ''} (double-click to show it in the Library)`}
+            onMouseDown={(e) => { if (e.button === 0) clickSelect(e, id, order) }} onDoubleClick={() => onShow([id])}>{url ? <img src={url} loading="lazy" /> : <Icon name="image" size={16} />}<span>{p?.publicId}</span></div>
         })}
       </div>
       {ids.length > 300 && <div className="muted" style={{ fontSize: 12 }}>…and {ids.length - 300} more</div>}
@@ -313,6 +322,7 @@ function Pair({ a, b, why }: { a?: PhotoRow; b?: PhotoRow; why: string }) {
 
 function History({ siteId, rows, reload }: { siteId: number; rows: HistoryRow[]; reload: () => void }) {
   const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
+  const focus = useStore((s) => s.publishFocus)
   const rollback = async (to: string): Promise<void> => {
     let undoes: string[] = []
     try { undoes = (await call<{ undoes: string[] }>('rollbackPreview', siteId, to)).undoes } catch { /* shown below */ }
@@ -329,7 +339,10 @@ function History({ siteId, rows, reload }: { siteId: number; rows: HistoryRow[];
         <div className="sm-scroll">
           {!rows.length && <div className="muted" style={{ padding: 10, fontSize: 12.5 }}>No publishes yet.</div>}
           {rows.map((h) => (
-            <div key={h.id} className={'hrow ' + h.state} onContextMenu={(e) => openMenu(e, [
+            <div key={h.id} className={'hrow ' + h.state + (focus?.siteId === siteId && focus.publishId === h.publishId ? ' focus' : '')}
+              ref={(el) => { if (el && focus?.siteId === siteId && focus.publishId === h.publishId) el.scrollIntoView({ block: 'center' }) }}
+              onClick={() => { if (focus) useStore.getState().set({ publishFocus: null }) }}
+              onContextMenu={(e) => openMenu(e, [
               { head: h.publishId },
               ...(h.folder ? [{ label: 'Check this delivery', icon: 'check', onClick: () => void runCheck(h.folder!) }, { label: 'Open its folder', icon: 'folder', onClick: () => void call('openFolder', h.folder) }] : []),
               ...(h.reportUrl ? [{ label: "Site's report", icon: 'globe', onClick: () => void call('openUrl', h.reportUrl) }] : []),

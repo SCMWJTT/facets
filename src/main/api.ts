@@ -655,6 +655,12 @@ export class Api {
   createSeries(s: S.NewSeries): ActionResult {
     return this.act('New Series', (tx, lib) => S.createSeries(tx, lib, s), () => `Series "${s.title}" created`, s.photoIds.length)
   }
+  /** 0.7.0: an empty Series ("New Series", Private, no members), opened at once in the Series module. */
+  createEmptySeries(): ActionResult {
+    const lib = this.need()
+    const title = S.freeTitle(lib, 'New Series')
+    return this.act('New Series', (tx) => S.createSeries(tx, lib, { title, primaryNodeId: null, photoIds: [] }), () => `"${title}" made (Private, no photos yet)`)
+  }
   suggestShortName(title: string, exceptId: number | null = null): string {
     return S.suggestSeriesShortName(this.need(), title, exceptId)
   }
@@ -712,6 +718,9 @@ export class Api {
   }
   duplicateSeriesStructure(id: number): ActionResult {
     return this.act('Duplicate Series structure', (tx, lib) => S.duplicateStructure(tx, lib, id), () => 'Series duplicated (structure only, no photos)')
+  }
+  seriesPublishHistory(id: number) {
+    return S.seriesPublishHistory(this.need(), id)
   }
   freeSeriesTitle(base: string): string {
     return S.freeTitle(this.need(), base)

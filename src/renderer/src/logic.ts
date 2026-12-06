@@ -1,6 +1,6 @@
 // Filtering, sorting, grouping and facet counting, all in memory for instant response.
 import { useMemo } from 'react'
-import type { TNode, Tree, PhotoRow, Shoot, Series, Site } from '@shared/types'
+import type { TNode, Tree, PhotoRow, Shoot, Series, SeriesPart, Site } from '@shared/types'
 import { LOCATION_STATES } from '@shared/types'
 import { seriesLabel } from '@shared/shortname'
 import { useStore, type Filters, type Source, type SortKey, type SiteView } from './store'
@@ -647,4 +647,50 @@ export const SITE_VIEW_LABEL: Record<SiteView, string> = {
   remove: 'To remove',
   live: 'Live',
   blocked: 'Blocked'
+}
+
+// ---------------------------------------------------------------- Series Parts (0.7.0)
+
+/** The Parts directly under `parentId` (null = top level), in order. */
+export function partKids(s: Series, parentId: number | null): SeriesPart[] {
+  return s.parts.filter((p) => p.parentId === parentId)
+}
+
+/** A Part and all its sub-parts' ids. */
+export function partBranch(s: Series, partId: number): number[] {
+  const out = [partId]
+  for (let i = 0; i < out.length; i++) for (const k of partKids(s, out[i])) out.push(k.id)
+  return out
+}
+
+/** Members in no Part ("Not in a part"), in Series order. */
+export function notInPart(s: Series): number[] {
+  return s.members.filter((_, i) => !(s.memberParts[i] ?? []).length)
+}
+
+/** The photos of a Part: its own in Part order; with `inclSub`, then its sub-parts' (each once) in Series order. */
+export function partPhotos(s: Series, partId: number, inclSub: boolean): number[] {
+  const p = s.parts.find((x) => x.id === partId)
+  if (!p) return []
+  if (!inclSub) return p.members
+  const own = new Set(p.members)
+  const rest = new Set<number>()
+  for (const id of partBranch(s, partId).slice(1)) for (const m of s.parts.find((x) => x.id === id)?.members ?? []) if (!own.has(m)) rest.add(m)
+  return [...p.members, ...s.members.filter((m) => rest.has(m))]
+}
+
+/** "Hummingbirds › In flight" */
+export function partPath(s: Series, partId: number): string {
+  const by = new Map(s.parts.map((p) => [p.id, p]))
+  const out: string[] = []
+  let p = by.get(partId)
+  while (p && out.length < 5) { out.unshift(p.name); p = p.parentId !== null ? by.get(p.parentId) : undefined }
+  return out.join(' › ')
+}
+
+/** The names of the Parts a member is in. */
+export function partsOfPhoto(s: Series, photoId: number): SeriesPart[] {
+  const i = s.members.indexOf(photoId)
+  const ids = i >= 0 ? s.memberParts[i] ?? [] : []
+  return s.parts.filter((p) => ids.includes(p.id))
 }

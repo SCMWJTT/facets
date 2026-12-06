@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { bridge, call } from './api'
-import { useStore, EMPTY_FILTERS, loadGroups, type Filters, type Source, type UiPrefs, type View } from './store'
+import { act, bridge, call } from './api'
+import { useStore, EMPTY_FILTERS, legacyGroups, legacyGroupKey, type Filters, type Source, type UiPrefs, type View } from './store'
 import type { Delta, Snapshot } from '@shared/types'
 import { FacetsMark, Icon } from './components/Icon'
 import { MenuBar, WORKSPACES } from './components/MenuBar'
@@ -26,10 +26,7 @@ export async function loadLibrary(): Promise<void> {
   if (state.library) {
     const s = useStore.getState()
     s.loadSnapshot(await call<Snapshot>('snapshot'))
-    {
-      const have = useStore.getState().byId
-      useStore.getState().set({ groups: loadGroups().map((g) => ({ ...g, ids: g.ids.filter((id) => have.has(id)) })) })
-    }
+    await moveLegacyGroups(state.library.path)
     // Reopen where the owner left off: the last active Set (or other source), exactly as it was.
     try {
       const last = JSON.parse(localStorage.getItem('facets.last.' + state.library.path) ?? 'null') as Source | null
@@ -50,6 +47,31 @@ export async function loadLibrary(): Promise<void> {
     } catch {
       /* no remembered state */
     }
+  }
+}
+
+/**
+ * 0.7.0: working groups used to live on this computer only. On the first open in 0.7 they are copied into the library
+ * once, the old copy is put aside, and the Map's layer choices follow the new codes (G1, G2…).
+ */
+async function moveLegacyGroups(path: string): Promise<void> {
+  const old = legacyGroups(path)
+  if (!old.length) return
+  try {
+    const r = await act('importLegacyGroups', old)
+    const map = (r?.data ?? {}) as Record<string, string>
+    localStorage.setItem(legacyGroupKey(path) + '.moved-0.7', localStorage.getItem(legacyGroupKey(path)) ?? '[]')
+    localStorage.removeItem(legacyGroupKey(path))
+    const s = useStore.getState()
+    const m = s.ui.map
+    s.setUi({ map: { ...m, primary: map[m.primary] ?? m.primary, secondary: m.secondary.map((c) => map[c] ?? c) } })
+    const last = localStorage.getItem('facets.last.' + path)
+    if (last) {
+      const src = JSON.parse(last) as Source
+      if (src.kind === 'group' && map[src.code]) localStorage.setItem('facets.last.' + path, JSON.stringify({ kind: 'group', code: map[src.code] }))
+    }
+  } catch {
+    /* the old groups stay where they were; nothing is lost */
   }
 }
 
@@ -191,7 +213,7 @@ function useGlobalKeys(active: boolean) {
       if (ctrl && !e.shiftKey && k === 'z' && !typing) { e.preventDefault(); void cmd.undo(); return }
       if (ctrl && (k === 'y' || (e.shiftKey && k === 'z')) && !typing) { e.preventDefault(); void cmd.redo(); return }
       if (ctrl && e.shiftKey && k === 'i' && !typing) { e.preventDefault(); cmd.invertSelection(); return }
-      if (ctrl && !e.shiftKey && k === 'a' && !typing && s.workspace !== 'hierarchies' && s.workspace !== 'registry' && s.workspace !== 'history' && s.workspace !== 'publish') { e.preventDefault(); cmd.selectAll(); return }
+      if (ctrl && !e.shiftKey && k === 'a' && !typing && s.workspace !== 'hierarchies' && s.workspace !== 'registry' && s.workspace !== 'history') { e.preventDefault(); cmd.selectAll(); return }
       if (ctrl && !e.shiftKey && k === 'd' && !typing) { e.preventDefault(); s.select([]); return }
       if (ctrl && !e.shiftKey && k === 'i') { e.preventDefault(); s.openDialog('import'); return }
       if (ctrl && e.key === ',') { e.preventDefault(); s.openDialog('settings'); return }

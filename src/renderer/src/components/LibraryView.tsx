@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { PhotoRow } from '@shared/types'
 import { act, call, thumbUrl } from '../api'
-import { useStore, EMPTY_FILTERS, THUMB_PRESETS, groupColor } from '../store'
+import { useStore, EMPTY_FILTERS, THUMB_PRESETS, colorOf } from '../store'
 import { seriesLabel, seriesNumber } from '@shared/shortname'
 import {
   FLAG_KEYS, MISSING_KEYS, TILE_ICONS, iconHit, globeState, SITE_VIEW_LABEL, dims, filterPhotos, fmtCaptured, groupOptions, isPrivate, kidsOf, missingRequired, pathLabel, sortOptions,
@@ -550,7 +550,7 @@ function footerLine(p: PhotoRow, key: string, ctx: Ctx): { text: string; cls: st
     case 'status': return { text: p.status, cls: 't2' }
     case 'shoot': { const sh = p.shootId ? ctx.shoots.get(p.shootId) : null; return { text: sh ? `${sh.code} · ${sh.name}` : 'No Shoot', cls: 't2' } }
     case 'series': { const se = p.series.map((id) => ctx.series.get(id)?.title).filter(Boolean); return { text: se.join(', ') || '—', cls: 't2' } }
-    case 'seriesLine': return { text: seriesLine(p, ctx), cls: 't2 serline' + (p.series.length ? '' : ' muted') }
+    case 'seriesLine': return { text: seriesLine(p, ctx), cls: 't2 serline' + (p.series.length ? '' : ' none') }
     case 'camera': return { text: [p.focal ? `${p.focal} mm` : '', p.aperture ? `f/${p.aperture}` : '', p.shutter ? `${p.shutter} s` : '', p.iso ? `ISO ${p.iso}` : ''].filter(Boolean).join(' · ') || '—', cls: 't2' }
   }
   const tkey = key === 'location' ? 'location' : key.startsWith('h:') ? key.slice(2) : ''
@@ -596,6 +596,20 @@ export function iconGlyph(key: string, p?: PhotoRow, ctx?: Ctx): { node: React.R
 
 /** Which display option (Thumbnail display dialog) switches each icon on. */
 const ICON_OPTION: Record<string, string> = { pos: 'position', nopos: 'position', locstate: 'position', place: 'place', shoot: 'shoot', priv: 'private', int: 'internal', people: 'people', var: 'variant', off: 'offline', web: 'published', missing: 'missing' }
+
+/** 0.7.0: one small solid circle per Working group the photo is in (up to four, then "+n"); hover for the names. */
+function GroupDots({ ids }: { ids: number[] }) {
+  const groups = useStore((s) => s.groups)
+  const list = ids.map((id) => groups.find((g) => g.id === id)).filter((g): g is NonNullable<typeof g> => !!g)
+  if (!list.length) return null
+  const title = 'Working groups: ' + list.map((g) => `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''}`).join(', ')
+  return (
+    <span className="gdots" title={title}>
+      {list.slice(0, 4).map((g) => <i key={g.id} style={{ background: colorOf(g) }} />)}
+      {list.length > 4 && <b>+{list.length - 4}</b>}
+    </span>
+  )
+}
 
 /** Status icons across the top-left of the image (requirements 23.5), always in the same order. Hover for the meaning. */
 function TileIcons({ p, ctx, icons }: { p: PhotoRow; ctx: Ctx; icons: string[] }) {
@@ -707,7 +721,7 @@ const Tile = memo(function Tile({ p, w, h, order, ctx }: { p: PhotoRow; w: numbe
         <div className="img">
           {url ? <img src={url} className={loaded ? 'ok' : ''} onLoad={() => setLoaded(true)} draggable={false} alt="" /> : <div className="ph" />}
           <TileIcons p={p} ctx={ctx} icons={icons} />
-          {selected && <span className="selmark"><Icon name="check" size={11} stroke={2.4} /></span>}
+          {p.groups.length > 0 && <GroupDots ids={p.groups} />}
         </div>
         {(lines.length > 0 || stars) && (
           <div className="meta">

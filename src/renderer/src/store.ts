@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, Settings, Shoot, Site, Feature, Snapshot } from '@shared/types'
+import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, Settings, Shoot, Site, Feature, Snapshot, WorkingGroup } from '@shared/types'
+import { GROUP_PALETTE } from '@shared/types'
 
 export type Source =
   | { kind: 'all' }
@@ -18,16 +19,19 @@ export type Source =
 /** 0.6.0: the Websites section of the navigator. */
 export type SiteView = 'all' | 'new' | 'changed' | 'remove' | 'live' | 'blocked'
 
-/** A temporary working group (T001, T002…): a quick, throwaway selection kept until you delete it. */
+/** A working group kept by 0.3–0.6 in this window's storage (moved into the library once in 0.7). */
 export interface TempGroup {
   code: string
   name: string
   ids: number[]
 }
 
-/** Colours for working groups on the map, in order. */
-export const GROUP_COLORS = ['#7aa7e0', '#e07a9b', '#8fd18a', '#c79be8', '#e0c45e', '#6fd1cc', '#e0925e', '#a0a8b8']
-export const groupColor = (code: string): string => GROUP_COLORS[(Number(code.replace(/\D/g, '')) - 1 + GROUP_COLORS.length * 100) % GROUP_COLORS.length]
+/** The colour of a Working group (0.7.0: chosen per group from twelve, stored in the library). */
+export const groupColor = (code: string): string => {
+  const g = useStore.getState().groups.find((x) => x.code === code)
+  return GROUP_PALETTE[(g?.color ?? 0) % GROUP_PALETTE.length]
+}
+export const colorOf = (g: WorkingGroup): string => GROUP_PALETTE[g.color % GROUP_PALETTE.length]
 
 export interface MapPrefs {
   primary: string // 'view' (the current Library view), 'series' (every Series part), or a group code
@@ -123,6 +127,10 @@ export interface UiPrefs {
   seriesListW: number // Series module: width of the list pane
   seriesPhotosW: number // Series module: width of the photos pane
   seriesOpen: Record<string, boolean> // Series module: which Facet groups are expanded
+  seriesTreeH: number // 0.7.0: Series module, height of the Structure pane
+  seriesInclSub: boolean // 0.7.0: Series module, a Part's photos include its sub-parts'
+  hierW: number[] // 0.7.0: Hierarchies module, widths of the Facets and Keywords columns
+  hierDetailW: number // 0.7.0: Hierarchies module, width of the Detail pane
   prefsVer: number
 }
 
@@ -158,7 +166,11 @@ const DEFAULT_PREFS: UiPrefs = {
   seriesListW: 380,
   seriesPhotosW: 520,
   seriesOpen: {},
-  prefsVer: 5
+  seriesTreeH: 260,
+  seriesInclSub: false,
+  hierW: [380, 340],
+  hierDetailW: 380,
+  prefsVer: 6
 }
 
 function loadPrefs(): UiPrefs {
@@ -174,7 +186,7 @@ function loadPrefs(): UiPrefs {
       // 0.3.0: thumbnails gain a third line showing their Series.
       if (!ui.footer.includes('seriesLine') && ui.footer.length < 3) ui.footer = [...ui.footer, 'seriesLine']
     }
-    ui.prefsVer = 5
+    ui.prefsVer = 6
     return ui
   } catch {
     return DEFAULT_PREFS
@@ -227,13 +239,21 @@ export interface LibState {
   focusId: number | null
   /** The Series the inspector's Series tab edits. Stays put while photos are clicked (0.5.0). */
   seriesTarget: number | null
+  /** 0.7.0: what the Series module's Structure has in focus: null = the whole Series, 'none' = Not in a part, or a Part id. */
+  partFocus: number | 'none' | null
+  /** 0.7.0: a Part just made, to be named in place in the Structure. */
+  partRename: number | null
+  /** 0.7.0: open the Publish module at this history entry. */
+  publishFocus: { siteId: number; publishId: string } | null
+  /** 0.7.0: after photos went from a group into a Series, a bar offers to take them out of the group (once). */
+  takeOutOffer: { code: string; ids: number[] } | null
   anchorId: number | null
   ui: UiPrefs
   toasts: Toast[]
   progress: Progress
   clipboard: number | null
   dialog: { kind: string; props?: Record<string, unknown> } | null
-  groups: TempGroup[]
+  groups: WorkingGroup[]
   tableRows: number[] | null // the editing table lists just these photos (a snapshot of a selection)
   inspFocus: string | null // one-off request to scroll the inspector (e.g. 'keywords')
   explorerNode: number | null
@@ -251,16 +271,25 @@ export interface LibState {
   toast: (text: string, kind?: Toast['kind']) => void
   openDialog: (kind: string, props?: Record<string, unknown>) => void
   closeDialog: () => void
-  setGroups: (g: TempGroup[]) => void
 }
 
-const groupKey = (): string => 'facets.groups.' + (useStore.getState().library?.path ?? '')
-export function loadGroups(): TempGroup[] {
+/** Where 0.3–0.6 kept a library's working groups on this computer. */
+export const legacyGroupKey = (path: string): string => 'facets.groups.' + path
+export function legacyGroups(path: string): TempGroup[] {
   try {
-    return JSON.parse(localStorage.getItem(groupKey()) ?? '[]')
+    const v = JSON.parse(localStorage.getItem(legacyGroupKey(path)) ?? '[]')
+    return Array.isArray(v) ? v : []
   } catch {
     return []
   }
+}
+
+/** Sticky selection (0.7.0): the selection survives changes of source, view and module; only photos that no longer exist leave it. */
+export function pruneSelection(selected: Set<number>, exists: (id: number) => boolean): Set<number> | null {
+  let gone = false
+  for (const id of selected) if (!exists(id)) { gone = true; break }
+  if (!gone) return null
+  return new Set([...selected].filter(exists))
 }
 
 function indexNodes(nodes: TNode[]) {
@@ -306,6 +335,10 @@ export const useStore = create<LibState>((set, get) => ({
   selected: new Set(),
   focusId: null,
   seriesTarget: null,
+  partFocus: null,
+  partRename: null,
+  publishFocus: null,
+  takeOutOffer: null,
   anchorId: null,
   ui: loadPrefs(),
   toasts: [],
@@ -335,12 +368,14 @@ export const useStore = create<LibState>((set, get) => ({
       imports: s.imports,
       sites: s.sites ?? [],
       features: s.features ?? [],
+      groups: s.groups ?? [],
       settings: s.settings,
       canUndo: s.canUndo,
       canRedo: s.canRedo,
       selected: new Set(),
       focusId: null,
       seriesTarget: null,
+      partFocus: null,
       anchorId: null,
       source: { kind: 'all' },
       filters: EMPTY_FILTERS,
@@ -358,6 +393,11 @@ export const useStore = create<LibState>((set, get) => ({
       patch.byId = byId
       patch.photos = [...byId.values()]
       patch.rev = st.rev + 1
+      const kept = pruneSelection(st.selected, (id) => byId.has(id))
+      if (kept) {
+        patch.selected = kept
+        if (st.focusId !== null && !kept.has(st.focusId)) patch.focusId = [...kept].pop() ?? null
+      }
     }
     if (d.nodes) {
       Object.assign(patch, { nodes: d.nodes, ...indexNodes(d.nodes) })
@@ -370,6 +410,7 @@ export const useStore = create<LibState>((set, get) => ({
     if (d.imports) patch.imports = d.imports
     if (d.sites) patch.sites = d.sites
     if (d.features) patch.features = d.features
+    if (d.groups) patch.groups = d.groups
     if (d.settings) patch.settings = d.settings
     set(patch)
   },
@@ -410,11 +451,7 @@ export const useStore = create<LibState>((set, get) => ({
   },
 
   openDialog: (kind, props) => set({ dialog: { kind, props } }),
-  closeDialog: () => set({ dialog: null }),
-  setGroups: (groups) => {
-    set({ groups })
-    try { localStorage.setItem(groupKey(), JSON.stringify(groups)) } catch { /* ignore */ }
-  }
+  closeDialog: () => set({ dialog: null })
 }))
 
 export const sel = (): number[] => [...useStore.getState().selected]

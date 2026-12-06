@@ -1,6 +1,7 @@
 import { call } from '../api'
 import { PublishStrip } from './Publish'
 import { useStore } from '../store'
+import * as cmd from '../commands'
 import { create } from 'zustand'
 
 export const useShown = create<{ n: number }>(() => ({ n: 0 }))
@@ -15,7 +16,8 @@ export function StatusBar() {
   return (
     <div className="statusbar">
       {workspace === 'library' ? <Shown /> : <span>{total.toLocaleString()} photos</span>}
-      <span>{selected ? `${selected.toLocaleString()} selected` : ''}</span>
+      {selected > 0 && <span className="sel-count">{selected.toLocaleString()} selected<button className="sel-x" title="Select none (Ctrl+D)" onClick={() => useStore.getState().select([])}>×</button></span>}
+      <TakeOutBar />
       <span className="grow" />
       <PublishStrip />
       {p.importTotal > 0 && (
@@ -31,6 +33,24 @@ export function StatusBar() {
       <span title={library?.path} style={{ color: 'var(--text4)' }}>Library: {library?.name}</span>
       <button className="linkbtn" onClick={() => open('shortcuts')}>Shortcuts ?</button>
     </div>
+  )
+}
+
+/** After photos went from a Working group into a Series: "Take these n photos out of the group" (offered once). */
+function TakeOutBar() {
+  const offer = useStore((s) => s.takeOutOffer)
+  const groups = useStore((s) => s.groups)
+  if (!offer) return null
+  const g = groups.find((x) => x.code === offer.code)
+  const n = g ? offer.ids.filter((id) => g.ids.includes(id)).length : 0
+  if (!g || !n) return null
+  const close = (): void => useStore.getState().set({ takeOutOffer: null })
+  return (
+    <span className="takeout">
+      Added to the Series.
+      <button className="linkbtn" onClick={async () => { close(); await cmd.removeFromGroup(g.code, offer.ids) }}>Take these {n} photo{n === 1 ? '' : 's'} out of {g.code}</button>
+      <button className="sel-x" title="No thanks" onClick={close}>×</button>
+    </span>
   )
 }
 
@@ -50,6 +70,7 @@ function Shown() {
   else if (source.kind === 'pending') scope = 'Pending review'
   else if (source.kind === 'series') scope = `Series: ${series.find((x) => x.id === source.id)?.title ?? ''}`
   else if (source.kind === 'selection') scope = 'Selection'
+  else if (source.kind === 'group') { const g = useStore.getState().groups.find((x) => x.code === source.code); scope = `Working group: ${g ? `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''}` : source.code}` }
   return (
     <span>
       <b style={{ color: 'var(--text2)', fontWeight: 500 }}>{scope}</b> · {n === total ? `${total.toLocaleString()} photos` : `${n.toLocaleString()} of ${total.toLocaleString()} photos shown`}

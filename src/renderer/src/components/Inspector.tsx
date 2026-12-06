@@ -7,10 +7,10 @@ import { act, call, thumbUrl } from '../api'
 import { useStore } from '../store'
 import { fmtCaptured, pathLabel, useCtx, visibleTrees, type Ctx } from '../logic'
 import { Icon, facetColor, treeIcon } from './Icon'
-import { Stars } from './ui'
+import { Stars, confirm } from './ui'
 import { openPicker } from './NodePicker'
 import { MapPanel, distanceM } from './MapPanel'
-import { PhotoSeriesTab } from './SeriesEditor'
+import { PartEditor, PhotoSeriesTab, SeriesEditor } from './SeriesEditor'
 import * as cmd from '../commands'
 
 function shared<T>(photos: PhotoRow[], get: (p: PhotoRow) => T): { value: T | null; mixed: boolean } {
@@ -20,7 +20,10 @@ function shared<T>(photos: PhotoRow[], get: (p: PhotoRow) => T): { value: T | nu
   return { value: first, mixed: false }
 }
 
-export function Inspector() {
+/** The right-hand panel. In the Series module (`seriesModule` = the Series shown) its Series tab edits the Series or the
+ *  Part in focus in the Structure, and the other tabs act on the photos selected in the grid (0.7.0). */
+export function Inspector({ seriesModule }: { seriesModule?: number | null } = {}) {
+  const inModule = seriesModule !== undefined
   const selected = useStore((s) => s.selected)
   const byId = useStore((s) => s.byId)
   const tab = useStore((s) => s.ui.inspTab)
@@ -29,7 +32,8 @@ export function Inspector() {
   const setUi = useStore((s) => s.setUi)
   const ctx = useCtx()
   const photos = useMemo(() => [...selected].map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p), [selected, byId])
-  const seriesId = useActiveSeries(photos)
+  const active = useActiveSeries(photos)
+  const seriesId = inModule ? seriesModule : active
 
   const tabs = [['details', 'Details'], ['locate', 'Locate'], ['shoot', 'Shoot'], ['series', 'Series']]
   const cur = tabs.some(([k]) => k === tab) ? tab : 'details'
@@ -42,12 +46,12 @@ export function Inspector() {
     </div>
   )
   // With nothing selected, the Series tab can still edit the Series being shown.
-  if (!photos.length && !(cur === 'series' && seriesId !== null)) return empty
+  if (!inModule && !photos.length && !(cur === 'series' && seriesId !== null)) return empty
   return (
     <>
       <div className={'target-strip ' + (cur === 'series' ? 'series plain' : 'photos')}>
         {cur === 'series'
-          ? <span><Icon name="series" size={12} /> {seriesId !== null ? 'Editing the whole Series' : 'Series'}{photos.length ? ` · ${photos.length.toLocaleString()} photo${photos.length === 1 ? '' : 's'} selected` : ''}</span>
+          ? <span><Icon name="series" size={12} /> {inModule ? <ModuleTarget /> : seriesId !== null ? 'Editing the whole Series' : 'Series'}{photos.length ? ` · ${photos.length.toLocaleString()} photo${photos.length === 1 ? '' : 's'} selected` : ''}</span>
           : <>Editing {photos.length === 1 ? '1 photo' : `${photos.length.toLocaleString()} photos`}</>}
       </div>
       {photos.length > 0 && !(cur === 'details' && showPreview) && <Head photos={photos} />}
@@ -65,11 +69,25 @@ export function Inspector() {
           {cur === 'details' && <Details photos={photos} ctx={ctx} />}
           {cur === 'locate' && <Locate photos={photos} ctx={ctx} />}
           {cur === 'shoot' && <ShootTab photos={photos} ctx={ctx} />}
-          {cur === 'series' && <PhotoSeriesTab photos={photos} seriesId={seriesId} />}
+          {cur === 'series' && (inModule ? <SeriesFocusTab seriesId={seriesId} /> : <PhotoSeriesTab photos={photos} seriesId={seriesId} />)}
         </div>
       )}
     </>
   )
+}
+
+/** Series module: what the Series tab edits. */
+function ModuleTarget() {
+  const focus = useStore((s) => s.partFocus)
+  return <>{focus !== null && focus !== 'none' ? 'Editing the part in focus' : 'Editing the whole Series'}</>
+}
+
+function SeriesFocusTab({ seriesId }: { seriesId: number | null }) {
+  const s = useStore((st) => st.series.find((x) => x.id === seriesId))
+  const focus = useStore((st) => st.partFocus)
+  if (!s) return <div className="muted">Choose a Series on the left.</div>
+  const part = focus !== null && focus !== 'none' ? s.parts.find((p) => p.id === focus) : undefined
+  return part ? <PartEditor key={part.id} s={s} part={part} /> : <SeriesEditor key={s.id} id={s.id} noMembers />
 }
 
 /** Which Series the Series tab edits: the one chosen last if the selection is in it, otherwise the selection's first Series,
@@ -257,6 +275,7 @@ function Describe({ photos }: { photos: PhotoRow[] }) {
   return (
     <>
       <TextField photos={photos} field="title" label="Title" />
+      {photos.length > 1 && <TitleMaker photos={photos} />}
       <TextField photos={photos} field="caption" label="Caption" limit={240} multiline rows={2} />
       <TextField photos={photos} field="note" label="Description" multiline rows={5} />
       <TextField photos={photos} field="alt" label="Alt text" limit={150} multiline rows={2} />
@@ -279,6 +298,52 @@ function Describe({ photos }: { photos: PhotoRow[] }) {
         )}
       </div>
     </>
+  )
+}
+
+/**
+ * Title maker (0.7.0): one title for several photos, numbered in the order shown in the grid ("Pelicans at Crown Point 1, 2…")
+ * or all the same. One undo step. When the photos are all in one Part, the box starts with the Part's name.
+ */
+function TitleMaker({ photos }: { photos: PhotoRow[] }) {
+  const series = useStore((s) => s.series)
+  const focus = useStore((s) => s.partFocus)
+  const target = useStore((s) => s.seriesTarget)
+  const workspace = useStore((s) => s.workspace)
+  const suggestion = useMemo(() => {
+    const ids = photos.map((p) => p.id)
+    const pool = workspace === 'series' ? series.filter((x) => x.id === target) : series.filter((x) => ids.every((id) => x.members.includes(id)))
+    for (const x of pool) {
+      if (workspace === 'series' && typeof focus === 'number') {
+        const p = x.parts.find((y) => y.id === focus)
+        if (p && ids.every((id) => p.members.includes(id))) return p.name
+      }
+      const common = x.parts.filter((p) => ids.every((id) => p.members.includes(id)))
+      if (common.length === 1) return common[0].name
+    }
+    return ''
+  }, [photos, series, focus, target, workspace])
+  const [text, setText] = useState(suggestion)
+  const [numbered, setNumbered] = useState(true)
+  useEffect(() => setText(suggestion), [suggestion])
+  const apply = async (): Promise<void> => {
+    const t = text.trim()
+    if (!t) return
+    const order = new Map(cmd.displayedIds().map((id, i) => [id, i]))
+    const ids = [...photos].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9)).map((p) => p.id)
+    const had = photos.filter((p) => p.title.trim()).length
+    if (had && !(await confirm(`Replace ${had} existing title${had === 1 ? '' : 's'}?`, `${had} of the ${photos.length} photos already have a title. They will become ${numbered ? `"${t} 1", "${t} 2"… in the order shown` : `"${t}"`}. You can undo this.`, 'Apply'))) return
+    await act('applyTitles', ids, t, numbered)
+  }
+  return (
+    <div className="title-maker">
+      <div className="label">Title maker <span className="hint">{photos.length} photos</span></div>
+      <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+        <input className="field grow" placeholder="e.g. Pelicans at Crown Point" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void apply() }} />
+        <label className="check" title="Add 1, 2, 3… in the order shown in the grid"><input type="checkbox" checked={numbered} onChange={(e) => setNumbered(e.target.checked)} />Number them</label>
+        <button className="btn small" disabled={!text.trim()} onClick={() => void apply()}>Apply</button>
+      </div>
+    </div>
   )
 }
 

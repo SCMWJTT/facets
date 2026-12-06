@@ -63,7 +63,7 @@ export function MenuHost() {
                 it.onClick?.()
               }}
             >
-              {it.icon ? <Icon name={it.icon} size={15} /> : <span style={{ width: 15 }} />}
+              {it.icon?.startsWith('dot:') ? <span className="menu-dot" style={{ background: it.icon.slice(4) }} /> : it.icon ? <Icon name={it.icon} size={15} /> : <span style={{ width: 15 }} />}
               {it.label}
               {it.key && <span className="k">{it.key}</span>}
               {it.sub && <span className="k"><Icon name="right" size={12} /></span>}

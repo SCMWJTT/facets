@@ -1,7 +1,8 @@
 import { act, call } from './api'
-import { sel, useStore, THUMB_PRESETS, type TempGroup } from './store'
+import { sel, useStore, THUMB_PRESETS } from './store'
 import { confirm, prompt, type MenuItem } from './components/ui'
 import type { PhotoRow, SidecarReport } from '@shared/types'
+import { seriesLabel } from '@shared/shortname'
 
 const st = () => useStore.getState()
 
@@ -104,39 +105,72 @@ export function revealFile(p?: PhotoRow): void {
   if (photo) void call('revealFile', photo.filePath)
 }
 
-/** Context menu for photos (grid, table, single). */
+/**
+ * Context menu for photos (grid, table, single). 0.7.0: short and specific to where you are (spec 5);
+ * rarer actions (new Shoot, Photo IDs, copy and paste fields, camera position) live in the menu bar.
+ */
 export function photoMenu(): MenuItem[] {
-  const n = st().selected.size
   const s = st()
-  const items: MenuItem[] = [
-    { head: n === 1 ? '1 photo' : `${n} photos` },
-    { label: 'New shoot from selection…', icon: 'camera', key: 'Ctrl+N', onClick: newShoot },
-    { label: 'Assign Photo IDs', icon: 'hash', onClick: assignNames },
-    { sep: true },
-    { label: 'Copy fields', icon: 'copy', key: 'Ctrl+Shift+C', onClick: copyFields, disabled: n !== 1 && !s.focusId },
-    { label: 'Paste fields…', icon: 'paste', key: 'Ctrl+Shift+V', onClick: () => pasteFields(false), disabled: !s.clipboard },
-    { label: 'Paste again', key: 'Ctrl+Alt+V', onClick: () => pasteFields(true), disabled: !s.clipboard || !s.ui.pasteSpec },
-    { sep: true },
-    { label: 'New working group (T…) from selection', icon: 'plus', key: 'Ctrl+T', onClick: () => newGroup() },
-    ...s.groups.slice(-6).map((g) => ({ label: `Add to working group ${g.code}${g.name ? ` · ${g.name}` : ''}`, onClick: () => addToGroup(g.code) })),
-    ...(s.source.kind === 'group'
-      ? [{ label: `Remove from ${(s.source as { code: string }).code}`, icon: 'x', onClick: () => removeFromGroup((s.source as { code: string }).code) }]
-      : []),
-    { sep: true },
-    { label: 'New set from selection…', icon: 'set', onClick: () => void newSet() },
-    ...s.sets
-      .filter((x) => x.kind === 'manual')
-      .slice(0, 8)
-      .map((x) => ({ label: `Add to "${x.name}"`, onClick: () => void act('addToSet', x.id, sel()) })),
+  const ids = sel()
+  const n = ids.length
+  const head: MenuItem = { head: n === 1 ? '1 photo' : `${n.toLocaleString()} photos` }
+  if (s.source.kind === 'group') {
+    const code = s.source.code
+    return [
+      head,
+      { label: 'Add to Series', icon: 'series', sub: () => addToSeriesMenu(ids) },
+      { label: 'Add to Part', icon: 'series', sub: () => addToPartMenu(ids) },
+      { label: `Remove from this group (${code})`, icon: 'x', onClick: () => void removeFromGroup(code, ids) },
+      { label: 'Add to another group', icon: 'group', sub: () => groupMenu(ids, code) }
+    ]
+  }
+  return [
+    head,
+    { label: 'Add to Working group', icon: 'group', sub: () => groupMenu(ids) },
+    { label: 'Add to Series', icon: 'series', sub: () => addToSeriesMenu(ids) },
+    { label: 'Classify…', icon: 'tag', onClick: () => { st().setUi({ inspTab: 'details', inspOpen: true }); st().set({ inspFocus: 'keywords' }) } },
+    { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(ids) },
+    { label: 'Feature tags', icon: 'tag', sub: () => photoFeaturesMenu(ids) },
+    { label: 'Show in Explorer', icon: 'folder', onClick: () => revealFile(), disabled: n !== 1 && !s.focusId },
     ...(s.source.kind === 'set'
-      ? [{ label: 'Remove from this set', icon: 'x', onClick: () => void act('removeFromSet', (s.source as { id: number }).id, sel()) }]
-      : []),
-    ...websitesMenuEntry(),
-    { sep: true },
-    { label: 'Reset to camera position', icon: 'reset', onClick: () => void act('resetToCamera', sel()) },
-    { label: 'Show in Explorer', icon: 'folder', onClick: () => revealFile(), disabled: n !== 1 && !s.focusId }
+      ? [{ sep: true } as MenuItem, { label: 'Remove from this Set', icon: 'x', onClick: () => void act('removeFromSet', (s.source as { id: number }).id, ids) }]
+      : [])
   ]
-  return items
+}
+
+/** Working groups submenu: a new group, then the existing ones (with their colour). */
+export function groupMenu(ids: number[], except: string | null = null): MenuItem[] {
+  const gs = st().groups.filter((g) => g.code !== except)
+  return [
+    { head: 'Working groups' },
+    { label: 'New group from these photos', icon: 'plus', key: 'Ctrl+T', onClick: () => void newGroup(ids) },
+    ...(gs.length ? [{ sep: true } as MenuItem] : []),
+    ...gs.map((g) => ({ label: `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''} (${g.ids.length})`, onClick: () => addToGroup(g.code, ids) }))
+  ]
+}
+
+/** Add to Series submenu: a new Series, then the Series (a Series with Parts asks where: the Series itself or a Part). */
+export function addToSeriesMenu(ids: number[]): MenuItem[] {
+  const list = [...st().series].sort((a, b) => a.publicId.localeCompare(b.publicId))
+  return [
+    { head: 'Add to Series' },
+    { label: 'New Series from these photos…', icon: 'plus', key: 'Ctrl+Shift+N', onClick: () => { st().select(ids); newSeries() } },
+    ...(list.length ? [{ sep: true } as MenuItem] : []),
+    ...list.map((x) => ({ label: `${seriesLabel(x)} · ${x.title}`, onClick: () => void addToSeries(x.id, ids) }))
+  ]
+}
+
+/** Add to Part submenu: Series that have Parts, then their Part tree. */
+export function addToPartMenu(ids: number[]): MenuItem[] {
+  const list = [...st().series].filter((x) => x.parts.length).sort((a, b) => a.publicId.localeCompare(b.publicId))
+  if (!list.length) return [{ head: 'Add to Part' }, { label: 'No Series has parts yet', disabled: true }]
+  return [
+    { head: 'Add to Part: choose the Series' },
+    ...list.map((x) => ({
+      label: `${seriesLabel(x)} · ${x.title}`,
+      sub: (): MenuItem[] => [{ head: x.title }, ...x.parts.map((p) => ({ label: `${'\u2003'.repeat(p.depth - 1)}${p.name} (${p.count})`, onClick: () => void addToSeries(x.id, ids, p.id) }))]
+    }))
+  ]
 }
 
 // ---------------------------------------------------------------- Series
@@ -169,6 +203,27 @@ export function showSeriesInLibrary(id: number): void {
   s.setSource({ kind: 'series', id })
 }
 
+/** Open a keyword in the Hierarchies module (0.7.0). */
+export function showInHierarchies(nodeId: number): void {
+  const n = st().nodeById.get(nodeId)
+  st().set({ workspace: 'hierarchies', explorerNode: nodeId, explorerTree: n?.treeId ?? null })
+}
+
+/** Open the Publish module at one history entry (0.7.0). */
+export function openPublishAt(siteId: number, publishId: string): void {
+  st().set({ workspace: 'publish', publishFocus: { siteId, publishId } })
+}
+
+/** A new, empty Series ("New Series", Private), opened in the Series module (0.7.0). */
+export async function newEmptySeries(): Promise<void> {
+  const r = await act('createEmptySeries')
+  const id = r?.data as number | undefined
+  if (id) {
+    openSeriesModule(id)
+    st().set({ partFocus: null })
+  }
+}
+
 /** New Set from everything shown in the current view (scope plus filters). */
 export async function newSetFromView(): Promise<void> {
   if (!visibleIds.length) return st().toast('Nothing is shown in the current view', 'warn')
@@ -176,87 +231,106 @@ export async function newSetFromView(): Promise<void> {
   if (name) void act('createSet', name, visibleIds)
 }
 
-// ---------------------------------------------------------------- temporary working groups (T001, T002…)
+// ---------------------------------------------------------------- Working groups (0.7.0: stored in the library)
 
-function nextCode(groups: TempGroup[]): string {
-  const max = groups.reduce((m, g) => Math.max(m, Number(g.code.replace(/\D/g, '')) || 0), 0)
-  return 'T' + String(max + 1).padStart(3, '0')
-}
+const groupBy = (code: string) => st().groups.find((x) => x.code === code)
 
 /** New working group from the selection (Ctrl+T). Returns its code. */
-export function newGroup(ids = sel()): string | null {
+export async function newGroup(ids = sel(), name = ''): Promise<string | null> {
   if (!ids.length) {
     st().toast('Select one or more photos first', 'warn')
     return null
   }
-  const groups = st().groups
-  const code = nextCode(groups)
-  st().setGroups([...groups, { code, name: '', ids: [...ids] }])
-  st().toast(`Working group ${code} made with ${ids.length} photo${ids.length === 1 ? '' : 's'}`)
-  return code
+  const r = await act('createGroup', name, ids)
+  const id = r?.data as number | undefined
+  return st().groups.find((g) => g.id === id)?.code ?? null
 }
 
 export function addToGroup(code: string, ids = sel()): void {
   if (!ids.length) return void st().toast('Select one or more photos first', 'warn')
-  let added = 0
-  st().setGroups(st().groups.map((g) => {
-    if (g.code !== code) return g
-    const have = new Set(g.ids)
-    const extra = ids.filter((id) => !have.has(id))
-    added = extra.length
-    return { ...g, ids: [...g.ids, ...extra] }
-  }))
-  st().toast(`${added} photo${added === 1 ? '' : 's'} added to ${code}`)
+  const g = groupBy(code)
+  if (g) void act('addToGroup', g.id, ids)
 }
 
-export function removeFromGroup(code: string, ids = sel()): void {
-  const drop = new Set(ids)
-  let n = 0
-  st().setGroups(st().groups.map((g) => {
-    if (g.code !== code) return g
-    const keep = g.ids.filter((id) => !drop.has(id))
-    n = g.ids.length - keep.length
-    return { ...g, ids: keep }
-  }))
-  st().toast(`${n} photo${n === 1 ? '' : 's'} removed from ${code}`)
+export async function removeFromGroup(code: string, ids = sel()): Promise<void> {
+  const g = groupBy(code)
+  if (!g) return
+  await act('removeFromGroup', g.id, ids)
+  offerDeleteIfEmpty(code)
+}
+
+/** When a group becomes empty: "G3 is empty. Delete it?" */
+export function offerDeleteIfEmpty(code: string): void {
+  setTimeout(async () => {
+    const g = groupBy(code)
+    if (g && g.ids.length === 0 && (await confirm(`${g.code} is empty. Delete it?`, `${g.name && g.name !== g.code ? `"${g.name}" has` : 'It has'} no photos left. The photos themselves are not affected.`, 'Delete group'))) deleteGroup(code)
+  }, 50)
 }
 
 export function deleteGroup(code: string): void {
   const s = st()
-  s.setGroups(s.groups.filter((g) => g.code !== code))
+  const g = groupBy(code)
+  if (!g) return
+  void act('deleteGroup', g.id)
   if (s.source.kind === 'group' && s.source.code === code) s.setSource({ kind: 'all' })
   const m = s.ui.map
   s.setUi({ map: { ...m, primary: m.primary === code ? 'view' : m.primary, secondary: m.secondary.filter((x) => x !== code) } })
-  s.toast(`Working group ${code} deleted (the photos are not affected)`)
 }
 
-export function clearGroups(): void {
+export async function clearGroups(): Promise<void> {
   const s = st()
-  s.setGroups([])
+  for (const g of s.groups) await act('deleteGroup', g.id)
   if (s.source.kind === 'group') s.setSource({ kind: 'all' })
   s.setUi({ map: { ...s.ui.map, primary: 'view', secondary: [] } })
-  s.toast('All working groups cleared')
+  s.toast('All working groups deleted (the photos are not affected)')
 }
 
 export async function renameGroup(code: string): Promise<void> {
-  const g = st().groups.find((x) => x.code === code)
+  const g = groupBy(code)
   if (!g) return
-  const name = await prompt(`Name ${code}`, g.name, 'Optional. The code stays the same.', 'Save')
-  if (name === null || name === undefined) return
-  st().setGroups(st().groups.map((x) => (x.code === code ? { ...x, name: name.trim() } : x)))
+  const name = await prompt(`Rename ${code}`, g.name, 'The code stays the same.', 'Save')
+  if (name === null || name === undefined || !name.trim()) return
+  void act('updateGroup', g.id, { name })
 }
 
 export function selectGroup(code: string): void {
-  const g = st().groups.find((x) => x.code === code)
+  const g = groupBy(code)
   if (g) st().select(g.ids)
 }
 
 /** Make a working group permanent as a Set. */
 export async function groupToSet(code: string): Promise<void> {
-  const g = st().groups.find((x) => x.code === code)
+  const g = groupBy(code)
   if (!g) return
   const name = await prompt('Save as a Set', g.name || code, `The ${g.ids.length} photos in ${code} will be kept as a Set.`, 'Create')
   if (name) void act('createSet', name, g.ids)
+}
+
+/** Make a Series from a group and open it in the Series module. */
+export async function seriesFromGroup(code: string): Promise<void> {
+  const g = groupBy(code)
+  if (!g) return
+  const r = await act('seriesFromGroup', g.id)
+  const id = r?.data as number | undefined
+  if (id) {
+    openSeriesModule(id)
+    offerTakeOut(code, g.ids)
+  }
+}
+
+/** After photos went from a group into a Series: offer, once, to take them out of the group. */
+export function offerTakeOut(code: string, ids: number[]): void {
+  const g = groupBy(code)
+  if (!g || !ids.length) return
+  st().set({ takeOutOffer: { code, ids } })
+}
+
+/** Add photos to a Series (they land in "Not in a part"), or to a Part. From a group view, offer to take them out of it. */
+export async function addToSeries(seriesId: number, ids: number[], partId: number | null = null): Promise<void> {
+  if (!ids.length) return void st().toast('Select one or more photos first', 'warn')
+  await act('addToSeries', seriesId, ids, partId)
+  const src = st().source
+  if (src.kind === 'group') offerTakeOut(src.code, ids)
 }
 
 // ---------------------------------------------------------------- backups, spreadsheets and sidecars (0.4.0)
@@ -316,11 +390,6 @@ export async function writeSidecars(): Promise<void> {
 // ---------------------------------------------------------------- websites (0.6.0)
 
 const activeSites = () => st().sites.filter((x) => !x.retired)
-
-/** Right-click photos › Websites › Publish on … / Stop publishing on … */
-function websitesMenuEntry(): MenuItem[] {
-  return [{ sep: true }, { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(sel()) }, { label: 'Feature tags', icon: 'tag', sub: () => photoFeaturesMenu(sel()) }]
-}
 
 export function photoSitesMenu(ids: number[]): MenuItem[] {
   const sites = activeSites()
