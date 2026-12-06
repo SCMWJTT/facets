@@ -13,6 +13,8 @@ import { Explorer } from './components/Explorer'
 import { Registry } from './components/Registry'
 import { PublishWorkspace } from './components/Publish'
 import { SeriesWorkspace } from './components/SeriesWorkspace'
+import { EditorialWorkspace } from './components/Editorial'
+import { goBack, startNavHistory, useBackLabel } from './nav'
 import { Dialogs } from './components/Dialogs'
 import { PickerHost } from './components/NodePicker'
 import { StatusBar } from './components/StatusBar'
@@ -141,6 +143,7 @@ export function App() {
       {workspace === 'hierarchies' && <div className="main"><div className="grow" style={{ minWidth: 0 }}><Explorer /></div></div>}
       {workspace === 'registry' && <div className="main"><div className="grow" style={{ minWidth: 0 }}><Registry /></div></div>}
       {workspace === 'series' && <SeriesWorkspace />}
+      {workspace === 'editorial' && <EditorialWorkspace />}
       {workspace === 'publish' && <PublishWorkspace />}
       {workspace === 'history' && <Coming icon="history" title="History" stage={9} text="Every operation, with filters, a preview and revert with conflict checks. Every change is already being recorded, so this history will reach back to today. Undo and redo work now (Ctrl+Z, Ctrl+Y)." />}
       <StatusBar />
@@ -157,6 +160,7 @@ function TitleBar() {
   const library = useStore((s) => s.library)!
   const workspace = useStore((s) => s.workspace)
   const canUndo = useStore((s) => s.canUndo)
+  const back = useBackLabel()
   const canRedo = useStore((s) => s.canRedo)
   const set = useStore((s) => s.set)
   const open = useStore((s) => s.openDialog)
@@ -169,6 +173,7 @@ function TitleBar() {
       <MenuBar />
       <div className="spacer" />
       <div className="tb-actions">
+        <button className="iconbtn" title={back ? `Back to ${back} (Alt+Left)` : 'Nothing to go back to'} disabled={!back} onClick={goBack}><Icon name="back" /></button>
         <button className="iconbtn" title={canUndo ? `Undo ${canUndo} (Ctrl+Z)` : 'Nothing to undo'} disabled={!canUndo} onClick={() => void cmd.undo()}><Icon name="undo" /></button>
         <button className="iconbtn" title={canRedo ? `Redo ${canRedo} (Ctrl+Y)` : 'Nothing to redo'} disabled={!canRedo} onClick={() => void cmd.redo()}><Icon name="redo" /></button>
         <button className="btn small" style={{ marginLeft: 6 }} onClick={() => open('import')}><Icon name="import" size={14} />Import</button>
@@ -209,7 +214,8 @@ function useGlobalKeys(active: boolean) {
       const typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable
       const ctrl = e.ctrlKey || e.metaKey
       const k = e.key.toLowerCase()
-      if (ctrl && !e.shiftKey && !e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); s.set({ workspace: WORKSPACES[Number(e.key) - 1][0] }); return }
+      if (ctrl && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) && Number(e.key) <= WORKSPACES.length) { e.preventDefault(); s.set({ workspace: WORKSPACES[Number(e.key) - 1][0] }); return }
+      if (e.altKey && !ctrl && e.key === 'ArrowLeft' && !typing) { e.preventDefault(); goBack(); return }
       if (ctrl && !e.shiftKey && k === 'z' && !typing) { e.preventDefault(); void cmd.undo(); return }
       if (ctrl && (k === 'y' || (e.shiftKey && k === 'z')) && !typing) { e.preventDefault(); void cmd.redo(); return }
       if (ctrl && e.shiftKey && k === 'i' && !typing) { e.preventDefault(); cmd.invertSelection(); return }
@@ -224,8 +230,11 @@ function useGlobalKeys(active: boolean) {
       if (ctrl && k === 'p') { e.preventDefault(); s.toast('Palettes arrive in build stage 5', 'warn'); return }
       if (!typing && !ctrl && !e.altKey && e.key === '?') { s.openDialog('shortcuts') }
     }
+    const onMouse = (e: MouseEvent): void => { if (e.button === 3) { e.preventDefault(); goBack() } }
+    const stop = startNavHistory()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('mouseup', onMouse)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mouseup', onMouse); stop() }
   }, [active])
 }
 

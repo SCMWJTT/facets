@@ -38,6 +38,14 @@ export function SeriesEditor({ id, compact = false, noMembers = false }: { id: n
       </div>
       <Commit label="Sources (for fact checking)" value={s.sources} multiline rows={2} onCommit={(v) => void act('updateSeries', s.id, { sources: v })} />
       <Overlap s={s} />
+      {!compact && (
+        <div className="hsec for-writers">
+          <div className="hname">For writers <span className="meta">private: sent in editorial requests</span><span className="grow" />
+            <button className="btn small" onClick={() => useStore.getState().openDialog('editorialRequest', { type: 'series', seriesId: s.id })}><Icon name="quill" size={13} />Editorial request…</button>
+          </div>
+          <Commit label="Brief for the whole Series" value={s.brief} multiline rows={3} onCommit={(v) => void act('updateSeries', s.id, { brief: v })} />
+        </div>
+      )}
       <Readiness s={s} ctx={ctx} />
       <PublishHistory s={s} />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -333,6 +341,18 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
         ) : <div className="muted" style={{ fontSize: 12 }}>None. A part can have its own keyword, e.g. "Hummingbirds" in a Series about Birds.</div>}
       </div>
       <Commit label="Notes (private, never published)" value={part.notes} multiline rows={2} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { notes: v })} />
+      <div className="hsec for-writers">
+        <div className="hname">For writers <span className="meta">private: sent in editorial requests</span><span className="grow" />
+          <button className="btn small" onClick={() => useStore.getState().openDialog('editorialRequest', { type: part.kind === 'feature' ? 'feature' : 'part', seriesId: s.id, partId: part.id })}><Icon name="quill" size={13} />Editorial request…</button>
+        </div>
+        <Commit label="Brief (the story, facts, what to stress)" value={part.brief} multiline rows={3} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { brief: v })} />
+        <div className="muted" style={{ fontSize: 12 }}>{part.keyPhotos.length ? `${part.keyPhotos.length} key photo${part.keyPhotos.length === 1 ? '' : 's'}` : 'No key photos'}: right-click photos in the grid › Mark as key photo.</div>
+      </div>
+      <div className="hsec">
+        <div className="hname">Feature <span className="meta">a long article with its own page, built from this part's photos</span></div>
+        <label className="check"><input type="checkbox" checked={part.kind === 'feature'} onChange={(e) => void act('updateSeriesPart', s.id, part.id, { kind: e.target.checked ? 'feature' : 'part' })} />This part is a Feature</label>
+        {part.kind === 'feature' && <Commit label="Web name (slug: lower-case words with hyphens; keep it once published)" value={part.slug} mono onCommit={(v) => { if (v.trim()) void act('updateSeriesPart', s.id, part.id, { slug: v }) }} />}
+      </div>
       <PublishHistory s={s} asPart />
       <div className="row" style={{ gap: 6 }}>
         {part.depth < PART_MAX_DEPTH && <button className="btn small ghost" onClick={() => void newPart(s, part.id)}><Icon name="plus" size={13} />New sub-part</button>}

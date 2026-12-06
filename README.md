@@ -120,6 +120,18 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.8.0: editorial work with Claude, Features inside Series, Back button
+
+- **Editorial module** (new, after Series). Ask a writer such as Claude for titles, captions, alt text, keywords, Part and Series write-ups, Album intros or a whole Feature. Choose **Editorial request…** on a Part or Series, on selected photos, or on keywords in Hierarchies. Pick what to fill, write a brief, and choose the **image size** (1024, 1568 or 2048 px) and **JPEG quality** (60, 70 or 80). Facets makes a folder and a zip and copies a one-line instruction: attach the zip to a Claude chat and paste it. Save the `response.json` Claude gives back and press **Import**. Every proposal is shown beside your own text: **Accept**, edit then accept, or reject. *Accept all remaining* never replaces your own text, adds new keywords or confirms identities without you. *Undo this import* puts things back.
+- **Image size:** Claude sees images at up to about 1568 px, so the default 1568 px at quality 70 is all it can use. For small subjects, **mark** them instead (next point).
+- **What's in it** (Details › For writers): list what is in a photo (Confirmed, Probable, Unknown) and **drag a box** around each subject. Writers get the photo with the boxes numbered and a sharp close-up of each box from the full-size file. Marks are working notes only: never published, never in exported images. Each photo, Part, Series and keyword also has a private **brief** for writers.
+- **Features inside Series**: mark a Part as a **Feature** (Part editor or its right-click menu) and give it a web name. Right-click photos in a Part › **Mark as key photo** (a yellow *Key* badge). A Feature request sends the Part's brief, photos and key photos; the writer returns a Feature package.
+- **Back** button (left of Undo, or Alt+Left, or the mouse's back button) returns to exactly where you were: module, view, Series and Part, selection. It remembers five places.
+- **Keyword paths in text**: type `Birds > Hummingbirds > Copper-rumped` in quick keywords to create and assign the whole path; paths written in a caption or note are offered as chips to add.
+- **Export** selected photos (File › Export Selected Photos…, or right-click): size, quality, file names (raw name, Photo ID or title), and a CSV or JSON of their data.
+- **Working groups** are shown as small solid downward triangles in their colour.
+- Text still marked `[VERIFY …]` is never published. Websites get standard 1.4 (Feature Parts and key photos). Library format 6 (adds only; a backup is made first).
+
 ## Version 0.7.0: Series and their Parts, Working groups in the library, Hierarchies
 
 - **Series module** in a new layout: the Series list on the left (**New Series** makes an empty, Private Series and opens it); in the middle the **Structure** (the Series, "Not in a part", then its Parts and sub-parts) above the **photos** of whatever is chosen there; on the right the normal panel with **Details, Locate and Shoot** for the selected photos and a **Series** tab that edits the Series or the Part in focus.

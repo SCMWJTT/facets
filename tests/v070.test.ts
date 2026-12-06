@@ -413,7 +413,7 @@ describe('Library format 5 and standard 1.3', () => {
     lib = Library.open(dir)
     libs.push(lib)
     expect(lib.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(5)
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(5)
     expect(series(lib, plain).parts).toEqual([])
     expect(series(lib, plain).members).toHaveLength(2)
     const v = series(lib, visits)

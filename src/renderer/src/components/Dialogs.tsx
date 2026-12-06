@@ -1,3 +1,4 @@
+import { EditorialRequestDialog, ExportDialog, MarksDialog } from './Editorial'
 import { useEffect, useMemo, useState } from 'react'
 import type { DuplicateChoice, DuplicateGroup, EditableField, ImportReport, PasteSpec, Settings } from '@shared/types'
 import { publishedName, TEMPLATE_SEGMENTS } from '@shared/naming'
@@ -41,6 +42,9 @@ export function Dialogs() {
     case 'workflow': return <WorkflowDialog close={close} />
     case 'paste': return <PasteDialog close={close} />
     case 'shortcuts': return <ShortcutsDialog close={close} />
+    case 'editorialRequest': return <EditorialRequestDialog close={close} props={d.props ?? {}} />
+    case 'marks': return <MarksDialog close={close} id={d.props!.id as number} index={(d.props!.index as number) ?? 0} />
+    case 'export': return <ExportDialog close={close} ids={(d.props?.ids as number[]) ?? []} />
     case 'tree': return <TreeDialog close={close} />
     case 'sidecarReport': return <D2.SidecarReportDialog close={close} report={d.props!.report as never} />
   }

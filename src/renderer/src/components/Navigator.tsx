@@ -258,7 +258,7 @@ export function Navigator() {
         {groups.length === 0 && quiet('Select photos, then Ctrl+T for a working group (G1, G2…)')}
         {groups.map((g) => (
           <Item key={g.id} src={{ kind: 'group', code: g.code }}
-            icon={<span className="gdot" style={{ background: colorOf(g) }} />}
+            icon={<span className="gtri" style={{ color: colorOf(g) }} />}
             label={<><span className="mono" style={{ fontSize: 11.5 }}>{g.code}</span>{g.name && g.name !== g.code && <span className="muted"> · {g.name}</span>}</>}
             n={g.ids.length}
             onDropIds={(ids) => cmd.addToGroup(g.code, ids)}

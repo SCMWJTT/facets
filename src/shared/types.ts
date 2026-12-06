@@ -87,6 +87,8 @@ export interface PhotoRow {
   siteChanged: number[] // 0.6.0: live sites where the photo changed since it was published
   features: number[] // 0.6.0: Feature tags
   groups: number[] // 0.7.0: Working group ids
+  brief: string // 0.8.0: the owner's private notes for writers (never published)
+  identity: Identity[] // 0.8.0: what is in the photo, decided by the owner (never published as such)
 }
 
 /** Editable photo fields and their database columns. */
@@ -152,6 +154,7 @@ export interface TNode {
   hidden: boolean
   retired: boolean
   mergedInto: number | null // 0.7.0: merged into this keyword (then also retired)
+  brief: string // 0.8.0: private notes for writers (Album intro requests)
   xrefs: number[] // cross-references to nodes in other trees (both directions)
 }
 
@@ -185,6 +188,10 @@ export interface SeriesPart {
   dateLabel: string
   notes: string // private, never published
   primaryNodeId: number | null // optional Primary Facet keyword of this Part
+  brief: string // 0.8.0: private notes for writers
+  kind: 'part' | 'feature' // 0.8.0: a Feature Part holds a long article (Feature Standard)
+  slug: string // 0.8.0: a Feature Part's web name (the Feature tag)
+  keyPhotos: number[] // 0.8.0: photos marked as key (important) in this Part
   coverPhotoId: number | null // the chosen cover, if still in the Part (or its sub-parts)
   cover: number | null // the cover shown: the chosen one, else the first photo (own, then sub-parts)
   members: number[] // its own photos (not its sub-parts'), in Part order
@@ -200,6 +207,7 @@ export interface Series {
   publicId: string // SER-000014
   title: string
   shortName: string // unique, up to 30 characters; shown as "SER-14: Short"
+  brief: string // 0.8.0: private notes for writers
   slug: string
   slugFrozen: boolean
   summary: string
@@ -233,7 +241,7 @@ export interface Series {
 /** Fields of a Series the editor can change. */
 export type SeriesPatch = Partial<
   Pick<Series, 'title' | 'shortName' | 'slug' | 'summary' | 'narrative' | 'primaryNodeId' | 'themeRationale' | 'privacy' | 'coverPhotoId' |
-    'memberOrder' | 'anchorLat' | 'anchorLon' | 'anchorMode' | 'dateLabel' | 'writeup' | 'sources' | 'status' | 'verified'>
+    'memberOrder' | 'anchorLat' | 'anchorLon' | 'anchorMode' | 'dateLabel' | 'writeup' | 'sources' | 'status' | 'verified' | 'brief'>
 >
 
 /** A warning that a Series would largely repeat another (requirements 11.3). */
@@ -323,6 +331,7 @@ export interface Settings {
   nameTemplate: string
   defaultTimeZone: string
   suggestDistanceM: number
+  editorialFolder: string // 0.8.0: where editorial requests are written ('' = Documents\\Facets Editorial)
   tiles: {
     street: { url: string; attribution: string }
     satellite: { url: string; attribution: string }
@@ -418,6 +427,19 @@ export interface Feature {
 }
 
 /** A Working group (0.7.0, stored in the library): a flat, temporary container for sorting photos. */
+/**
+ * What is in a photo (0.8.0, Editorial Exchange Standard 5.3): decided by the owner. `box` marks where it is in the
+ * picture (fractions 0–1 of width and height: x, y, w, h); writers get a marked copy and a close-up of it.
+ * Editorial only: never written into published images or sidecars.
+ */
+export interface Identity {
+  name: string
+  status: 'confirmed' | 'probable' | 'unknown'
+  node: number | null // a keyword it matches (optional)
+  note: string
+  box: [number, number, number, number] | null
+}
+
 export interface WorkingGroup {
   id: number
   code: string // G1, G2…

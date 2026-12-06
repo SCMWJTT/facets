@@ -75,7 +75,11 @@ const P: Record<string, string> = {
   tack: 'M9 3h6M10 3v6l-3 4h10l-3-4V3M12 13v8',
   fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   lasso: 'M4 4h16v16H4z',
-  group: 'M4 6h10v10H4zM10 10h10v10H10z'
+  group: 'M4 6h10v10H4zM10 10h10v10H10z',
+  crop: 'M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2',
+  back: 'M19 12H5M12 19l-7-7 7-7',
+  quill: 'M20 4C10 4 6 10 5 19M5 19l3-3M13 4c0 5-3 8-8 9',
+  export: 'M12 3v12M7 8l5-5 5 5M5 21h14'
 }
 
 export function Icon({ name, size = 16, stroke = 1.6, fill = false, dash = false }: { name: string; size?: number; stroke?: number; fill?: boolean; dash?: boolean }) {

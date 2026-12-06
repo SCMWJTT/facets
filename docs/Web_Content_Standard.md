@@ -1,6 +1,6 @@
 # Facets Web Content Standard
 
-**Version 1.3, 6 December 2026.** Export format `facets-export/1`. Version 1.1 added the **image store** choice (section 7.1). Version 1.2 added the site's **position accuracy and elevation** settings (section 4), camera details in images and sidecars (sections 7 and 8), **Feature tags** (section 6.8) and the duplicate check (section 5.3). Version 1.3 adds the **Part tree** of a Series with names and write-ups (section 6.3), **photos in several Parts** (section 6.2) and **redirects for merged keywords** (section 6.7). All additive: a 1.0, 1.1 or 1.2 site still works. © Cynmark Systems Limited.
+**Version 1.4, 6 December 2026.** Export format `facets-export/1`. Version 1.1 added the **image store** choice (section 7.1). Version 1.2 added the site's **position accuracy and elevation** settings (section 4), camera details in images and sidecars (sections 7 and 8), **Feature tags** (section 6.8) and the duplicate check (section 5.3). Version 1.3 adds the **Part tree** of a Series with names and write-ups (section 6.3), **photos in several Parts** (section 6.2) and **redirects for merged keywords** (section 6.7). Version 1.4 adds **Feature Parts** and **key photos** (sections 6.3 and 6.8) and holds back any text still marked `[VERIFY` (section 5.3). All additive: a 1.0–1.3 site still works. © Cynmark Systems Limited.
 
 This file is identical in two repositories: `SCMWJTT/facets` (the app that writes the content) and `SCMWJTT/photo` (Fotografia, the first site that reads it). If one copy changes, change the other in the same session.
 
@@ -128,6 +128,7 @@ Albums are derived: every Public node that has at least one eligible photo, with
 | Photo without alt text, title or caption | Warning |
 | Album node without a description | Warning |
 | Series whose Primary Facet node is not Public | **Blocks** that Series |
+| Text still containing `[VERIFY` (1.4; the marker writers leave on facts to check) | In a photo's title, caption or alt text: **blocks** that photo. In a Series or Part summary, narrative or write-up: **blocks** that Series. In an Album intro: the intro is sent empty, with a warning |
 | Possible duplicate (1.2): two different Photo IDs from the same camera file, the same file name, or an identical picture; or a picture already on the site under another Photo ID | Warning, with the pair shown. A photo re-exported from Lightroom with new edits or metadata keeps its Photo ID and is simply **changed**, not a duplicate |
 
 ### 5.4 Removal
@@ -165,7 +166,7 @@ incoming/P-0007/
 ```json
 {
   "format": "facets-export/1",
-  "standard": "1.3",
+  "standard": "1.4",
   "publishId": "P-0007",
   "previousPublishId": "P-0006",
   "site": { "key": "fotografia", "name": "Fotografia", "url": "https://fotografia.cynmark.app" },
@@ -277,6 +278,7 @@ An array, ordered by Photo ID.
   - Parts with no published photo (also in their sub-parts) are left out.
   - **Photos in no Part** come first as one entry with `id` `"p0"`, `depth` 0 and an empty name, when there are any. A Series with no Parts has only this entry, exactly like a one-part Series in 1.2.
   - Kept for 1.2 sites: `no` (the Part's number; the "p0" entry has `no` 1, or 0 if a Part already uses 1), `label` (= `name`) and `notes` (always empty: Part notes are private and never published). A 1.2 site shows every entry as a part, so photos in no Part appear as its part 1.
+- **Feature Parts and key photos (1.4).** Each Part entry gains `kind`: `"part"` (ordinary) or `"feature"` (the Part is the photo set of a Feature, see 6.8 and the Feature Standard). A Feature Part also carries `slug`, its Feature's slug. Every entry gains `key`: the Photo IDs the owner marked as **key photos** of that Part (the ones the write-up or Feature leans on; empty when none). A Feature Part is shown on the Series page like any Part; the site may link it to the Feature. A 1.3 site ignores these fields.
 - **Atlas markers use part positions**: one marker per entry with a position.
 - `anchor` is `null` when the anchor is hidden or absent.
 
@@ -332,6 +334,7 @@ Features are written in the site repository (section 9), but the owner can **tag
 - `slug` matches the Feature's folder `features/<slug>/` in the site repository (a tag may exist before its folder does).
 - `photos` lists only published photos, in the order set in Facets.
 - Each photo in `photos.json` also carries `"features": ["pepper-in-moruga"]` (empty array when none).
+- **Feature Parts (1.4).** In Facets a Feature is normally a Part of a Series marked as a Feature, with its own slug. Its entry then also carries `series` (the Series ID), `part` (the Part `id` in that Series, as in 6.3) and `key` (its key photos, Photo IDs). `photos` lists the Part's photos (with its sub-parts'), then any photos tagged with the same slug. A Feature tag and a Feature Part with the same slug are one Feature. Entries without `series` are plain tags, as in 1.2.
 - The site files this as `content/features.json`; the separate Feature build reads it to offer those photos to the Feature author. It does not change how Albums, Series or the Atlas are built.
 
 ---
@@ -530,6 +533,7 @@ Features are files in the repository: they are covered by ordinary Git history a
 
 | Version | Date | Change |
 |---|---|---|
+| 1.4 | 6 Dec 2026 | Feature Parts: `series.json` › `parts[]` gains `kind` (`part` or `feature`), `slug` (Feature Parts only) and `key` (key photos); `features.json` entries may carry `series`, `part` and `key`. Text containing `[VERIFY` is never sent: a photo's title, caption or alt text blocks that photo; a Series or Part text blocks the Series; an Album intro is sent empty with a warning. All additive: 1.3 sites keep working |
 | 1.3 | 6 Dec 2026 | Series Part tree (`parts[]` gains `id`, `parent`, `name`, `summary`, `writeup`, `order`, `depth`, `primary`; Part `members` are its own photos, `count` includes sub-parts; photos in no Part come first as entry `p0`; Part notes are never published); `photos.json` › `series[]` gains `parts`; `withdrawn.json` gains `"type": "node"` for merged keywords; Subject › Unsorted (keywords waiting to be sorted) is never published as an Album. All additive: 1.2 sites keep working |
 | 1.2 | 3 Dec 2026 | Position accuracy and elevation become site settings (full accuracy allowed; never inside image files); per-photo precision `site` / `approximate` / `hidden`; manifest `position`; camera details kept in images and added to sidecars; Feature tags (`features.json`, `photos.json` › `features`); duplicate check |
 | 1.1 | 3 Dec 2026 | Added the image store choice (section 7.1): images in a Cloudflare R2 bucket with versioned file names, uploaded by Facets; repository mode unchanged. New manifest fields `images.store`, `images.base`, `images.naming`; new setting in 10.1 |

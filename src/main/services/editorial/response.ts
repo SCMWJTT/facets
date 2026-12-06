@@ -1,0 +1,510 @@
+// Editorial responses (0.8.0, Editorial Exchange Standard 1.1, sections 7 and 8): read response.json (or the CSV
+// fallback, or a zip of either), check it against its request, and turn it into proposals the owner reviews one by
+// one. Accepting writes ordinary Facets data (undoable) and records where the text came from. Nothing is applied
+// without the owner's accept.
+import fs from 'fs'
+import path from 'path'
+import type { Library, Tx } from '../../db/library'
+import type { Identity, PhotoRow, Series } from '@shared/types'
+import { applyRowEdits, assignNode, findOrCreatePath, readNodes, readPhotos, readTrees, removeNode, updateNode } from '../catalog'
+import { readSeriesFull, updatePart, updateSeries } from '../series'
+import { readIdentity, setPhotoEditorial } from './notes'
+import { refOf } from './request'
+import { unzip } from './zip'
+
+export interface EdRequest {
+  id: number
+  requestId: string
+  type: string
+  status: 'open' | 'answered' | 'closed'
+  folder: string
+  title: string
+  createdAt: string
+  answeredAt: string | null
+  closedAt: string | null
+  report: Report | null
+  pending: number
+  accepted: number
+  rejected: number
+}
+
+export interface Report {
+  writer: string
+  importedAt: string
+  items: number
+  ignored: string[]
+  tooLong: string[]
+  flags: { ref?: string; text: string }[]
+  sources: { id: string; text: string; url?: string }[]
+  feature: string | null // folder of a Feature package, when one came back
+  notes: string | null
+}
+
+export interface EdItem {
+  id: number
+  objKind: 'photo' | 'part' | 'series' | 'node'
+  objId: number
+  field: string
+  proposed: string
+  previous: string | null
+  extra: Record<string, unknown>
+  status: 'pending' | 'accepted' | 'rejected' | 'undone'
+  final: string | null
+  sort: number
+}
+
+/** House-style limits (standard 6): longer text is listed, not refused. */
+export const LIMITS: Record<string, number> = {
+  'photo.title': 60, 'photo.caption': 220, 'photo.alt': 125, 'part.summary': 240, 'series.summary': 240, 'series.title': 120
+}
+const WORD_LIMITS: Record<string, [number, number]> = {
+  'photo.note': [0, 150], 'part.writeup': [200, 400], 'series.narrative': [300, 800], 'node.description': [50, 150]
+}
+
+export function readRequests(lib: Library): EdRequest[] {
+  const rows = lib.db.prepare('SELECT * FROM editorial_requests ORDER BY id DESC').all() as Record<string, unknown>[]
+  const counts = new Map<string, number>()
+  for (const r of lib.db.prepare("SELECT request_row AS r, status AS s, COUNT(*) AS n FROM editorial_items WHERE field != 'flag' GROUP BY request_row, status").all() as { r: number; s: string; n: number }[]) counts.set(`${r.r}:${r.s}`, r.n)
+  return rows.map((r) => ({
+    id: r.id as number,
+    requestId: r.request_id as string,
+    type: r.type as string,
+    status: r.status as EdRequest['status'],
+    folder: r.folder as string,
+    title: r.title as string,
+    createdAt: r.created_at as string,
+    answeredAt: (r.answered_at as string) ?? null,
+    closedAt: (r.closed_at as string) ?? null,
+    report: r.report ? (JSON.parse(r.report as string) as Report) : null,
+    pending: counts.get(`${r.id}:pending`) ?? 0,
+    accepted: counts.get(`${r.id}:accepted`) ?? 0,
+    rejected: counts.get(`${r.id}:rejected`) ?? 0
+  }))
+}
+
+export function readItems(lib: Library, row: number): EdItem[] {
+  return (lib.db.prepare('SELECT * FROM editorial_items WHERE request_row = ? ORDER BY sort, id').all(row) as Record<string, unknown>[]).map((r) => ({
+    id: r.id as number,
+    objKind: r.obj_kind as EdItem['objKind'],
+    objId: r.obj_id as number,
+    field: r.field as string,
+    proposed: r.proposed as string,
+    previous: (r.previous as string) ?? null,
+    extra: JSON.parse((r.extra as string) || '{}'),
+    status: r.status as EdItem['status'],
+    final: (r.final as string) ?? null,
+    sort: r.sort as number
+  }))
+}
+
+// ---------------------------------------------------------------- reading the response
+
+interface RespPhoto { ref: string; title?: string; caption?: string; alt?: string; note?: string; keywords?: { use?: { node: string }[]; propose?: { label: string; tree?: string; parent?: string | null; aliases?: string[]; reason?: string }[] }; identity?: { name: string; confidence?: string; reason?: string; for?: string; mark?: number }[]; flags?: string[] }
+interface Resp {
+  format?: string
+  requestId?: string
+  writer?: { name?: string; kind?: string; model?: string }
+  series?: { id: string; title?: string; summary?: string; narrative?: string; sources?: string[] }[]
+  parts?: { series: string; part: string; summary?: string; writeup?: string; sources?: string[] }[]
+  photos?: RespPhoto[]
+  nodes?: { id: string; description?: string }[]
+  feature?: unknown
+  sources?: { id: string; text: string; url?: string }[]
+  flags?: { ref?: string; text: string }[]
+}
+
+/** Split one CSV line set (UTF-8, header row, quotes doubled). [test] */
+export function parseCsv(text: string): Record<string, string>[] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let q = false
+  const t = text.replace(/^﻿/, '')
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]
+    if (q) {
+      if (c === '"' && t[i + 1] === '"') { cell += '"'; i++ }
+      else if (c === '"') q = false
+      else cell += c
+    } else if (c === '"') q = true
+    else if (c === ',') { row.push(cell); cell = '' }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && t[i + 1] === '\n') i++
+      row.push(cell); cell = ''
+      if (row.some((x) => x.trim())) rows.push(row)
+      row = []
+    } else cell += c
+  }
+  row.push(cell)
+  if (row.some((x) => x.trim())) rows.push(row)
+  const head = (rows.shift() ?? []).map((h) => h.trim().toLowerCase())
+  return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])))
+}
+
+/** The CSV fallback (standard 7.4) as a response object. */
+export function csvToResponse(photosCsv: string | null, partsCsv: string | null): Resp {
+  const list = (v: string): string[] => v.split(/;\s*/).map((x) => x.trim()).filter(Boolean)
+  const out: Resp = { photos: [], parts: [], flags: [] }
+  for (const r of photosCsv ? parseCsv(photosCsv) : []) {
+    if (!r.ref) continue
+    const p: RespPhoto = { ref: r.ref }
+    for (const f of ['title', 'caption', 'alt', 'note'] as const) if (r[f]) p[f] = r[f]
+    const use = list(r.keywords_use ?? '').map((node) => ({ node }))
+    const propose = list(r.keywords_propose ?? '').map((x) => {
+      const [label, tree, parent] = x.split(/\s*>\s*/)
+      return { label, tree, parent: parent || null }
+    })
+    if (use.length || propose.length) p.keywords = { use, propose }
+    if (r.identity) p.identity = list(r.identity).map((name) => ({ name }))
+    if (r.flags) out.flags!.push(...list(r.flags).map((text) => ({ ref: r.ref, text })))
+    out.photos!.push(p)
+  }
+  for (const r of partsCsv ? parseCsv(partsCsv) : []) if (r.series && r.part) out.parts!.push({ series: r.series, part: r.part, summary: r.summary || undefined, writeup: r.writeup || undefined, sources: list(r.sources ?? '') })
+  return out
+}
+
+/**
+ * Find the response for a request: a chosen file (response.json, a CSV, or a zip), else the request's response
+ * folder. A zip is unpacked into the response folder first. Returns the response and the folder it was read from.
+ */
+export function loadResponse(folder: string, chosen?: string | null): { resp: Resp; dir: string; notes: string | null } {
+  const dir = path.join(folder, 'response')
+  fs.mkdirSync(dir, { recursive: true })
+  if (chosen && /\.zip$/i.test(chosen)) {
+    for (const [name, data] of unzip(chosen)) {
+      // Keep the part after ".../response/" (or the whole name when the zip holds the response files directly).
+      const rel = name.includes('response/') ? name.slice(name.lastIndexOf('response/') + 'response/'.length) : name.split('/').slice(name.split('/').length > 1 && !/\.(json|csv|md)$/i.test(name.split('/')[0]) ? 1 : 0).join('/')
+      if (!rel || rel.includes('..')) continue
+      const to = path.join(dir, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(to), { recursive: true })
+      fs.writeFileSync(to, data)
+    }
+    chosen = null
+  } else if (chosen && path.dirname(chosen) !== dir) {
+    fs.copyFileSync(chosen, path.join(dir, path.basename(chosen)))
+  }
+  const read = (n: string): string | null => {
+    const f = path.join(dir, n)
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null
+  }
+  const notes = read('NOTES.md')
+  const json = chosen && /\.json$/i.test(chosen) ? fs.readFileSync(chosen, 'utf8') : read('response.json')
+  if (json) {
+    try {
+      return { resp: JSON.parse(json.replace(/^﻿/, '')) as Resp, dir, notes }
+    } catch (e) {
+      throw new Error(`response.json cannot be read: ${(e as Error).message}`)
+    }
+  }
+  const pc = read('photos.csv')
+  const pt = read('parts.csv')
+  if (pc || pt) return { resp: csvToResponse(pc, pt), dir, notes }
+  throw new Error(`No response found. Put response.json (or photos.csv and parts.csv) in ${dir}, or choose the file or zip.`)
+}
+
+// ---------------------------------------------------------------- import
+
+const HTML = /<\/?[a-z][a-z0-9]*(\s[^>]*)?>/i
+const words = (t: string): number => t.trim().split(/\s+/).filter(Boolean).length
+
+/**
+ * Import a response for a request: check it, list what does not match, and add every proposal as pending for
+ * review. Earlier pending proposals of the same request are replaced. Returns the report. [test]
+ */
+export function importResponse(lib: Library, row: number, resp: Resp, extra: { dir?: string; notes?: string | null } = {}): Report {
+  const req = lib.db.prepare('SELECT * FROM editorial_requests WHERE id = ?').get(row) as Record<string, unknown> | undefined
+  if (!req) throw new Error('That request no longer exists.')
+  if (resp.format && !/^facets-editorial-response\/1/.test(resp.format)) throw new Error(`This is not an editorial response (format "${resp.format}").`)
+  if (resp.requestId && resp.requestId !== req.request_id) throw new Error(`This response answers ${resp.requestId}, not ${req.request_id}.`)
+  const spec = JSON.parse(req.spec as string) as { fields: string[]; photoIds: number[]; seriesId?: number; nodeIds?: number[] }
+  const fields = new Set(spec.fields)
+  const photos = readPhotos(lib, spec.photoIds)
+  const byRef = new Map<string, PhotoRow>()
+  for (const p of photos) { byRef.set(refOf(p), p); byRef.set(p.rawKey, p); if (p.publicId) byRef.set(p.publicId, p) }
+  const allSeries = readSeriesFull(lib)
+  const seriesByPub = new Map(allSeries.map((s) => [s.publicId, s]))
+  const nodes = readNodes(lib)
+  const nodeByPub = new Map(nodes.map((n) => [n.publicId, n]))
+  const ignored: string[] = []
+  const tooLong: string[] = []
+  const items: { kind: EdItem['objKind']; id: number; field: string; proposed: string; previous: string | null; extra?: Record<string, unknown> }[] = []
+  const text = (kind: EdItem['objKind'], id: number, field: string, value: unknown, previous: string, where: string): void => {
+    if (value === undefined || value === null) return
+    const v = String(value)
+    const key = `${kind === 'node' ? 'node' : kind}.${field}`
+    if (!fields.has(key)) { ignored.push(`${where}: ${field} was not asked for`); return }
+    if (HTML.test(v)) { ignored.push(`${where}: ${field} holds HTML`); return }
+    if (LIMITS[key] && v.length > LIMITS[key]) tooLong.push(`${where}: ${field} has ${v.length} characters (house style ${LIMITS[key]})`)
+    if (WORD_LIMITS[key]) {
+      const n = words(v)
+      if (n > WORD_LIMITS[key][1] * 1.2) tooLong.push(`${where}: ${field} has ${n} words (house style ${WORD_LIMITS[key][0]}–${WORD_LIMITS[key][1]})`)
+    }
+    if (v === previous) return
+    items.push({ kind, id, field, proposed: v, previous })
+  }
+  // Series and Parts.
+  const srcText = (ids: string[] | undefined): string => (ids ?? []).map((id) => resp.sources?.find((s) => s.id === id)).filter(Boolean).map((s) => `${s!.text}${s!.url ? ` — ${s!.url}` : ''}`).join('\n')
+  for (const s of resp.series ?? []) {
+    const ser = seriesByPub.get(s.id)
+    if (!ser || ser.id !== spec.seriesId) { ignored.push(`Series ${s.id}: not in this request`); continue }
+    const w = `${s.id}`
+    text('series', ser.id, 'title', s.title, ser.title, w)
+    text('series', ser.id, 'summary', s.summary, ser.summary, w)
+    text('series', ser.id, 'narrative', s.narrative, ser.narrative, w)
+    const src = srcText(s.sources)
+    if (src && !ser.sources.includes(src)) items.push({ kind: 'series', id: ser.id, field: 'sources', proposed: [ser.sources.trim(), src].filter(Boolean).join('\n'), previous: ser.sources })
+  }
+  for (const p of resp.parts ?? []) {
+    const ser = seriesByPub.get(p.series)
+    const part = ser?.parts.find((x) => `p${x.no}` === p.part || x.name.toLowerCase() === String(p.part).toLowerCase())
+    if (!ser || !part || ser.id !== spec.seriesId) { ignored.push(`Part ${p.series} ${p.part}: not in this request`); continue }
+    const w = `${part.name}`
+    text('part', part.id, 'summary', p.summary, part.summary, w)
+    text('part', part.id, 'writeup', p.writeup, part.writeup, w)
+    const src = srcText(p.sources)
+    if (src && !ser.sources.includes(src)) items.push({ kind: 'series', id: ser.id, field: 'sources', proposed: [ser.sources.trim(), src].filter(Boolean).join('\n'), previous: ser.sources })
+  }
+  // Photos.
+  const vocabTree = new Map(readTrees(lib).map((t) => [t.key, t]))
+  for (const r of resp.photos ?? []) {
+    const p = byRef.get(String(r.ref ?? '').replace(/\.jpe?g$/i, ''))
+    if (!p) { ignored.push(`Photo ${r.ref}: not in this request`); continue }
+    const w = refOf(p)
+    for (const f of ['title', 'caption', 'alt', 'note'] as const) text('photo', p.id, f, r[f], p[f], w)
+    if (r.keywords && fields.has('photo.keywords')) {
+      for (const u of r.keywords.use ?? []) {
+        const n = nodeByPub.get(u.node)
+        if (!n || n.retired) { ignored.push(`${w}: keyword ${u.node} is not in the library`); continue }
+        if (p.nodes.includes(n.id) && !p.internal.includes(n.id)) continue
+        items.push({ kind: 'photo', id: p.id, field: 'keyword', proposed: n.label, previous: null, extra: { node: n.id } })
+      }
+      for (const k of r.keywords.propose ?? []) {
+        if (!k?.label) continue
+        const parent = k.parent ? nodeByPub.get(k.parent) : undefined
+        const tree = vocabTree.get(k.tree ?? '') ?? (parent ? readTrees(lib).find((t) => t.id === parent.treeId) : undefined) ?? vocabTree.get('subject')
+        items.push({ kind: 'photo', id: p.id, field: 'newKeyword', proposed: k.label, previous: null, extra: { tree: tree?.id ?? null, treeName: tree?.name ?? '', parent: parent?.id ?? null, parentPath: parent ? parent.label : '', aliases: k.aliases ?? [], reason: k.reason ?? '' } })
+      }
+    }
+    for (const s of r.identity ?? []) {
+      if (!s?.name) continue
+      items.push({ kind: 'photo', id: p.id, field: 'identity', proposed: s.name, previous: null, extra: { confidence: s.confidence ?? '', reason: s.reason ?? '', for: s.for ?? '', mark: s.mark ?? null } })
+    }
+    for (const f of r.flags ?? []) items.push({ kind: 'photo', id: p.id, field: 'flag', proposed: f, previous: null })
+  }
+  for (const n of resp.nodes ?? []) {
+    const node = nodeByPub.get(n.id)
+    if (!node || !(spec.nodeIds ?? []).includes(node.id)) { ignored.push(`Album ${n.id}: not in this request`); continue }
+    text('node', node.id, 'description', n.description, node.description, node.label)
+  }
+  const flags: Report['flags'] = []
+  for (const f of resp.flags ?? []) {
+    const p = f.ref ? byRef.get(f.ref.replace(/\.jpe?g$/i, '')) : undefined
+    if (p) items.push({ kind: 'photo', id: p.id, field: 'flag', proposed: f.text, previous: null })
+    else flags.push(f)
+  }
+  // A Feature package?
+  let feature: string | null = null
+  if (extra.dir && fs.existsSync(path.join(extra.dir, 'feature'))) {
+    const slugs = fs.readdirSync(path.join(extra.dir, 'feature'), { withFileTypes: true }).filter((d) => d.isDirectory())
+    if (slugs.length) feature = path.join(extra.dir, 'feature', slugs[0].name)
+  }
+  // Order: Series › Part (tree order) › photo (request order), then Albums.
+  const ser = spec.seriesId ? allSeries.find((s) => s.id === spec.seriesId) : undefined
+  const partOrder = new Map((ser?.parts ?? []).map((p, i) => [p.id, i]))
+  const photoOrder = new Map(spec.photoIds.map((id, i) => [id, i]))
+  const rank = (it: (typeof items)[number]): number =>
+    it.kind === 'series' ? 0 : it.kind === 'part' ? 1000 + (partOrder.get(it.id) ?? 0) : it.kind === 'photo' ? 100000 + (photoOrder.get(it.id) ?? 0) * 100 : 900000
+  items.sort((a, b) => rank(a) - rank(b))
+  const report: Report = {
+    writer: [resp.writer?.name, resp.writer?.model].filter(Boolean).join(' · ') || 'unknown writer',
+    importedAt: new Date().toISOString(),
+    items: items.filter((i) => i.field !== 'flag').length,
+    ignored,
+    tooLong,
+    flags,
+    sources: resp.sources ?? [],
+    feature,
+    notes: extra.notes ?? null
+  }
+  lib.db.transaction(() => {
+    lib.db.prepare("DELETE FROM editorial_items WHERE request_row = ? AND status = 'pending'").run(row)
+    const ins = lib.db.prepare('INSERT INTO editorial_items (request_row, obj_kind, obj_id, field, proposed, previous, extra, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    items.forEach((it, i) => ins.run(row, it.kind, it.id, it.field, it.proposed, it.previous, JSON.stringify(it.extra ?? {}), i + 1))
+    lib.db.prepare("UPDATE editorial_requests SET status = 'answered', answered_at = ?, report = ? WHERE id = ?").run(report.importedAt, JSON.stringify(report), row)
+  })()
+  lib.log(`Editorial response for ${req.request_id}: ${report.items} proposals, ${ignored.length} ignored`)
+  return report
+}
+
+// ---------------------------------------------------------------- review
+
+function itemRow(lib: Library, itemId: number): EdItem & { requestRow: number; requestId: string } {
+  const r = lib.db.prepare('SELECT i.*, q.request_id AS rid FROM editorial_items i JOIN editorial_requests q ON q.id = i.request_row WHERE i.id = ?').get(itemId) as Record<string, unknown> | undefined
+  if (!r) throw new Error('That proposal no longer exists.')
+  return {
+    id: r.id as number, objKind: r.obj_kind as EdItem['objKind'], objId: r.obj_id as number, field: r.field as string, proposed: r.proposed as string,
+    previous: (r.previous as string) ?? null, extra: JSON.parse((r.extra as string) || '{}'), status: r.status as EdItem['status'], final: (r.final as string) ?? null,
+    sort: r.sort as number, requestRow: r.request_row as number, requestId: r.rid as string
+  }
+}
+
+function provenance(tx: Tx, lib: Library, kind: string, id: number, field: string, source: string, requestId: string | null): void {
+  const r = lib.db.prepare('SELECT id FROM editorial_provenance WHERE obj_kind = ? AND obj_id = ? AND field = ?').get(kind, id, field) as { id: number } | undefined
+  const at = new Date().toISOString()
+  if (r) {
+    tx.set('editorial_provenance', r.id, 'source', source)
+    tx.set('editorial_provenance', r.id, 'request_id', requestId)
+    tx.set('editorial_provenance', r.id, 'at', at)
+  } else tx.insert('editorial_provenance', { obj_kind: kind, obj_id: id, field, source, request_id: requestId, at })
+}
+
+/** The current value of a text field on its object. */
+function currentText(lib: Library, kind: string, id: number, field: string): string | null {
+  const col = ({ narrative: 'narrative', summary: 'summary', title: 'title', sources: 'sources', writeup: 'writeup', caption: 'caption', alt: 'alt', note: 'note', description: 'description' } as Record<string, string>)[field]
+  if (!col) return null
+  const table = kind === 'photo' ? 'photos' : kind === 'series' ? 'series' : kind === 'part' ? 'series_parts' : 'nodes'
+  const r = lib.db.prepare(`SELECT ${col} AS v FROM ${table} WHERE id = ?`).get(id) as { v: string } | undefined
+  return r ? r.v : null
+}
+
+/**
+ * Accept one proposal, optionally edited (`value`). Text goes into its field; a keyword is assigned (a new keyword
+ * is made Internal first); an identity suggestion becomes a confirmed identity. Records provenance (`ai` or, when
+ * edited, `owner`). Undoable. [test]
+ */
+export function acceptItem(tx: Tx, lib: Library, itemId: number, value?: string): string {
+  const it = itemRow(lib, itemId)
+  if (it.status !== 'pending') throw new Error('This proposal has already been decided.')
+  if (it.field === 'flag') throw new Error('A flag is a note for you; there is nothing to accept.')
+  const v = value !== undefined ? value : it.proposed
+  const source = value !== undefined && value !== it.proposed ? 'owner' : 'ai'
+  const extra: Record<string, unknown> = { ...it.extra }
+  if (it.field === 'keyword') {
+    const node = it.extra.node as number
+    assignNode(tx, lib, [it.objId], node)
+    extra.added = true
+  } else if (it.field === 'newKeyword') {
+    const tree = (it.extra.tree as number | null) ?? (lib.db.prepare("SELECT id FROM trees WHERE key = 'subject'").get() as { id: number }).id
+    const parent = it.extra.parent as number | null
+    const labels = v.split(/\s*(?:>|›)\s*/).filter(Boolean)
+    const before = new Set((lib.db.prepare('SELECT id FROM nodes').all() as { id: number }[]).map((r) => r.id))
+    const nid = parent !== null ? findOrCreatePath(tx, lib, tree, labels, parent) : findOrCreatePath(tx, lib, tree, (lib.db.prepare("SELECT key FROM trees WHERE id = ?").get(tree) as { key: string }).key === 'subject' ? ['Unsorted', ...labels] : labels)
+    if (!nid) throw new Error('The keyword could not be made.')
+    if (!before.has(nid)) {
+      tx.set('nodes', nid, 'domain', 'internal')
+      if ((it.extra.aliases as string[] | undefined)?.length) updateNode(tx, nid, { aliases: it.extra.aliases as string[] })
+      extra.created = nid
+    }
+    assignNode(tx, lib, [it.objId], nid, { domain: 'internal' })
+    extra.node = nid
+    extra.added = true
+  } else if (it.field === 'identity') {
+    const list = readIdentity(lib, it.objId)
+    const node = readNodes(lib).find((n) => !n.retired && (n.label.toLowerCase() === v.toLowerCase() || n.aliases.some((a) => a.toLowerCase() === v.toLowerCase())))
+    const f = String(it.extra.for ?? '').trim().toLowerCase()
+    const no = it.extra.mark ? Number(it.extra.mark) : /^\d+$/.test(f) ? Number(f) : 0
+    const target = no >= 1 && no <= list.length ? no - 1 : f ? list.findIndex((x) => x.name.toLowerCase() === f || (!!x.note && x.note.toLowerCase() === f)) : -1
+    const entry: Identity = { name: v, status: 'confirmed', node: node?.id ?? null, note: String(it.extra.reason ?? ''), box: target >= 0 ? list[target].box : null }
+    const next = target >= 0 ? list.map((x, i) => (i === target ? { ...entry, note: x.note || entry.note } : x)) : [...list, entry]
+    setPhotoEditorial(tx, lib, [it.objId], { identity: next })
+  } else if (it.objKind === 'photo') {
+    if (it.field === 'title') applyRowEdits(tx, [{ id: it.objId, field: 'title', value: v }])
+    else applyRowEdits(tx, [{ id: it.objId, field: it.field as 'caption' | 'alt' | 'note', value: v }])
+  } else if (it.objKind === 'series') {
+    updateSeries(tx, lib, it.objId, { [it.field]: v } as Record<string, string>)
+  } else if (it.objKind === 'part') {
+    const sid = (lib.db.prepare('SELECT series_id FROM series_parts WHERE id = ?').get(it.objId) as { series_id: number }).series_id
+    updatePart(tx, lib, sid, it.objId, { [it.field]: v })
+  } else if (it.objKind === 'node') {
+    updateNode(tx, it.objId, { description: v })
+  }
+  if (!['keyword', 'newKeyword', 'identity'].includes(it.field)) provenance(tx, lib, it.objKind, it.objId, it.field, source, it.requestId)
+  tx.set('editorial_items', it.id, 'status', 'accepted')
+  tx.set('editorial_items', it.id, 'final', v)
+  tx.set('editorial_items', it.id, 'decided_at', new Date().toISOString())
+  tx.set('editorial_items', it.id, 'extra', JSON.stringify(extra))
+  closeIfDone(tx, lib, it.requestRow)
+  tx.touchedTables.add('series')
+  tx.touchedTables.add('nodes')
+  return it.field
+}
+
+export function rejectItem(tx: Tx, lib: Library, itemId: number): void {
+  const it = itemRow(lib, itemId)
+  if (it.status !== 'pending') return
+  tx.set('editorial_items', it.id, 'status', 'rejected')
+  tx.set('editorial_items', it.id, 'decided_at', new Date().toISOString())
+  closeIfDone(tx, lib, it.requestRow)
+}
+
+function closeIfDone(tx: Tx, lib: Library, row: number): void {
+  const left = (lib.db.prepare("SELECT COUNT(*) AS n FROM editorial_items WHERE request_row = ? AND status = 'pending' AND field != 'flag'").get(row) as { n: number }).n
+  // The item being decided in this step may not be written yet when counted inside the same step; count it out.
+  if (left === 0) {
+    tx.set('editorial_requests', row, 'status', 'closed')
+    tx.set('editorial_requests', row, 'closed_at', new Date().toISOString())
+  }
+}
+
+/**
+ * Accept every remaining proposal of a request, or of one object. Replacements of the owner's existing text are
+ * skipped (they need their own accept), and so are new keywords and identities. Returns how many were accepted. [test]
+ */
+export function acceptAll(tx: Tx, lib: Library, row: number, scope: { kind?: string; id?: number } = {}): { accepted: number; skipped: number } {
+  let accepted = 0
+  let skipped = 0
+  for (const it of readItems(lib, row)) {
+    if (it.status !== 'pending' || it.field === 'flag') continue
+    if (scope.kind && (it.objKind !== scope.kind || it.objId !== scope.id)) continue
+    const replaces = it.previous !== null && it.previous.trim() !== '' && it.field !== 'sources'
+    if (replaces || it.field === 'newKeyword' || it.field === 'identity') { skipped++; continue }
+    acceptItem(tx, lib, it.id)
+    accepted++
+  }
+  return { accepted, skipped }
+}
+
+/**
+ * Undo an import: every accepted text that has not been edited since goes back to what it was; accepted keywords
+ * are taken off again. The proposals become "undone" and the request open for review again. [test]
+ */
+export function undoImport(tx: Tx, lib: Library, row: number): { restored: number; kept: number } {
+  let restored = 0
+  let kept = 0
+  for (const it of readItems(lib, row)) {
+    if (it.status !== 'accepted') continue
+    if (it.field === 'keyword' || it.field === 'newKeyword') {
+      if (it.extra.added && typeof it.extra.node === 'number') removeNode(tx, lib, [it.objId], it.extra.node)
+      restored++
+    } else if (it.field === 'identity') {
+      kept++
+      continue
+    } else {
+      const now = currentText(lib, it.objKind, it.objId, it.field)
+      if (now !== it.final) { kept++; continue }
+      const prev = it.previous ?? ''
+      if (it.objKind === 'photo') applyRowEdits(tx, [{ id: it.objId, field: it.field as 'title', value: prev }])
+      else if (it.objKind === 'series') updateSeries(tx, lib, it.objId, { [it.field]: prev } as Record<string, string>)
+      else if (it.objKind === 'part') {
+        const sid = (lib.db.prepare('SELECT series_id FROM series_parts WHERE id = ?').get(it.objId) as { series_id: number }).series_id
+        if (it.field === 'summary' || it.field === 'writeup') tx.set('series_parts', it.objId, it.field, prev)
+        else updatePart(tx, lib, sid, it.objId, { [it.field]: prev })
+      } else if (it.objKind === 'node') updateNode(tx, it.objId, { description: prev })
+      restored++
+    }
+    tx.set('editorial_items', it.id, 'status', 'undone')
+  }
+  tx.set('editorial_requests', row, 'status', 'answered')
+  tx.touchedTables.add('series')
+  tx.touchedTables.add('nodes')
+  return { restored, kept }
+}
+
+/** Where each field's text came from (for the editor's small "AI" marks). */
+export function readProvenance(lib: Library, kind: string, ids: number[]): { id: number; field: string; source: string; requestId: string | null }[] {
+  if (!ids.length) return []
+  return (lib.db.prepare(`SELECT obj_id AS id, field, source, request_id AS requestId FROM editorial_provenance WHERE obj_kind = ? AND obj_id IN (${ids.join(',')})`).all(kind) as { id: number; field: string; source: string; requestId: string | null }[])
+}
+
+export type { Resp as EditorialResponse }
+export const seriesOf = (lib: Library, id: number): Series | undefined => readSeriesFull(lib, [id])[0]

@@ -605,7 +605,7 @@ function GroupDots({ ids }: { ids: number[] }) {
   const title = 'Working groups: ' + list.map((g) => `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''}`).join(', ')
   return (
     <span className="gdots" title={title}>
-      {list.slice(0, 4).map((g) => <i key={g.id} style={{ background: colorOf(g) }} />)}
+      {list.slice(0, 4).map((g) => <i key={g.id} style={{ color: colorOf(g) }} />)}
       {list.length > 4 && <b>+{list.length - 4}</b>}
     </span>
   )

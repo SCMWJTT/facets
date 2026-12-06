@@ -226,7 +226,7 @@ describe('Images, sidecars and privacy (standard 7–8)', () => {
     const { files, manifest } = deliveryFiles(p, { appVersion: '0.6.0', note: 'first' }, images)
     expect(files.at(-1)!.path).toBe('manifest.json')
     expect(files.some((f) => f.path.startsWith('images/'))).toBe(false) // R2 site: images go to the bucket
-    expect(manifest).toMatchObject({ format: 'facets-export/1', standard: '1.3', publishId: 'P-0001', previousPublishId: null, position: { decimals: 6, elevation: true }, images: { store: 'r2', base: 'https://img.example/fotografia', naming: '<size>/<id>-<hash8>.jpg', sent: 3 } })
+    expect(manifest).toMatchObject({ format: 'facets-export/1', standard: '1.4', publishId: 'P-0001', previousPublishId: null, position: { decimals: 6, elevation: true }, images: { store: 'r2', base: 'https://img.example/fotografia', naming: '<size>/<id>-<hash8>.jpg', sent: 3 } })
     const text = files.map((f) => f.text ?? '').join('\n')
     expect(text).not.toMatch(/GZ3A7/)
     expect(text).not.toContain('pics')

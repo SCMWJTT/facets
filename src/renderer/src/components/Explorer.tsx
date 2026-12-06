@@ -317,6 +317,7 @@ function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRe
       { label: 'Visibility', icon: 'eye', sub: () => (['public', 'private', 'internal'] as const).map((d) => ({ label: `${d[0].toUpperCase()}${d.slice(1)}${d === 'public' ? ' (published)' : d === 'private' ? ' (never published)' : ' (provisional)'}`, icon: n.domain === d ? 'check' : undefined, onClick: () => void act('setNodeVisibility', ids, d) })) },
       n.retired ? { label: 'Bring back', onClick: () => void act('retireNodes', ids, false) } : { label: 'Retire (hide from pickers, keep on photos)', onClick: () => void act('retireNodes', ids, true) },
       { sep: true },
+      { label: 'Album intro request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'album', nodeIds: ids }) },
       { label: 'Show photos in the Library', icon: 'image', disabled: many, onClick: () => { const s = useStore.getState(); s.setSource({ kind: 'node', id: n.id }); s.setFilters(EMPTY_FILTERS) } },
       { label: 'Add to selected photos', icon: 'tag', onClick: () => { const ph = [...useStore.getState().selected]; if (ph.length) for (const id of ids) void act('assignNode', ph, id); else useStore.getState().toast('No photos are selected in the Library', 'warn') } },
       { sep: true },
@@ -547,6 +548,7 @@ function NodeDetails({ n, ctx, h, counts }: { n: TNode; ctx: Ctx; h: Tree; count
           </div>
         </div>
         <BigField label="Description (the Album introduction on the website; paragraphs, *italic*, **bold**, links)" value={n.description} onCommit={(v) => void act('updateNode', n.id, { description: v })} />
+        <BigField label="Brief for writers (private: sent with an Album intro request)" value={n.brief} onCommit={(v) => void act('updateNode', n.id, { brief: v })} />
         <div>
           <div className="label">Cover photo <span className="hint">double-click a photo below to choose it</span></div>
           <div className="row" style={{ alignItems: 'center', gap: 10 }}>

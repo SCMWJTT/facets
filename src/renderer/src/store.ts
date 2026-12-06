@@ -42,7 +42,7 @@ export interface MapPrefs {
 }
 
 export type View = 'grid' | 'table' | 'single'
-export type Workspace = 'library' | 'map' | 'series' | 'publish' | 'hierarchies' | 'registry' | 'history'
+export type Workspace = 'library' | 'map' | 'series' | 'editorial' | 'publish' | 'hierarchies' | 'registry' | 'history'
 export type SortKey = string // captured | rawKey | publicId | title | rating | status | importedAt | modifiedAt | shoot | h:<key>
 
 export interface Filters {

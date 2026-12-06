@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   nameTemplate: '{date:YYYY-MM-DD}-{shoot}-{code}-{number}',
   defaultTimeZone: '-04:00',
   suggestDistanceM: 2000,
+  editorialFolder: '',
   tiles: {
     street: {
       url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -84,7 +85,7 @@ const json = (v: unknown): string | null => (v === undefined ? null : JSON.strin
 const unjson = (s: string | null): unknown => (s === null ? null : JSON.parse(s))
 
 /** Tables whose rows carry a photo_id column (used to find which photo a change concerns). */
-const PHOTO_LINK_TABLES = new Set(['photo_nodes', 'set_members', 'photo_sites', 'photo_features', 'series_members', 'series_featured', 'series_part_members', 'working_group_members', 'progress'])
+const PHOTO_LINK_TABLES = new Set(['photo_nodes', 'set_members', 'photo_sites', 'photo_features', 'series_members', 'series_featured', 'series_part_members', 'working_group_members', 'photo_editorial', 'progress'])
 
 export class LockedError extends Error {}
 
@@ -93,7 +94,7 @@ export class LockedError extends Error {}
  * All writes to catalogue data go through this class.
  */
 /** Link tables whose changes do not count as editing the photo itself (its "modified" time stays put). */
-const NOT_CONTENT = new Set(['photo_sites', 'working_group_members'])
+const NOT_CONTENT = new Set(['photo_sites', 'working_group_members', 'photo_editorial'])
 
 export class Tx {
   touchedPhotos = new Set<number>()

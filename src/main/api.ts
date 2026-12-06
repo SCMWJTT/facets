@@ -25,6 +25,10 @@ import { Publisher, setOnSynced } from './services/publish/run'
 import { websiteView } from './services/publish/build'
 import * as Fe from './services/features'
 import * as G from './services/groups'
+import * as ER from './services/editorial/request'
+import * as EV from './services/editorial/response'
+import { setPhotoEditorial } from './services/editorial/notes'
+import { exportPhotos, type ExportSpec } from './services/exporter'
 import { hasGps } from './services/exif'
 
 /** Electron's network stack (follows Windows proxy settings). */
@@ -719,6 +723,101 @@ export class Api {
   duplicateSeriesStructure(id: number): ActionResult {
     return this.act('Duplicate Series structure', (tx, lib) => S.duplicateStructure(tx, lib, id), () => 'Series duplicated (structure only, no photos)')
   }
+  // ---------------------------------------------------------------- editorial (0.8.0)
+
+  setPhotoEditorial(ids: number[], patch: { brief?: string; identity?: unknown }): ActionResult {
+    return this.act('For writers', (tx, lib) => setPhotoEditorial(tx, lib, ids, patch), () => (patch.identity !== undefined ? "What's in it saved" : `Brief saved on ${ids.length} photo${ids.length === 1 ? '' : 's'}`), 0)
+  }
+  setKeyPhotos(id: number, partId: number, ids: number[], on: boolean): ActionResult {
+    return this.act(on ? 'Mark key photos' : 'Unmark key photos', (tx, lib) => S.setKeyPhotos(tx, lib, id, partId, ids, on), (n) => `${n} photo${n === 1 ? '' : 's'} ${on ? 'marked as key' : 'no longer key'}`)
+  }
+  /** Where requests are written: Settings › Editorial, else Documents\Facets Editorial. */
+  editorialRoot(): string {
+    const f = this.need().getSettings().editorialFolder
+    return f && f.trim() ? f.trim() : path.join(app.getPath('documents'), 'Facets Editorial')
+  }
+  async chooseEditorialRoot(): Promise<string | null> {
+    const r = await dialog.showOpenDialog(this.win()!, { title: 'Where should editorial requests go?', defaultPath: this.editorialRoot(), properties: ['openDirectory', 'createDirectory'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    this.need().saveSettings({ editorialFolder: r.filePaths[0] })
+    return r.filePaths[0]
+  }
+  editorialDefaults() {
+    return { types: ER.REQUEST_TYPES, fields: ER.DEFAULT_FIELDS, all: ER.ALL_FIELDS, images: ER.DEFAULT_IMAGES, root: this.editorialRoot() }
+  }
+  planEditorialRequest(spec: ER.RequestSpec) {
+    const p = ER.planRequest(this.need(), spec)
+    return { title: p.title, photos: p.photos.map((x) => x.id), excluded: p.excluded, targets: p.targets, nodes: p.nodes.map((n) => n.id), unconfirmed: p.unconfirmed, marked: p.marked }
+  }
+  async createEditorialRequest(spec: ER.RequestSpec) {
+    const lib = this.need()
+    const st = lib.getSettings()
+    const w = await ER.writeRequest(lib, spec, this.editorialRoot(), { version: app.getVersion(), owner: { name: st.creator, creator: st.creator, copyright: st.copyright }, library: path.basename(lib.dir).replace(/\.facetslib$/i, '') },
+      (done, total) => this.send('progress', { task: 'editorial', done, total, label: `Request: ${done} of ${total} photos` }))
+    this.send('progress', { task: 'editorial', done: 0, total: 0, label: '' })
+    shell.showItemInFolder(w.zip)
+    return w
+  }
+  editorialRequests() {
+    return EV.readRequests(this.need())
+  }
+  editorialItems(row: number) {
+    return EV.readItems(this.need(), row)
+  }
+  /** Import a response: from the request's response folder, or a chosen response.json / CSV / zip. */
+  async importEditorialResponse(row: number, choose = false) {
+    const lib = this.need()
+    const req = EV.readRequests(lib).find((r) => r.id === row)
+    if (!req) throw new Error('That request no longer exists.')
+    let file: string | null = null
+    if (choose) {
+      const r = await dialog.showOpenDialog(this.win()!, { title: `Response for ${req.requestId}`, defaultPath: path.join(req.folder, 'response'), properties: ['openFile'], filters: [{ name: 'Editorial response', extensions: ['json', 'zip', 'csv'] }] })
+      if (r.canceled || !r.filePaths[0]) return null
+      file = r.filePaths[0]
+    }
+    const { resp, dir, notes } = EV.loadResponse(req.folder, file)
+    return EV.importResponse(lib, row, resp, { dir, notes })
+  }
+  acceptEditorialItem(itemId: number, value?: string): ActionResult {
+    return this.act('Accept proposal', (tx, lib) => EV.acceptItem(tx, lib, itemId, value), (f) => (f === 'keyword' || f === 'newKeyword' ? 'Keyword accepted' : f === 'identity' ? 'Identity confirmed' : 'Accepted'))
+  }
+  rejectEditorialItem(itemId: number): ActionResult {
+    return this.act('Reject proposal', (tx, lib) => EV.rejectItem(tx, lib, itemId), () => 'Rejected', 0)
+  }
+  acceptAllEditorial(row: number, scope: { kind?: string; id?: number } = {}): ActionResult {
+    return this.act('Accept all remaining', (tx, lib) => EV.acceptAll(tx, lib, row, scope), (r) => `${r.accepted} accepted${r.skipped ? `; ${r.skipped} need their own accept (replacing your text, new keywords, identities)` : ''}`)
+  }
+  undoEditorialImport(row: number): ActionResult {
+    return this.act('Undo import', (tx, lib) => EV.undoImport(tx, lib, row), (r) => `${r.restored} change${r.restored === 1 ? '' : 's'} undone${r.kept ? `; ${r.kept} kept because you edited them since (or identities)` : ''}`)
+  }
+  closeEditorialRequest(row: number): void {
+    this.need().db.prepare("UPDATE editorial_requests SET status = 'closed', closed_at = ? WHERE id = ?").run(new Date().toISOString(), row)
+  }
+  openEditorialFolder(row: number, sub = ''): void {
+    const req = EV.readRequests(this.need()).find((r) => r.id === row)
+    if (req) void shell.openPath(path.join(req.folder, sub))
+  }
+  showEditorialZip(row: number): void {
+    const req = EV.readRequests(this.need()).find((r) => r.id === row)
+    if (req) shell.showItemInFolder(fs.existsSync(`${req.folder}.zip`) ? `${req.folder}.zip` : req.folder)
+  }
+  editorialProvenance(kind: string, ids: number[]) {
+    return EV.readProvenance(this.need(), kind, ids)
+  }
+
+  // ---------------------------------------------------------------- export (0.8.0)
+
+  async chooseExportFolder(): Promise<string | null> {
+    const r = await dialog.showOpenDialog(this.win()!, { title: 'Export the selected photos to…', properties: ['openDirectory', 'createDirectory'] })
+    return r.canceled ? null : r.filePaths[0] ?? null
+  }
+  async exportPhotos(spec: ExportSpec) {
+    const r = await exportPhotos(this.need(), spec, (done, total) => this.send('progress', { task: 'export', done, total, label: `Export: ${done} of ${total}` }))
+    this.send('progress', { task: 'export', done: 0, total: 0, label: '' })
+    void shell.openPath(spec.folder)
+    return r
+  }
+
   seriesPublishHistory(id: number) {
     return S.seriesPublishHistory(this.need(), id)
   }

@@ -10,6 +10,7 @@ import { visibleTrees } from '../logic'
 import { confirm, openMenuAt, type MenuItem } from './ui'
 import * as cmd from '../commands'
 import { startTaxonomyImport } from './Dialogs2'
+import { newRequestMenu } from './Editorial'
 
 const st = () => useStore.getState()
 
@@ -28,6 +29,7 @@ export const WORKSPACES: [Workspace, string][] = [
   ['library', 'Library'],
   ['map', 'Map'],
   ['series', 'Series'],
+  ['editorial', 'Editorial'],
   ['publish', 'Publish'],
   ['hierarchies', 'Hierarchies'],
   ['registry', 'Registry'],
@@ -57,6 +59,7 @@ function fileMenu(): MenuItem[] {
     },
     { sep: true },
     { label: 'Import Folder…', icon: 'import', key: 'Ctrl+I', onClick: () => s.openDialog('import') },
+    { label: 'Export Selected Photos…', icon: 'export', disabled: !s.selected.size, onClick: () => s.openDialog('export', { ids: [...s.selected] }) },
     later('Import Legend Library…', 4),
     {
       label: 'Import Lightroom Keyword List…',
@@ -167,6 +170,7 @@ function organiseMenu(): MenuItem[] {
     { sep: true },
     { label: 'New Series from Selection…', icon: 'series', key: 'Ctrl+Shift+N', onClick: cmd.newSeries },
     { label: 'New Empty Series', onClick: () => void cmd.newEmptySeries() },
+    { label: 'New Editorial Request', icon: 'quill', sub: () => newRequestMenu() },
     {
       label: 'Add to Series',
       sub: () =>

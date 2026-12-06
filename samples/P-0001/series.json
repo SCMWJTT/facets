@@ -34,6 +34,10 @@
         "order": 1,
         "depth": 1,
         "primary": null,
+        "kind": "part",
+        "key": [
+          "NRES-00001"
+        ],
         "no": 3,
         "label": "First visit",
         "notes": "",
@@ -61,6 +65,8 @@
         "order": 1,
         "depth": 2,
         "primary": "act-0009",
+        "kind": "part",
+        "key": [],
         "no": 4,
         "label": "Drying the beans",
         "notes": "",
@@ -88,6 +94,11 @@
         "order": 2,
         "depth": 1,
         "primary": null,
+        "kind": "feature",
+        "slug": "cocoa-from-pod-to-bean",
+        "key": [
+          "NRES-00004"
+        ],
         "no": 2,
         "label": "2016 visit",
         "notes": "",

@@ -487,7 +487,7 @@ export function MapView({ visible }: { visible: Visible }) {
           )}
           {groups.filter((g) => g.code !== mp.primary).map((g) => (
             <button key={g.code} className={'gchip' + (mp.secondary.includes(g.code) ? ' on' : '')} title={`Show ${g.code} as coloured pins`} onClick={() => toggleSecondary(g.code)}>
-              <span className="gdot" style={{ background: groupColor(g.code) }} />{g.code}
+              <span className="gtri" style={{ color: groupColor(g.code) }} />{g.code}
             </button>
           ))}
           <button className={'gchip' + (mp.showAll ? ' on' : '')} title="Show every placed photo in the library as small grey dots" onClick={() => setMap({ showAll: !mp.showAll })}>

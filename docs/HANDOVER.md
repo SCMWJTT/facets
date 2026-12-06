@@ -2,7 +2,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-Last updated: 6 December 2026, after release **0.7.0** (Series and their Part tree, Working groups in the library, sticky selection, title maker, short context menus, Hierarchies module, Web Content Standard 1.3). **Next: the owner tests 0.7.0 on his library; then the Fotografia website session shows the Part tree (note in `SCMWJTT/photo/docs/HANDOVER.md`)**. Features (long-form, spec 0.7 §10) are the next generation.
+Last updated: 6 December 2026, after release **0.8.0** (Editorial module: requests to writers such as Claude with chosen image size and quality, marked areas with close-ups, review of the answers; Features as Parts with key photos; Back button; keyword paths typed in text; Export photos; triangle markers for Working groups; Web Content Standard 1.4, Editorial Exchange 1.1, Feature Standard 1.1). **Next: the owner tests an editorial request end to end with Claude (section 10.4)**.
 © Cynmark Systems Limited.
 
 ---
@@ -30,15 +30,16 @@ Last updated: 6 December 2026, after release **0.7.0** (Series and their Part tr
 | 0.4.0 | 1 Dec 2026 | Place Facet (sixth), Series parts (return visits) with representative photos, Secondary Facets, Details tab, wide inspector, editing table with Excel copy/paste, Map "Series" view, tile indicator row, JSON backup and restore, CSV export, XMP sidecars |
 | 0.5.0 | 3 Dec 2026 | Owner's working notes: Series tab stays put (no swapping), large preview in Details, quick keywords, Select Inverse everywhere, table column resize + tick column, light grey theme, filmstrip option, Series module in three resizable panes, Settings as one fixed window (Appearance, Files and exports, Shortcuts), sidecar report |
 | 0.7.0 | 6 Dec 2026 | Built from `docs/Facets_0.7_Spec.md`: Series module with Structure (Part tree, three levels) over the photos and the normal inspector beside it; Parts with names, covers, summaries, write-ups; photos in several Parts (move/copy/take out); New (empty) Series; permanent Delete Series; short names to 30; Theme rationale a warning; title maker; publishing history per Series; Working groups in the library (G1…, twelve colours, dots on tiles); sticky selection; short context menus; Hierarchies module (Facets / Keywords / Places columns, Detail pane, cross-tree move, merge with redirects, delete, suggestions, Website view); Subject › Unsorted no longer published; library format 5; standard 1.3 in both repositories |
+| 0.8.0 | 6 Dec 2026 | **Editorial module** (Editorial Exchange Standard 1.1): request folders and zips for Claude or another writer (types identify / photos / part / series / album / feature; fields; brief; image size 1024/1568/2048 and JPEG quality 60/70/80 per request; marked copies and close-ups; contact sheets; keyword scope), import of `response.json` / CSV / zip, review with Accept / Edit / Reject / Accept all, provenance, Undo import; "What's in it" identities with marks (boxes) and briefs on photos, Parts, Series and keywords; **Feature Parts** with slug and **key photos**; **Back** button (5 places; Alt+Left, mouse back); keyword paths (`Birds > Hummingbirds > Copper-rumped`) in quick keywords and found in text; **Export** selected photos (size, quality, names, CSV/JSON); Working groups shown as small solid **downward triangles**; `[VERIFY` text never published; library format 6; standards 1.4 / 1.1 / 1.1 in both repositories |
 | 0.6.1 | 5 Dec 2026 | Settings › Sites: fields save on leaving them, no look-alike example text, keys no longer wipe unsaved edits, name and key editable until the first publish, **Use Fotografia's values**, wider window. Cause of the "Fotographia" problem: the name typed at Add site became the name and key, the grey examples looked like stored values, and edits needed a Save button |
 | 0.6.0 | 4 Dec 2026 | Publishing to websites, complete: Publish module (summary, New/Changed/Removed/Blocked/Warnings, note, Publish, Save to folder), checks incl. duplicates, privacy audit, image sizes with cache, public sidecars, R2 upload, one GitHub commit, watching the site, history, rollback trigger, Remove images now, Check a delivery, Feature tags, status-bar progress |
 | 0.6.0-a | 3 Dec 2026 | Websites, test build 1: library format 4; Settings › Sites (presets, accuracy, elevation, R2 image store, encrypted keys), Test connection (GitHub + R2), What's on the site; the site tick on Series, photos and Sets; globe icon and icon-bar filters; Websites section in the navigator. Released as a GitHub pre-release |
 
 All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.0` … `v0.5.0`, then `v0.6.0-a` (pre-release) and `v0.6.0`; the workflow marks any version with a hyphen as pre-release).
 
-Publishing to websites (0.6.0) is specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md` (now 1.3); 0.7.0 in `docs/Facets_0.7_Spec.md`. See section 10.
+Publishing to websites (0.6.0) is specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md` (now 1.4); 0.7.0 in `docs/Facets_0.7_Spec.md`; 0.8.0 in `docs/Editorial_Exchange_Standard.md` (1.1) and `docs/Feature_Standard.md` (1.1). See section 10.
 
-Tests: **103 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **114 automated tests, all passing** (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -150,7 +151,8 @@ Claude-Session: <the current session link>
 | 3 | 0.4.0 | `series_parts` table; `series_members.part_no` (default 1) |
 | 4 | 0.6.0-a | `photo_sites` / `series_sites` gain `ticked`, `live_hash`, (`live_image_hash`), `live_publish`; new `publishes`, `publish_items`, `features`, `photo_features` |
 | 5 | 0.7.0 | `series_parts` gains `parent_id`, `sort_order`, `summary`, `writeup`, `date_label`, `primary_node_id`, `deleted`; new `series_part_members`; `series.deleted`; new `working_groups`, `working_group_members`; `nodes.merged_into`, `merged_at`. Old parts converted once by `migratePartsV5` (library.ts); `series_members.part_no` stays but is no longer used |
-Also on open: missing Facet trees are added (`addMissingFacets`, used for Place), and Series deleted in an earlier session have their links cleared (`purgeDeletedSeries`; the Series row stays, deleted and retired, for the registry and redirects). Tests cover upgrading formats 1, 3 and 4 to 5.
+| 6 | 0.8.0 | New `photo_editorial` (photo brief, identity JSON with marks); `series.brief`; `series_parts.brief`, `kind` (`part`/`feature`), `slug`; `series_part_members.is_key`; `nodes.brief`; new `editorial_requests`, `editorial_items`, `editorial_provenance` |
+Also on open: missing Facet trees are added (`addMissingFacets`, used for Place), and Series deleted in an earlier session have their links cleared (`purgeDeletedSeries`; the Series row stays, deleted and retired, for the registry and redirects). Tests cover upgrading formats 1, 3, 4 and 5 to 6.
 
 Tables: `meta settings photos photo_fts photo_rtree shoots series series_members series_featured series_nodes series_places series_fts series_parts trees nodes node_closure node_xrefs photo_nodes sets set_members saved_views palettes palette_buttons sites photo_sites series_sites id_registry series_registry name_history aliases imports exports operations changes ai_batches ai_proposals progress`. Tables for Palettes, sites, AI and progress exist but are not used yet.
 
@@ -242,6 +244,7 @@ Tables: `meta settings photos photo_fts photo_rtree shoots series series_members
 
 | Date | Decision |
 |---|---|
+| 6 Dec 2026 | **0.8.0: editorial work with AI writers** (owner's notes of 6 Dec). (1) A request is a folder plus a zip, outside any site repository (default `Documents\Facets Editorial`); the owner attaches the zip to a Claude chat and imports the answer. (2) **Image size and quality are chosen per request**; default **1568 px, quality 70**: Claude sees at most about 1568 px (≈1.15 MP; tokens ≈ width × height ÷ 750, about 2,200 a photo), so larger only costs upload; 2048 is offered for other writers. (3) The owner's **marks** (boxes on "What's in it" entries) are the temporary editorial tags: sent as outlined copies and full-resolution close-ups, never published or written into images. (4) **A Feature is a Part** marked as a Feature, with a slug; a Feature tag with the same slug is the same Feature; the tag's title wins. (5) **Key photos** per Part, like covers. (6) Accept all never takes replacements of the owner's text, new keywords or identities. (7) New keywords from writers are created **Internal**. (8) Working-group markers: small solid downward triangles, no outline. (9) Back remembers five places (module, view, source, Series/Part, selection) |
 | 6 Dec 2026 | **0.7.0 built from `docs/Facets_0.7_Spec.md`** (spec decisions in its §11). Build-session choices, for the owner to confirm in use: (1) Subject › Unsorted is **not published** as Albums (it is "not yet in the structure"); (2) moving a keyword into another tree **keeps its public ID** (the prefix shows where it came from) and makes its Internal Lightroom tags Public when it lands in a Facet; (3) the photos in no Part go first as entry `p0` in a delivery (a 1.2 site shows them as part 1); (4) keyword suggestions: four letters or fewer must match exactly, five or six may differ by one letter, longer by two; (5) a photo whose only keywords are unsorted counts in Needs attention; (6) Part notes are never published (1.2 sent them) |
 | 3 Dec 2026 (pm) | **Standard 1.2** (both repositories): position accuracy and elevation are **site settings**; Fotografia publishes full accuracy (6 decimals) and elevation; never GPS inside image files; camera details kept in images and sidecars; Feature tags (`features.json`); duplicate warning. Per-photo precision is Site setting / Approximate / Hidden (`exact` and `rounded` both mean "site setting") |
 | 3 Dec 2026 (pm) | **Images in Cloudflare R2 from the first publish** (photo docs/07), versioned names; R2 moved into 0.6.0 |
@@ -339,7 +342,21 @@ Built in one session from **`docs/Facets_0.7_Spec.md`**, released as `Facets-Set
 
 Standard 1.3 is in both repositories; `samples/` regenerated (a Part tree with a sub-part and a photo in two Parts) and copied to `SCMWJTT/photo/samples/`; the unchanged site passes its tests and sample build with them. A note for the website session is in `SCMWJTT/photo/docs/HANDOVER.md` §7.
 
-### 10.3 Next
+### 10.3 0.8.0 (6 Dec 2026): built
+
+Built in one session from the owner's notes (editorial workflow with AI; back button; triangle markers; Features inside Series with key photos; keyword paths in text; export) and released as `Facets-Setup-0.8.0.exe`. Engine: `src/main/services/editorial/` (`request.ts` writes folders, images, marks, close-ups, sheets, `request.json`, `REQUEST.md`, zip; `response.ts` loads JSON/CSV/zip, imports, accept/reject/accept-all/undo, provenance; `notes.ts` briefs and identities; `zip.ts`), `src/main/services/exporter.ts`, `src/shared/kwpath.ts`. Interface: `components/Editorial.tsx` (module, New request dialog, Mark dialog, Export dialog), `nav.ts` (Back), Inspector "For writers" section, Part editor (brief, Feature, slug), Series editor brief, Hierarchies brief and *Album intro request…*, key-photo menu and badge. Tests: `tests/v080.test.ts` (11). Screens checked by screenshots: Editorial review, New request dialog, Mark dialog, Series grid with Key badges and triangles.
+
+Standards: Web Content 1.4, Editorial Exchange 1.1, Feature Standard 1.1, all three identical in both repositories; `samples/` regenerated (one Feature Part with key photos) and copied to the photo repository, whose tests and sample build pass.
+
+### 10.4 Next
+
+1. The owner tests one request end to end: Series › a Part › right-click › *Editorial request…*; mark a bird in one photo first (Details › For writers › What's in it › the crop button); attach the zip to a Claude chat with the copied instruction; save Claude's `response.json`; Editorial › Import › review.
+2. The `editorial/` test folder in `SCMWJTT/photo` should be moved out of the site repository by the owner (note in photo HANDOVER §7).
+3. Fotografia website session: Part tree on the Series page, Feature Part links (photo HANDOVER §7).
+4. Later: send requests to Claude directly with an API key (Editorial Exchange §9 "Later"); Features build on the website.
+5. Still open from the brief: Legend import (stage 4), Palettes (stage 5), Map additions (stage 6), history revert (stage 9).
+
+### 10.5 Earlier next steps (0.7.0)
 
 1. The owner tries 0.7.0 on his library: first open converts the parts and moves his working groups in (a backup is made first). Collect his notes.
 2. Fotografia website session: show the Part tree on the Series page, use `series[].parts`, add the `node` redirects (photo HANDOVER §7).

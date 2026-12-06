@@ -1,8 +1,8 @@
 # Facets Editorial Exchange Standard
 
-**Version 1.0, 6 December 2026.** Formats `facets-editorial-request/1` and `facets-editorial-response/1`. © Cynmark Systems Limited.
+**Version 1.1, 6 December 2026.** Version 1.1 (built in Facets 0.8.0) adds the image size and quality chosen per request, the owner's **marked areas** with close-ups, key photos, and Features as Parts. Formats `facets-editorial-request/1` and `facets-editorial-response/1`. © Cynmark Systems Limited.
 
-This file belongs in two repositories, `SCMWJTT/facets` and `SCMWJTT/photo`, with the same text in both. If one copy changes, change the other in the same session. It is a companion to the **Web Content Standard** (1.3) and uses its names and identifiers. For long articles it hands over to the **Feature Standard**.
+This file belongs in two repositories, `SCMWJTT/facets` and `SCMWJTT/photo`, with the same text in both. If one copy changes, change the other in the same session. It is a companion to the **Web Content Standard** (1.4) and uses its names and identifiers. For long articles it hands over to the **Feature Standard**.
 
 **What it is for.** Facets makes an **editorial request**: a folder holding small images of the photos, their data and a written brief. A writer (Claude, another AI or a person) answers with an **editorial response** in the same folder. Facets imports the response onto a review screen. The owner accepts, edits or rejects each item, and the accepted text becomes ordinary Facets data. The website plays no part in this exchange. It receives the approved text at the next Publish, the same way it receives everything else.
 
@@ -28,7 +28,7 @@ This file belongs in two repositories, `SCMWJTT/facets` and `SCMWJTT/photo`, wit
 | **Part** | A Part, Sub-part or Sub-sub-part of a Series (up to 3 levels) | `summary`, `writeup` | Series page; the Part's marker on the **Atlas** (name, summary, representative photo) |
 | **Series** | A Series | `title`, `summary`, `narrative`, `sources` | Series page; Series cards; Atlas pop-ups |
 | **Album intro** | A node of a Facet tree (Subject, Activity, Event, People, Theme, Place) | `description` | The Album page for that node |
-| **Feature** | A Feature tag in Facets (a slug) | A Feature package (see the Feature Standard) | A Feature page, built in the site repository |
+| **Feature** | A Part of a Series marked as a Feature, with a slug (1.1) | A Feature package (see the Feature Standard), plus the Part's summary | A Feature page, built in the site repository |
 
 The **Atlas** is a view, not a level. It uses the Part's name and summary and the Series summary, so writing those also writes the Atlas.
 
@@ -45,9 +45,9 @@ An **Album** is not part of a Series. Albums are built from the keyword trees. T
 | `part` | One Part and its photos | 5–20 photos | Part summary and write-up, plus the `photos` output for its photos |
 | `series` | One Series, all its Parts and photos | Up to 200 photos | Series summary and narrative, every Part, every photo |
 | `album` | Chosen nodes | 1–30 nodes | Album intros (node descriptions) |
-| `feature` | One Feature tag and its tagged photos | 5–40 photos | A Feature package in `response/feature/<slug>/` |
+| `feature` | One Feature Part and its photos (with sub-parts) | 5–40 photos | A Feature package in `response/feature/<slug>/` |
 
-A request has exactly one type. The `fields` list in `request.json` (section 5.6) can narrow it further, for example "captions only, no keywords".
+A request has exactly one type. The `fields` list in `request.json` (section 5.1) can narrow it further, for example "captions only, no keywords".
 
 **Recommended order for new material:** `identify` first, the owner confirms identities in Facets, then `part` or `series`. If the owner already knows every identity, go straight to writing.
 
@@ -55,19 +55,24 @@ A request has exactly one type. The `fields` list in `request.json` (section 5.6
 
 ## 4. The request folder
 
-Facets writes each request into the editorial folder set in **Settings › Editorial** (for example `H:\Photo\Editorial\`):
+Facets writes each request into the editorial folder (default `Documents\Facets Editorial\`, changed in the Editorial module), and next to it a zip of the folder without `response/`, ready to attach to a chat:
 
 ```
 ER-0012/                          one folder per request, named by Request ID
   REQUEST.md                      the brief in plain words, readable by any writer (always)
   request.json                    the data (always)
   images/
-    20120712-GZ3A0619.jpg         one small image per photo, named by its raw name
+    20120712-GZ3A0619.jpg         one image per photo, named by its raw name
     20120712-GZ3A0521.jpg
+    marked/
+      20120712-GZ3A0619.jpg       1.1: the same photo with the owner's marked areas outlined and numbered
+    detail/
+      20120712-GZ3A0619-1.jpg     1.1: a close-up of marked area 1, cut from the full-size photo
   sheets/
     sheet-01.jpg                  optional contact sheets, labelled with the same names
   reference/                      optional: owner's own material (notes, PDFs, sketches)
   response/                       empty; the writer writes here (section 7)
+ER-0012.zip                       the folder above without response/, to attach to a chat
 ```
 
 **Request ID:** `ER-` plus 4 digits, numbered per library and never reused.
@@ -76,19 +81,31 @@ ER-0012/                          one folder per request, named by Request ID
 
 | Item | Rule |
 |---|---|
-| Size | Long edge **1024 px**. That is large enough to identify a small bird and small enough for 20 images to send easily |
-| Format | JPEG quality 70, sRGB, orientation applied |
+| Size | Chosen per request (1.1): long edge **1024, 1568 (default) or 2048 px**, recorded in `request.json` › `images.longEdge`. Never enlarged |
+| Format | JPEG, quality chosen per request: **60, 70 (default) or 80**, in `images.quality`. sRGB, orientation applied |
 | Name | `<raw name>.jpg`, for example `20120712-GZ3A0619.jpg`, using the single-date raw name exactly as Facets stores it |
 | Embedded metadata | None needed: everything is in `request.json`. Strip it all, including GPS |
 | Which photos | Only those in the request. Never a Private or Internal photo |
 
+**Why 1568 px.** Claude looks at an image at up to about 1568 px on the long side (about 1.15 megapixels); larger images are shrunk to that before it sees them. A 1568 × 1045 image costs about 2,200 tokens (width × height ÷ 750), so 20 photos are about 44,000 tokens. A bigger image gives Claude no more detail, only a bigger upload; 2048 is offered for other writers. JPEG quality 60–70 makes no visible difference for this purpose. For a small subject (a bird in a large frame), a **marked area** (4.4) helps far more than a bigger whole image, because its close-up comes from the full-size original.
+
 ### 4.2 Contact sheets (optional)
 
-For `series` and `photos` requests over 20 photos, Facets may add sheets of up to 12 thumbnails each, labelled with the raw name and, for Series, the Part name. Sheets are for a quick overview. The `images/` files are what the writer works from.
+For `series` and `photos` requests over 20 photos, Facets may add sheets of up to 12 thumbnails each, labelled with the raw name and, for Series, the Part name. Sheets are for a quick overview. The `images/` files are what the writer works from. 1.1: the owner chooses whether to include sheets; their names are listed in `images.sheets`.
 
 ### 4.3 `REQUEST.md`
 
-A short page Facets fills in from a template so the request can be done without this standard. It covers what is being asked (type and objects), the owner's brief, the identity table (photo → confirmed name), the house style (section 6), and how to answer: "write `response/response.json` in the format of the Facets Editorial Exchange Standard 1.0". A writer that cannot produce JSON may answer with the two CSV files in section 7.4 instead.
+A short page Facets fills in from a template so the request can be done without this standard. It covers what is being asked (type and objects), the owner's brief, the identity table (photo → confirmed name), the house style (section 6), and how to answer: "write `response/response.json` in the format of the Facets Editorial Exchange Standard 1.1". A writer that cannot produce JSON may answer with the two CSV files in section 7.4 instead.
+
+### 4.4 Marked areas (1.1)
+
+AI writers are poor at finding a small or particular subject in a photo, so the owner can show it. In Facets (Details › *What's in it*) each identity entry can carry a **mark**: a box the owner drags around the subject. A photo can have several marks, numbered 1, 2, 3 in the order of its identity list.
+
+- `images/marked/<ref>.jpg` is the request image with each box outlined in yellow and numbered.
+- `images/detail/<ref>-<n>.jpg` is a close-up of box *n*, cut from the **full-size** original with a margin of 15% on each side, at up to the request's long edge.
+- In `request.json` the photo's `identity[]` entries carry `mark` and `box`, and the photo lists `marked` and `details` (section 5.3).
+
+A mark is a **working note for writers only**. It is kept in Facets with the identity, sent only in editorial requests, and never published, never written into an exported or published image and never sent to a website. It is the "temporary tag" of the editorial process. The writer uses the number when it answers about one subject (`identity` › `for`, see 7.3).
 
 ---
 
@@ -97,27 +114,33 @@ A short page Facets fills in from a template so the request can be done without 
 ```json
 {
   "format": "facets-editorial-request/1",
-  "standard": "1.0",
+  "standard": "1.1",
   "requestId": "ER-0012",
   "type": "part",
+  "title": "Birds of Trinidad and Tobago › Pelicans",
   "createdAt": "2026-12-08T10:15:00-04:00",
   "app": { "name": "Facets", "version": "0.8.0" },
   "library": "Main",
   "owner": { "name": "Wilmark", "creator": "…", "copyright": "© 2012 …" },
   "fields": ["part.summary", "part.writeup", "photo.title", "photo.caption", "photo.alt", "photo.keywords"],
+  "images": { "longEdge": 1568, "quality": 70, "marked": true, "sheets": [] },
   "style": { "language": "en-GB", "house": "default", "notes": "No adjectives like stunning or breathtaking." },
   "brief": "The pelican story. Shot off Crown Point near the airport. Pelicans fish freely here; other birds feed where the waves break.",
   "series": [ … ],
   "photos": [ … ],
   "vocabulary": { … },
   "nodes": [],
-  "feature": null
+  "feature": null,
+  "excluded": []
 }
 ```
 
+- `images` (1.1) records the size and quality chosen for this request, whether marked copies and close-ups are included, and the contact sheets.
+- `excluded` lists photos Facets left out and why (Private or Internal photos, missing files).
+
 ### 5.1 `fields`
 
-The fields the owner wants filled, named `level.field`: `photo.title`, `photo.caption`, `photo.alt`, `photo.note`, `photo.keywords`, `photo.identity`, `part.summary`, `part.writeup`, `series.title`, `series.summary`, `series.narrative`, `node.description`. The writer fills only these.
+The fields the owner wants filled, named `level.field`: `photo.title`, `photo.caption`, `photo.alt`, `photo.note`, `photo.keywords`, `photo.identity`, `part.summary`, `part.writeup`, `series.title`, `series.summary`, `series.narrative`, `node.description`, and `feature` (a Feature package). The writer fills only these; Facets ignores anything else and lists it.
 
 ### 5.2 `series`
 
@@ -136,8 +159,9 @@ The Series and Parts in the request, with what they already hold, so the writer 
     { "id": "p1", "parent": null, "depth": 1, "order": 1, "name": "Birds of Tobago",
       "summary": "", "writeup": "", "brief": "", "members": [] },
     { "id": "p2", "parent": "p1", "depth": 2, "order": 1, "name": "Pelicans",
-      "summary": "", "writeup": "", "brief": "Pelicans fish freely here…",
-      "members": ["20120712-GZ3A0521", "20120712-GZ3A0619"], "target": true }
+      "kind": "part", "summary": "", "writeup": "", "brief": "Pelicans fish freely here…",
+      "members": ["20120712-GZ3A0521", "20120712-GZ3A0619"], "key": ["20120712-GZ3A0619"],
+      "cover": "20120712-GZ3A0619", "target": true }
   ]
 }
 ```
@@ -145,6 +169,7 @@ The Series and Parts in the request, with what they already hold, so the writer 
 - `parts` lists the Series' whole Part tree, so the writer knows where the target sits. `target: true` marks the Parts to write.
 - `members` are photo `ref`s (section 5.3), in the Part's order.
 - `brief` holds the owner's notes, which are facts the writer may use. They are never published as they stand.
+- 1.1: `kind` is `part` or `feature` (a Feature Part also has `slug`); `key` lists the Part's **key photos**, the ones the owner says matter most. Lean on them in the write-up; `cover` is the Part's cover.
 
 ### 5.3 `photos`
 
@@ -153,6 +178,9 @@ The Series and Parts in the request, with what they already hold, so the writer 
   "ref": "20120712-GZ3A0619",
   "photoId": "TOBP-00014",
   "image": "images/20120712-GZ3A0619.jpg",
+  "marked": "images/marked/20120712-GZ3A0619.jpg",
+  "details": [ { "mark": 1, "image": "images/detail/20120712-GZ3A0619-1.jpg" } ],
+  "size": { "width": 5760, "height": 3840 },
   "captured": "2012-07-12T09:41:10",
   "camera": { "body": "Canon EOS 5D Mark III", "lens": "EF100-400mm", "focal": 400, "aperture": 5.6, "shutter": "1/2000", "iso": 400 },
   "position": { "lat": 11.1497, "lon": -60.8395, "elevation": 3.0 },
@@ -161,13 +189,13 @@ The Series and Parts in the request, with what they already hold, so the writer 
   "locationPath": "Trinidad and Tobago › Tobago › Crown Point",
   "rating": 4,
   "identity": [
-    { "name": "Brown Pelican", "node": "subj-0231", "status": "confirmed" },
-    { "name": "gull", "node": null, "status": "probable", "note": "possibly Laughing Gull" }
+    { "mark": 1, "name": "Brown Pelican", "node": "subj-0231", "status": "confirmed", "box": [0.42, 0.18, 0.2, 0.3] },
+    { "mark": 2, "name": "gull", "node": null, "status": "probable", "note": "possibly Laughing Gull", "box": [0.05, 0.1, 0.08, 0.06] }
   ],
   "keywords": ["subj-0231", "act-0012"],
   "current": { "title": "", "caption": "", "alt": "", "note": "" },
   "brief": "Diving sequence, frame 3 of 5.",
-  "series": [{ "id": "SER-000009", "parts": ["p2"] }],
+  "series": [{ "id": "SER-000009", "parts": ["p2"], "key": ["p2"] }],
   "features": []
 }
 ```
@@ -182,6 +210,8 @@ The Series and Parts in the request, with what they already hold, so the writer 
 | `unknown` | Not identified | Describe only what is visible; give a suggestion if possible |
 
   A photo with an empty `identity` counts as `unknown`.
+- **`mark` and `box` (1.1).** `box` is `[x, y, width, height]` as fractions of the full photo (0 to 1, from the top left), drawn by the owner; `mark` is the entry's number (1, 2, 3 … in list order), the same number shown on the marked image and in the close-up's name; only entries with a `box` have a close-up. `marked` and `details` are present only when the photo has marks and the request includes them.
+- `size` is the full-size photo's pixel size. `series[].key` lists the Parts in which this photo is a key photo.
 - `keywords` are the node IDs already on the photo. `current` holds the text already on it.
 
 ### 5.4 `vocabulary`: the keyword library
@@ -213,17 +243,19 @@ The nodes to write Album intros for, each with `id`, `path`, `label`, `aliases`,
 {
   "slug": "wetlands-of-trinidad",
   "title": "Wetlands of Trinidad",
+  "series": "SER-000009",
+  "part": "p6",
   "brief": "What a wetland is, why Caroni and Nariva matter, the birds, the threats.",
   "length": "2000-3000",
   "illustrations": ["map of the main wetlands", "diagram: mangrove zones from sea to land"],
   "media": [],
   "photos": ["20130829-GZ3A7449", "20130328-GZ3A8319"],
-  "series": ["SER-000009"],
+  "key": ["20130829-GZ3A7449"],
   "nodes": ["plc-0012"]
 }
 ```
 
-`photos` are the photos tagged with this Feature in Facets. The answer follows the **Feature Standard**.
+1.1: a Feature is a Part of a Series marked as a Feature (Feature Standard 1.1). `series` and `part` say which; `photos` are its photos (with its sub-parts'); `key` are its key photos, the natural choices for the cover and wide images. `brief` joins the Part's brief and the request brief. The answer follows the **Feature Standard**; the Part's `summary` may be proposed in `parts` as usual.
 
 ---
 
@@ -265,7 +297,7 @@ ER-0012/response/
 ```json
 {
   "format": "facets-editorial-response/1",
-  "standard": "1.0",
+  "standard": "1.1",
   "requestId": "ER-0012",
   "writer": { "name": "Claude", "kind": "ai", "model": "claude-opus-5-5" },
   "createdAt": "2026-12-08T11:02:00-04:00",
@@ -323,7 +355,7 @@ Rules:
 
 ### 7.3 Identity suggestions
 
-An identity suggestion is a proposal for the owner, never published. On the review screen the owner confirms it, which sets `status: confirmed` and, if chosen, assigns the matching Subject node, or rejects it. A confirmed identity can then be used by the next writing request. This is the purpose of the `identify` request type.
+An identity suggestion is a proposal for the owner, never published. `for` names the request's identity entry it answers: its `name`, its `note`, or its mark number (`"2"`). Facets uses it to put the confirmed name on that entry and keeps the owner's box. On the review screen the owner confirms it, which sets `status: confirmed` and, if chosen, assigns the matching Subject node, or rejects it. A confirmed identity can then be used by the next writing request. This is the purpose of the `identify` request type.
 
 ### 7.4 CSV fallback
 
@@ -338,7 +370,7 @@ Facets reads them the same way. JSON is preferred.
 
 ## 8. Import into Facets
 
-**Editorial › Import response** reads `response/response.json` (or the CSV fallback) for an open request.
+In the **Editorial** module, **Import** reads `response/response.json` (or the CSV fallback, or a zip holding either) from the request's `response/` folder, or from a file the owner chooses. A zip is unpacked into `response/`.
 
 1. **Checks:**
    - the format and `requestId` match an open request
@@ -355,31 +387,31 @@ Facets reads them the same way. JSON is preferred.
    - flags shown at the top of the object
    - **Accept all remaining** for the current object, Part or request
 3. **Owner text is never overwritten silently.** If a field already has text, the proposal shows as a replacement and needs its own accept.
-4. **Provenance.** Each accepted field records where it came from (`ai`, `person` or `owner`) and the Request ID. It is kept in Facets and never published.
+4. **Provenance.** Each accepted field records where it came from (`ai`, `person` or `owner`: `owner` when the owner edited it before accepting) and the Request ID. It is kept in Facets and never published.
 5. **`[VERIFY` blocks publishing.** A field containing `[VERIFY` can be accepted, but the Publish checks (Web Content Standard 5.3) treat it as **blocking** for that object until the marker is removed.
 6. **Closing.** When nothing is left to review, the request is **closed**. The folder is kept: it is the record of what was asked and what came back. Rejected proposals stay in `response.json` and are never applied.
-7. **Undo.** **Editorial › History › Undo import** restores the fields an import changed, as long as they have not been edited since.
+7. **Undo.** **Undo this import** restores the fields an import changed, as long as they have not been edited since, and takes accepted keywords off again.
+8. **Accept all remaining** never accepts a replacement of the owner's own text, a new keyword or an identity: those need their own accept.
 
 ### 8.1 Fields Facets needs
 
 | Object | Field | Purpose |
 |---|---|---|
-| Photo | `identity[]` (`name`, `node`, `status`, `note`) | What is in the photo; status `confirmed`, `probable` or `unknown` |
-| Photo | `identitySuggestions[]` | Pending suggestions from responses |
+| Photo | `identity[]` (`name`, `node`, `status`, `note`, `box`) | What is in the photo; status `confirmed`, `probable` or `unknown`; 1.1: the owner's mark |
+| Part | `kind`, `slug`, key photos | 1.1: Feature Parts and key photos |
+| Proposal | object, field, proposed value, previous value, status (`pending`, `accepted`, `rejected`, `undone`) | Suggestions waiting for review, including identity suggestions |
 | Photo, Part, Series, node | `brief` | Owner's notes for writers. Private, never published |
 | Every editable text field | `provenance` (`source`, `requestId`, `at`) | Where the text came from |
-| Every editable text field | `pending` | A proposed value waiting for review |
 | Request | `ER-` ID, type, status (`open`, `answered`, `closed`), folder, dates | The Editorial › Requests list |
 
 ---
 
 ## 9. Making a request in Facets
 
-1. Select photos, a Part, a Series, nodes or a Feature tag, then choose **Editorial › New request**.
-2. Choose the type and the fields. Write or edit the brief. Check the identity table: Facets lists every photo whose identity is not `confirmed` and suggests an `identify` request first.
-3. Choose the vocabulary scope.
-4. Facets writes the folder (section 4), opens it in Explorer and copies a one-line instruction to the clipboard: *"Please complete editorial request ER-0012 in the attached folder, following REQUEST.md."*
-5. The owner zips the folder and gives it to the writer, for example by attaching it to a Claude chat. The writer returns the `response/` folder or a zip of it. The owner places it in the request folder and chooses **Editorial › Import response**.
+1. Choose **Editorial request…** on a Part or Series (Series module), on selected photos (right-click), on keywords (Hierarchies: *Album intro request…*), or **New request** in the Editorial module.
+2. Choose the type and the fields. Write the brief. Choose the image size and JPEG quality, marked copies and close-ups, contact sheets, and the keyword scope. Facets warns when photos have no confirmed identity and suggests an `identify` request first.
+3. Facets writes the folder and its zip (section 4), shows the zip in Explorer and copies a one-line instruction: *"Please complete editorial request ER-0012 in the attached zip, following REQUEST.md (Facets Editorial Exchange Standard 1.1). Write response/response.json and give it back to me as a file."*
+4. The owner attaches the zip to a Claude chat and pastes the instruction. The writer returns `response.json` (or a zip). The owner saves it and presses **Import** on the request (choose the file, or put it in the request's `response/` folder).
 
 **Later: one button.** Facets may send the request directly to an AI service with the owner's API key and import the reply. The files and the review steps stay exactly the same. Only the hand-carrying in step 5 goes away.
 
@@ -402,4 +434,5 @@ Under this standard the unreadable labels cannot happen, because every photo com
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1 | 6 Dec 2026 | Image size (1024/1568/2048) and JPEG quality (60/70/80) chosen per request (`images`); marked areas: `identity[].mark` and `box`, marked copies and full-resolution close-ups (`marked`, `details`), never published; photo `size`; Part `kind`, `slug`, `key`, `cover`; a `feature` request is for a Feature Part (`feature.series`, `part`, `key`); `excluded`; a zip next to the folder; import from a chosen file or zip; Accept all leaves replacements, new keywords and identities for their own accept |
 | 1.0 | 6 Dec 2026 | First version: request and response folders, levels, request types, identity status, keyword `use`/`propose`, house style, import and review rules, Facets fields |

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PhotoWebsites } from './Websites'
 import { PhotoFeatures } from './Publish'
-import type { EditableField, HistoryEntry, PhotoRow, TextMode } from '@shared/types'
+import type { EditableField, HistoryEntry, Identity, PhotoRow, TextMode } from '@shared/types'
+import { findPaths } from '@shared/kwpath'
 import { LOCATION_STATES } from '@shared/types'
 import { act, call, thumbUrl } from '../api'
 import { useStore } from '../store'
@@ -204,6 +205,7 @@ function Details({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
         <div className="sec-title">Keywords</div>
         <QuickKeywords photos={photos} />
         <Classify photos={photos} ctx={ctx} />
+        <ForWriters photos={photos} ctx={ctx} />
       </div>
     </>
   )
@@ -381,12 +383,65 @@ function QuickKeywords({ photos }: { photos: PhotoRow[] }) {
   }
   return (
     <div className="hsec quick-kw">
-      <div className="hname">Quick keywords <span className="meta">separate with commas · saved under Subject › Unsorted</span></div>
+      <div className="hname">Quick keywords <span className="meta">separate with commas · a path like Birds &gt; Hummingbirds &gt; Copper-rumped keeps its structure</span></div>
       <div className="row" style={{ gap: 6 }}>
-        <input className="field grow" value={text} placeholder="e.g. heron, mangrove, low tide" onChange={(e) => setText(e.target.value)}
+        <input className="field grow" value={text} placeholder="e.g. heron, mangrove, Birds > Herons > Green Heron" onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add() } }} />
         <button className="btn small" disabled={!text.trim()} onClick={() => void add()}>Add{photos.length > 1 ? ` to ${photos.length}` : ''}</button>
       </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- for writers (0.8.0, Editorial Exchange)
+
+/**
+ * Private notes for writers and "What's in it": the owner's identification of each subject in the photo, with an
+ * optional marked area. Sent in editorial requests; never published, never written into published images.
+ */
+function ForWriters({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
+  const one = photos.length === 1 ? photos[0] : null
+  const briefs = [...new Set(photos.map((p) => p.brief))]
+  const paths = useMemo(() => [...new Set(photos.flatMap((p) => findPaths(`${p.brief}\n${p.note}\n${p.caption}`)))].slice(0, 8), [photos])
+  const setIdentity = (identity: Identity[]): void => { if (one) void act('setPhotoEditorial', [one.id], { identity }) }
+  const upd = (i: number, patch: Partial<Identity>): void => { if (one) setIdentity(one.identity.map((x, j) => (j === i ? { ...x, ...patch } : x))) }
+  return (
+    <div className="hsec for-writers">
+      <div className="hname">For writers <span className="meta">private: sent in editorial requests, never published</span></div>
+      <Commit label={`Brief${briefs.length > 1 ? ' (different on the selected photos)' : ''}`} value={briefs.length === 1 ? briefs[0] : ''} multiline rows={2}
+        onCommit={(v) => void act('setPhotoEditorial', photos.map((p) => p.id), { brief: v })} />
+      {one && (
+        <div>
+          <div className="label">What's in it <span className="hint">your identification; mark where it is so a writer can see it</span></div>
+          {one.identity.map((x, i) => {
+            const node = x.node !== null ? ctx.nodeById.get(x.node) : undefined
+            return (
+              <div key={i} className="ident-row">
+                <span className="ident-no">{i + 1}</span>
+                <input className="field grow" defaultValue={x.name} placeholder="e.g. Brown Pelican" onBlur={(e) => { if (e.target.value !== x.name) upd(i, { name: e.target.value }) }} />
+                <select className="field" value={x.status} onChange={(e) => upd(i, { status: e.target.value as Identity['status'] })} title="Confirmed: writers may name it. Probable or unknown: they describe it neutrally">
+                  <option value="confirmed">Confirmed</option><option value="probable">Probable</option><option value="unknown">Unknown</option>
+                </select>
+                <button className={'iconbtn small' + (x.box ? ' on' : '')} title={x.box ? 'Area marked: click to change' : 'Mark where it is in the photo'} onClick={() => useStore.getState().openDialog('marks', { id: one.id, index: i })}><Icon name="crop" size={13} /></button>
+                <button className="iconbtn small" title={node ? `Keyword: ${pathLabel(node.id, ctx.nodeById)} (click to change)` : 'Link a keyword'}
+                  onClick={(e) => { const t = ctx.trees.find((h) => h.key === 'subject'); if (t) openPicker(e.currentTarget, t, (nid) => upd(i, { node: nid, name: x.name || ctx.nodeById.get(nid)?.label || '' }), async (labels) => { const r = await act('createPath', t.id, labels, []); if (r?.data) upd(i, { node: r.data as number }) }) }}>
+                  <Icon name="tag" size={13} />
+                </button>
+                <button className="iconbtn small" title="Remove" onClick={() => setIdentity(one.identity.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button>
+              </div>
+            )
+          })}
+          <button className="btn small ghost" onClick={() => setIdentity([...one.identity, { name: '', status: 'confirmed', node: null, note: '', box: null }])}><Icon name="plus" size={13} />Add a subject</button>
+        </div>
+      )}
+      {paths.length > 0 && (
+        <div className="kw-paths">
+          <div className="label">Keyword paths in the text <span className="hint">click to add as keywords</span></div>
+          <div className="chips">
+            {paths.map((pth) => <button key={pth} className="chip addable" title="Add this keyword to the selected photos (missing levels are made)" onClick={() => void act('quickKeywords', photos.map((p) => p.id), [pth])}>{pth.replace(/ > /g, ' › ')} <Icon name="plus" size={10} /></button>)}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

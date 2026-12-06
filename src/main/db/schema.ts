@@ -558,6 +558,60 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX working_group_members_photo ON working_group_members(photo_id);
   ALTER TABLE nodes ADD COLUMN merged_into INTEGER;
   ALTER TABLE nodes ADD COLUMN merged_at TEXT;
+  `,
+  // ---- 6 (0.8.0): editorial exchange (Editorial Exchange Standard 1.1): what is in each photo (identity, marked areas) and
+  //   private briefs for writers; Feature Parts and key photos; editorial requests, proposals under review and provenance.
+  `
+  CREATE TABLE photo_editorial (
+    id INTEGER PRIMARY KEY,
+    photo_id INTEGER NOT NULL UNIQUE,
+    brief TEXT NOT NULL DEFAULT '',
+    identity TEXT NOT NULL DEFAULT '[]'
+  );
+  ALTER TABLE series ADD COLUMN brief TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series_parts ADD COLUMN brief TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series_parts ADD COLUMN kind TEXT NOT NULL DEFAULT 'part';
+  ALTER TABLE series_parts ADD COLUMN slug TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series_part_members ADD COLUMN is_key INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE nodes ADD COLUMN brief TEXT NOT NULL DEFAULT '';
+  CREATE TABLE editorial_requests (
+    id INTEGER PRIMARY KEY,
+    request_id TEXT NOT NULL UNIQUE,
+    type TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    folder TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    spec TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    answered_at TEXT,
+    closed_at TEXT,
+    report TEXT NOT NULL DEFAULT ''
+  );
+  CREATE TABLE editorial_items (
+    id INTEGER PRIMARY KEY,
+    request_row INTEGER NOT NULL,
+    obj_kind TEXT NOT NULL,
+    obj_id INTEGER NOT NULL,
+    field TEXT NOT NULL,
+    proposed TEXT NOT NULL DEFAULT '',
+    previous TEXT,
+    extra TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending',
+    final TEXT,
+    decided_at TEXT,
+    sort INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX editorial_items_req ON editorial_items(request_row);
+  CREATE TABLE editorial_provenance (
+    id INTEGER PRIMARY KEY,
+    obj_kind TEXT NOT NULL,
+    obj_id INTEGER NOT NULL,
+    field TEXT NOT NULL,
+    source TEXT NOT NULL,
+    request_id TEXT,
+    at TEXT NOT NULL,
+    UNIQUE (obj_kind, obj_id, field)
+  );
   `
 ]
 

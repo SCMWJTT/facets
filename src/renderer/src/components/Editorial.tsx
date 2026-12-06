@@ -1,0 +1,500 @@
+// The Editorial module (0.8.0, Editorial Exchange Standard 1.1): make a request (a folder with small images and a
+// brief for a writer such as Claude), import the writer's response, and review it item by item. Nothing reaches a
+// photo, Part, Series or Album until it is accepted here.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Identity, PhotoRow } from '@shared/types'
+import { act, call, thumbUrl } from '../api'
+import { useStore } from '../store'
+import { pathLabel, useCtx } from '../logic'
+import { Icon } from './Icon'
+import { confirm, Dialog, openMenuAt } from './ui'
+import * as cmd from '../commands'
+
+type RequestType = 'identify' | 'photos' | 'part' | 'series' | 'album' | 'feature'
+
+interface EdRequest {
+  id: number
+  requestId: string
+  type: RequestType
+  status: 'open' | 'answered' | 'closed'
+  folder: string
+  title: string
+  createdAt: string
+  answeredAt: string | null
+  report: { writer: string; importedAt: string; items: number; ignored: string[]; tooLong: string[]; flags: { ref?: string; text: string }[]; sources: { id: string; text: string; url?: string }[]; feature: string | null; notes: string | null } | null
+  pending: number
+  accepted: number
+  rejected: number
+}
+interface EdItem {
+  id: number
+  objKind: 'photo' | 'part' | 'series' | 'node'
+  objId: number
+  field: string
+  proposed: string
+  previous: string | null
+  extra: Record<string, unknown>
+  status: 'pending' | 'accepted' | 'rejected' | 'undone'
+  final: string | null
+}
+
+const INSTRUCTION = (id: string): string =>
+  `Please complete editorial request ${id} in the attached zip, following REQUEST.md (Facets Editorial Exchange Standard 1.1). Write response/response.json and give it back to me as a file.`
+
+const FIELD_LABEL: Record<string, string> = {
+  title: 'Title', caption: 'Caption', alt: 'Alt text', note: 'Note', summary: 'Summary', writeup: 'Write-up', narrative: 'Narrative',
+  description: 'Album intro', sources: 'Sources', keyword: 'Keyword', newKeyword: 'New keyword', identity: 'Identity suggestion', flag: 'Note from the writer'
+}
+
+export function EditorialWorkspace() {
+  const [list, setList] = useState<EdRequest[]>([])
+  const [cur, setCur] = useState<number | null>(null)
+  const [root, setRoot] = useState('')
+  const rev = useStore((s) => s.rev)
+  const canUndo = useStore((s) => s.canUndo)
+  const reload = (): void => {
+    void call<EdRequest[]>('editorialRequests').then((l) => { setList(l); if (cur === null && l[0]) setCur(l[0].id) })
+    void call<{ root: string }>('editorialDefaults').then((d) => setRoot(d.root))
+  }
+  useEffect(reload, [rev, canUndo]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const h = (): void => reload(); window.addEventListener('facets-editorial', h); return () => window.removeEventListener('facets-editorial', h) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const req = list.find((r) => r.id === cur) ?? null
+  return (
+    <div className="main ed">
+      <div className="panel ed-list">
+        <div className="sm-bar">
+          <b>Editorial requests</b>
+          <span className="grow" />
+          <button className="btn small primary" onClick={(e) => openMenuAt(e.currentTarget, newRequestMenu())}><Icon name="plus" size={13} />New request</button>
+        </div>
+        <div className="ed-root muted" title={root}>Saved in {root} <button className="linkbtn" onClick={async () => { const r = await call<string | null>('chooseEditorialRoot'); if (r) setRoot(r) }}>Change</button></div>
+        <div className="sm-scroll">
+          {!list.length && <div className="muted" style={{ padding: 16, lineHeight: 1.5 }}>No requests yet. Select a Part in the Series module (or some photos) and choose <b>Editorial request…</b>, or press New request.</div>}
+          {list.map((r) => (
+            <div key={r.id} className={'ed-row' + (cur === r.id ? ' on' : '')} onClick={() => setCur(r.id)}>
+              <div className="row" style={{ gap: 6 }}><span className="mono">{r.requestId}</span><span className={'ed-status ' + r.status}>{r.status === 'open' ? 'waiting for the writer' : r.status === 'answered' ? `${r.pending} to review` : 'closed'}</span></div>
+              <div className="ed-title">{r.title}</div>
+              <div className="muted" style={{ fontSize: 11.5 }}>{r.type} · {new Date(r.createdAt).toLocaleDateString()}{r.accepted ? ` · ${r.accepted} accepted` : ''}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="panel ed-main">{req ? <RequestView key={req.id} r={req} reload={reload} /> : <div className="muted" style={{ padding: 30 }}>Choose a request on the left.</div>}</div>
+    </div>
+  )
+}
+
+/** "New request" choices from what is selected now. */
+export function newRequestMenu() {
+  const s = useStore.getState()
+  const sel = [...s.selected]
+  const ser = s.seriesTarget !== null ? s.series.find((x) => x.id === s.seriesTarget) : undefined
+  const part = ser && typeof s.partFocus === 'number' ? ser.parts.find((p) => p.id === s.partFocus) : undefined
+  const open = (props: Record<string, unknown>): void => s.openDialog('editorialRequest', props)
+  return [
+    { head: 'New editorial request for…' },
+    { label: part ? `The part "${part.name}"` : 'A part (choose one in the Series module)', icon: 'series', disabled: !part, onClick: () => open({ type: part!.kind === 'feature' ? 'feature' : 'part', seriesId: ser!.id, partId: part!.id }) },
+    { label: ser ? `The whole Series "${ser.title}"` : 'A Series (open one in the Series module)', icon: 'series', disabled: !ser, onClick: () => open({ type: 'series', seriesId: ser!.id }) },
+    { label: `The ${sel.length} selected photo${sel.length === 1 ? '' : 's'}`, icon: 'image', disabled: !sel.length, onClick: () => open({ type: 'photos', photoIds: sel }) },
+    { label: 'Identify the selected photos', icon: 'eye', disabled: !sel.length, onClick: () => open({ type: 'identify', photoIds: sel }) },
+    { label: 'Album intros (choose keywords in Hierarchies)', icon: 'tree', disabled: s.explorerNode === null, onClick: () => open({ type: 'album', nodeIds: [s.explorerNode] }) }
+  ]
+}
+
+function RequestView({ r, reload }: { r: EdRequest; reload: () => void }) {
+  const [items, setItems] = useState<EdItem[]>([])
+  const [busy, setBusy] = useState(false)
+  const [show, setShow] = useState<'pending' | 'all'>('pending')
+  const rev = useStore((s) => s.rev)
+  const canUndo = useStore((s) => s.canUndo)
+  const load = (): void => void call<EdItem[]>('editorialItems', r.id).then(setItems)
+  useEffect(load, [r.id, r.status, r.pending, rev, canUndo]) // eslint-disable-line react-hooks/exhaustive-deps
+  const imp = async (choose: boolean): Promise<void> => {
+    setBusy(true)
+    try {
+      const rep = await call<EdRequest['report']>('importEditorialResponse', r.id, choose)
+      if (rep) useStore.getState().toast(`${rep.items} proposal${rep.items === 1 ? '' : 's'} to review${rep.ignored.length ? `; ${rep.ignored.length} ignored (see below)` : ''}`)
+      reload()
+      load()
+    } catch (e) {
+      useStore.getState().toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const groups = useMemo(() => {
+    const m = new Map<string, EdItem[]>()
+    for (const it of items) {
+      if (show === 'pending' && it.status !== 'pending' && it.field !== 'flag') continue
+      const k = `${it.objKind}:${it.objId}`
+      m.set(k, [...(m.get(k) ?? []), it])
+    }
+    return [...m.entries()].filter(([, v]) => show === 'all' || v.some((x) => x.status === 'pending'))
+  }, [items, show])
+  const after = (): void => { load(); reload() }
+  const rep = r.report
+  return (
+    <div className="ed-view">
+      <div className="ed-head">
+        <div className="col" style={{ gap: 2, minWidth: 0 }}>
+          <div className="row" style={{ gap: 8 }}><span className="mono" style={{ fontSize: 15 }}>{r.requestId}</span><b className="ed-htitle">{r.title}</b></div>
+          <div className="muted" style={{ fontSize: 12 }}>{r.type} · made {new Date(r.createdAt).toLocaleString()}{r.answeredAt ? ` · answered ${new Date(r.answeredAt).toLocaleString()}` : ''}{rep ? ` · by ${rep.writer}` : ''}</div>
+        </div>
+        <span className="grow" />
+        <button className="btn small ghost" title="Open the request folder" onClick={() => void call('openEditorialFolder', r.id)}><Icon name="folder" size={13} />Folder</button>
+        <button className="btn small ghost" title="Show the zip to attach to a chat" onClick={() => void call('showEditorialZip', r.id)}><Icon name="send" size={13} />Zip</button>
+        <button className="btn small ghost" title="Copy a one-line instruction for the chat" onClick={() => { void navigator.clipboard.writeText(INSTRUCTION(r.requestId)); useStore.getState().toast('Instruction copied: paste it in the chat with the zip') }}><Icon name="copy" size={13} />Copy instruction</button>
+      </div>
+      {r.status === 'open' && (
+        <div className="ed-steps">
+          <div><b>1.</b> Attach <span className="mono">{r.requestId}.zip</span> (press <b>Zip</b>) to a Claude chat and paste the instruction (<b>Copy instruction</b>).</div>
+          <div><b>2.</b> Save the <span className="mono">response.json</span> (or a zip) it gives back, into the request's <span className="mono">response</span> folder or anywhere.</div>
+          <div><b>3.</b> Import it:
+            <button className="btn small primary" disabled={busy} onClick={() => void imp(true)}><Icon name="import" size={13} />Choose the response file…</button>
+            <button className="btn small ghost" disabled={busy} onClick={() => void imp(false)}>From the response folder</button>
+          </div>
+        </div>
+      )}
+      {rep && (
+        <div className="ed-report">
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span><b>{r.pending}</b> to review · {r.accepted} accepted · {r.rejected} rejected</span>
+            <span className="grow" />
+            <div className="seg"><button className={show === 'pending' ? 'on' : ''} onClick={() => setShow('pending')}>To review</button><button className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All</button></div>
+            <button className="btn small" disabled={!r.pending} title="Accept every remaining proposal, except those replacing your own text, new keywords and identities"
+              onClick={async () => { await act('acceptAllEditorial', r.id, {}); after() }}><Icon name="check" size={13} />Accept all remaining</button>
+            <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, [
+              { label: 'Import the response again…', icon: 'import', onClick: () => void imp(true) },
+              { label: 'Undo this import…', icon: 'undo', disabled: !r.accepted, onClick: async () => { if (await confirm(`Undo ${r.requestId}?`, 'Every accepted change that you have not edited since goes back to what it was, and accepted keywords are taken off. You can then review again.', 'Undo import', true)) { await act('undoEditorialImport', r.id); after() } } },
+              { label: 'Close the request', disabled: r.status === 'closed', onClick: async () => { await call('closeEditorialRequest', r.id); after() } },
+              ...(rep.feature ? [{ label: 'Open the Feature package', icon: 'book', onClick: () => void call('openEditorialFolder', r.id, `response/feature/${rep.feature!.split(/[\\/]/).pop()}`) }] : [])
+            ])}><Icon name="more" size={13} /></button>
+          </div>
+          {rep.feature && <div className="ed-note"><Icon name="book" size={12} /> A Feature package came back: <button className="linkbtn" onClick={() => void call('openEditorialFolder', r.id, `response/feature/${rep.feature!.split(/[\\/]/).pop()}`)}>open it</button>, check it, then copy the folder into the website's <span className="mono">features/</span> folder.</div>}
+          {rep.flags.length > 0 && <div className="ed-flags"><b>Notes from the writer</b>{rep.flags.map((f, i) => <div key={i}>• {f.text}</div>)}</div>}
+          {rep.notes && <details className="ed-flags"><summary>NOTES.md from the writer</summary><pre>{rep.notes}</pre></details>}
+          {(rep.ignored.length > 0 || rep.tooLong.length > 0) && (
+            <details className="ed-flags"><summary>{rep.ignored.length} ignored · {rep.tooLong.length} longer than the house style</summary>
+              {rep.ignored.map((x, i) => <div key={'i' + i}>• Ignored: {x}</div>)}
+              {rep.tooLong.map((x, i) => <div key={'t' + i}>• Long: {x}</div>)}
+            </details>
+          )}
+        </div>
+      )}
+      <div className="ed-items">
+        {rep && !groups.length && <div className="muted" style={{ padding: 20 }}>{show === 'pending' ? 'Nothing left to review.' : 'No proposals.'}</div>}
+        {groups.map(([k, list]) => <ObjectCard key={k} reqId={r.id} items={list} after={after} />)}
+      </div>
+    </div>
+  )
+}
+
+function ObjectCard({ reqId, items, after }: { reqId: number; items: EdItem[]; after: () => void }) {
+  const kind = items[0].objKind
+  const id = items[0].objId
+  const byId = useStore((s) => s.byId)
+  const series = useStore((s) => s.series)
+  const ctx = useCtx()
+  let title: ReactNode = ''
+  let img: PhotoRow | undefined
+  if (kind === 'photo') {
+    img = byId.get(id)
+    title = <><span className="mono">{img?.rawKey}</span> {img?.publicId ? <span className="muted">· {img.publicId}</span> : null}</>
+  } else if (kind === 'series') {
+    const s = series.find((x) => x.id === id)
+    title = <>Series: {s?.title}</>
+    img = s?.coverPhotoId ? byId.get(s.coverPhotoId) : undefined
+  } else if (kind === 'part') {
+    const s = series.find((x) => x.parts.some((p) => p.id === id))
+    const p = s?.parts.find((x) => x.id === id)
+    title = <>Part: {p?.name} <span className="muted">· {s?.title}</span></>
+    img = p?.cover ? byId.get(p.cover) : undefined
+  } else {
+    const n = ctx.nodeById.get(id)
+    title = <>Album: {n ? pathLabel(n.id, ctx.nodeById) : id}</>
+  }
+  const flags = items.filter((i) => i.field === 'flag')
+  const rest = items.filter((i) => i.field !== 'flag')
+  const u = img ? thumbUrl(img.id, img.thumbVer, 'p') : null
+  const pend = rest.filter((i) => i.status === 'pending').length
+  return (
+    <div className="ed-card">
+      <div className="ed-img" onDoubleClick={() => { if (kind === 'photo' && img) { const s = useStore.getState(); s.set({ workspace: 'library', view: 'single' }); s.select([img.id], img.id) } }} title={kind === 'photo' ? 'Double-click to open it in the Library' : ''}>
+        {u ? <img src={u} alt="" /> : <div className="ph"><Icon name={kind === 'node' ? 'tree' : 'series'} size={22} /></div>}
+        {kind === 'photo' && img && img.identity.length > 0 && (
+          <div className="ed-ident">{img.identity.map((x, i) => <div key={i}><b>{i + 1}</b> {x.name || '?'} <span className={'st ' + x.status}>{x.status}</span></div>)}</div>
+        )}
+      </div>
+      <div className="ed-fields">
+        <div className="row" style={{ gap: 8 }}>
+          <div className="ed-otitle">{title}</div>
+          <span className="grow" />
+          {pend > 1 && <button className="btn small ghost" onClick={async () => { await act('acceptAllEditorial', reqId, { kind, id }); after() }}>Accept all here</button>}
+        </div>
+        {flags.map((f) => <div key={f.id} className="ed-note warn"><Icon name="alert" size={12} /> {f.proposed}</div>)}
+        {rest.map((it) => <ItemRow key={it.id} it={it} after={after} />)}
+      </div>
+    </div>
+  )
+}
+
+/** Word-level difference: removed words struck through, added words highlighted. */
+function Diff({ a, b }: { a: string; b: string }) {
+  const A = a.split(/(\s+)/)
+  const B = b.split(/(\s+)/)
+  if (A.length * B.length > 400000) return <>{b}</>
+  const words = new Set(A.filter((w) => w.trim()))
+  const shared = B.filter((w) => w.trim() && words.has(w)).length
+  if (shared < 0.4 * Math.max(1, B.filter((w) => w.trim()).length)) return <>{b}</> // mostly new: a word-by-word diff only adds noise
+  const dp: number[][] = Array.from({ length: A.length + 1 }, () => new Array<number>(B.length + 1).fill(0))
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+  const out: ReactNode[] = []
+  let i = 0, j = 0, k = 0
+  while (i < A.length || j < B.length) {
+    if (i < A.length && j < B.length && A[i] === B[j]) { out.push(<span key={k++}>{B[j]}</span>); i++; j++ }
+    else if (j < B.length && (i >= A.length || dp[i][j + 1] >= dp[i + 1][j])) { out.push(<ins key={k++}>{B[j]}</ins>); j++ }
+    else { out.push(<del key={k++}>{A[i]}</del>); i++ }
+  }
+  return <>{out}</>
+}
+
+function ItemRow({ it, after }: { it: EdItem; after: () => void }) {
+  const [edit, setEdit] = useState<string | null>(null)
+  const ctx = useCtx()
+  const label = FIELD_LABEL[it.field] ?? it.field
+  const done = it.status !== 'pending'
+  const accept = async (value?: string): Promise<void> => { await act('acceptEditorialItem', it.id, value); setEdit(null); after() }
+  const reject = async (): Promise<void> => { await act('rejectEditorialItem', it.id); after() }
+  const replaces = !!it.previous && it.previous.trim() !== '' && it.field !== 'sources'
+  const verify = it.proposed.includes('[VERIFY')
+  const long = it.proposed.length > 300 || it.proposed.includes('\n')
+  let body: ReactNode
+  if (it.field === 'keyword') {
+    const n = ctx.nodeById.get(it.extra.node as number)
+    body = <span className="chip">{n ? pathLabel(n.id, ctx.nodeById) : it.proposed}</span>
+  } else if (it.field === 'newKeyword') {
+    const parent = it.extra.parent !== null && it.extra.parent !== undefined ? ctx.nodeById.get(it.extra.parent as number) : undefined
+    body = <span><span className="chip new">{it.proposed}</span> <span className="muted">new, in {String(it.extra.treeName || 'Subject')}{parent ? ` › ${pathLabel(parent.id, ctx.nodeById)}` : ' › Unsorted'} (made Internal){it.extra.reason ? ` · ${String(it.extra.reason)}` : ''}</span></span>
+  } else if (it.field === 'identity') {
+    body = <span><b>{it.proposed}</b> <span className="muted">{it.extra.for ? `for "${String(it.extra.for)}"` : ''}{it.extra.confidence ? ` · ${String(it.extra.confidence)} confidence` : ''}{it.extra.reason ? ` · ${String(it.extra.reason)}` : ''}</span></span>
+  } else if (edit !== null) {
+    body = <textarea className="field" rows={long ? 10 : 2} value={edit} onChange={(e) => setEdit(e.target.value)} autoFocus />
+  } else {
+    const shown = done && it.final !== null ? it.final : it.proposed
+    body = <div className={'ed-text' + (long ? ' long' : '')}>{replaces && !done ? <Diff a={it.previous!} b={shown} /> : shown || <span className="muted">(clear this field)</span>}</div>
+  }
+  return (
+    <div className={'ed-item ' + it.status}>
+      <div className="ed-lab">{label}{replaces && !done && <span className="tag warn" title="This would replace text you wrote; it needs its own accept">replaces yours</span>}{verify && <span className="tag bad" title="Will not be published until the [VERIFY] marker is removed">VERIFY</span>}</div>
+      <div className="ed-body">
+        {body}
+        {replaces && !done && edit === null && it.field !== 'keyword' && <div className="ed-prev muted">Yours now: {it.previous}</div>}
+      </div>
+      <div className="ed-acts">
+        {done ? <span className={'ed-done ' + it.status}>{it.status}</span> : edit !== null ? (
+          <><button className="btn small primary" onClick={() => void accept(edit)}>Save</button><button className="btn small ghost" onClick={() => setEdit(null)}>Cancel</button></>
+        ) : (
+          <>
+            <button className="btn small primary" title={it.field === 'identity' ? 'Confirm this identity' : 'Accept'} onClick={() => void accept()}><Icon name="check" size={12} />{it.field === 'identity' ? 'Confirm' : 'Accept'}</button>
+            {!['keyword', 'identity'].includes(it.field) && <button className="btn small ghost" title="Edit, then accept" onClick={() => setEdit(it.proposed)}><Icon name="pencil" size={12} /></button>}
+            <button className="btn small ghost" title="Reject" onClick={() => void reject()}><Icon name="x" size={12} /></button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- new request dialog
+
+const SIZES = [1024, 1568, 2048]
+const FIELD_NAMES: Record<string, string> = {
+  'photo.title': 'Photo titles', 'photo.caption': 'Photo captions', 'photo.alt': 'Alt text', 'photo.note': 'Photo notes', 'photo.keywords': 'Keywords', 'photo.identity': 'Identify subjects',
+  'part.summary': 'Part summary', 'part.writeup': 'Part write-up', 'series.title': 'Series title', 'series.summary': 'Series summary', 'series.narrative': 'Series narrative',
+  'node.description': 'Album intro', feature: 'Feature article'
+}
+const QUALITIES = [60, 70, 80]
+
+export function EditorialRequestDialog({ close, props }: { close: () => void; props: Record<string, unknown> }) {
+  const [defs, setDefs] = useState<{ types: Record<string, string>; fields: Record<string, string[]>; all: string[]; images: { longEdge: number; quality: number }; root: string } | null>(null)
+  const [type, setType] = useState<RequestType>((props.type as RequestType) ?? 'photos')
+  const [fields, setFields] = useState<string[]>([])
+  const [brief, setBrief] = useState('')
+  const [longEdge, setLongEdge] = useState(1568)
+  const [quality, setQuality] = useState(70)
+  const [marked, setMarked] = useState(true)
+  const [sheets, setSheets] = useState(false)
+  const [vocab, setVocab] = useState<'related' | 'all'>('related')
+  const [length, setLength] = useState('1200-3000')
+  const [plan, setPlan] = useState<{ title: string; photos: number[]; excluded: { label: string; reason: string }[]; unconfirmed: number; marked: number } | null>(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const progress = useStore((s) => s.progress)
+  useEffect(() => { void call<typeof defs>('editorialDefaults').then((d) => { setDefs(d); setLongEdge(d!.images.longEdge); setQuality(d!.images.quality) }) }, [])
+  useEffect(() => { if (defs) setFields(defs.fields[type] ?? []) }, [type, defs])
+  const spec = { type, photoIds: props.photoIds as number[] | undefined, seriesId: props.seriesId as number | undefined, partId: props.partId as number | undefined, nodeIds: props.nodeIds as number[] | undefined, fields, brief, longEdge, quality, marked, sheets, vocab, length }
+  useEffect(() => { setErr(''); void call<typeof plan>('planEditorialRequest', spec).then(setPlan).catch((e) => { setPlan(null); setErr((e as Error).message) }) }, [type]) // eslint-disable-line react-hooks/exhaustive-deps
+  const kinds: RequestType[] = props.photoIds ? ['photos', 'identify'] : props.nodeIds ? ['album'] : props.partId ? ['part', 'feature'] : ['series']
+  const create = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const w = await call<{ requestId: string; photos: number; bytes: number; excluded: unknown[] }>('createEditorialRequest', spec)
+      void navigator.clipboard.writeText(INSTRUCTION(w.requestId)).catch(() => {})
+      useStore.getState().toast(`${w.requestId} made: ${w.photos} photo${w.photos === 1 ? '' : 's'}, ${(w.bytes / 1048576).toFixed(1)} MB. Attach the zip to a chat; the instruction is copied.`)
+      window.dispatchEvent(new Event('facets-editorial'))
+      useStore.getState().set({ workspace: 'editorial' })
+      close()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const estimate = plan ? (plan.photos.length * (longEdge * longEdge * 0.66) * (quality / 100) * 0.25) / 1048576 : 0
+  const tokens = Math.round(Math.min(longEdge, 1568) * Math.min(longEdge, 1568) * 0.66 / 750)
+  return (
+    <Dialog title="New editorial request" sub={plan?.title} onClose={close} wide
+      foot={<><span className="muted grow" style={{ fontSize: 12 }}>{busy && progress.importTotal ? `Making images: ${progress.importDone} of ${progress.importTotal}` : defs ? `Saved in ${defs.root}` : ''}</span><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={busy || !plan || (!plan.photos.length && type !== 'album') || !fields.length} onClick={() => void create()}>{busy ? 'Making…' : 'Make the request'}</button></>}>
+      <div className="ed-form">
+        <div>
+          <div className="label">What to ask for</div>
+          <div className="col" style={{ gap: 4 }}>
+            {kinds.map((k) => <label key={k} className="check"><input type="radio" checked={type === k} onChange={() => setType(k)} />{defs?.types[k] ?? k}</label>)}
+          </div>
+        </div>
+        <div>
+          <div className="label">Fields to fill</div>
+          <div className="ed-fieldgrid">
+            {(defs?.all ?? []).filter((f) => type === 'feature' || f !== 'feature').map((f) => (
+              <label key={f} className="check"><input type="checkbox" checked={fields.includes(f)} onChange={(e) => setFields(e.target.checked ? [...fields, f] : fields.filter((x) => x !== f))} />{FIELD_NAMES[f] ?? f}</label>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div className="label">Brief for the writer <span className="hint">facts, the story, what to stress; the Series, Part and photo briefs are sent too</span></div>
+          <textarea className="field" rows={5} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="e.g. Shot off Crown Point, near the airport. Pelicans fish freely here; other birds feed where the waves break." />
+        </div>
+        <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
+          <div>
+            <div className="label">Image size (long side)</div>
+            <div className="seg">{SIZES.map((s) => <button key={s} className={longEdge === s ? 'on' : ''} onClick={() => setLongEdge(s)}>{s} px</button>)}</div>
+          </div>
+          <div>
+            <div className="label">JPEG quality</div>
+            <div className="seg">{QUALITIES.map((q) => <button key={q} className={quality === q ? 'on' : ''} onClick={() => setQuality(q)}>{q}</button>)}</div>
+          </div>
+          <div>
+            <div className="label">Keywords sent</div>
+            <div className="seg"><button className={vocab === 'related' ? 'on' : ''} onClick={() => setVocab('related')}>Related branches</button><button className={vocab === 'all' ? 'on' : ''} onClick={() => setVocab('all')}>All Facets</button></div>
+          </div>
+        </div>
+        <div className="muted" style={{ fontSize: 12 }}>
+          About {estimate < 1 ? estimate.toFixed(1) : Math.round(estimate)} MB of images. Claude looks at images up to 1568 px on the long side (about {tokens.toLocaleString()} tokens each){longEdge > 1568 ? '; larger images are shrunk to that, so 2048 only helps other writers' : ''}. For small subjects, marked areas give a full-resolution close-up, which helps more than a bigger whole image.
+        </div>
+        <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
+          <label className="check"><input type="checkbox" checked={marked} onChange={(e) => setMarked(e.target.checked)} />Marked copies and close-ups of marked areas{plan ? ` (${plan.marked} photo${plan.marked === 1 ? '' : 's'} have marks)` : ''}</label>
+          <label className="check"><input type="checkbox" checked={sheets} onChange={(e) => setSheets(e.target.checked)} />Contact sheets</label>
+          {type === 'feature' && <label className="check">Length (words) <input className="field" style={{ width: 110 }} value={length} onChange={(e) => setLength(e.target.value)} /></label>}
+        </div>
+        {plan && plan.unconfirmed > 0 && type !== 'identify' && type !== 'album' && (
+          <div className="ed-note warn"><Icon name="alert" size={12} /> {plan.unconfirmed} of {plan.photos.length} photos have no confirmed identity. Writers will describe them neutrally. Set "What's in it" in Details, or ask for an Identify request first.</div>
+        )}
+        {plan && plan.excluded.length > 0 && <div className="ed-note"><Icon name="info" size={12} /> Left out: {plan.excluded.map((x) => `${x.label} (${x.reason})`).join(', ')}</div>}
+        {err && <div className="ed-note warn"><Icon name="alert" size={12} /> {err}</div>}
+      </div>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------- marking an area on a photo
+
+/** Draw a box on the photo for one "What's in it" entry. */
+export function MarksDialog({ close, id, index }: { close: () => void; id: number; index: number }) {
+  const p = useStore((s) => s.byId.get(id))
+  const [boxes, setBoxes] = useState<Identity[]>(p?.identity ?? [])
+  const [cur, setCur] = useState(index)
+  const [drag, setDrag] = useState<{ x: number; y: number; x2: number; y2: number } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  if (!p) return null
+  const u = thumbUrl(p.id, p.thumbVer, 'p')
+  const at = (e: React.MouseEvent): { x: number; y: number } => {
+    const r = ref.current!.getBoundingClientRect()
+    return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) }
+  }
+  const save = async (): Promise<void> => { await act('setPhotoEditorial', [p.id], { identity: boxes }); close() }
+  return (
+    <Dialog title="Mark where it is" sub={`${p.publicId ?? p.rawKey}: drag a box around the subject. Writers get this photo outlined and a close-up of the box.`} onClose={close} wide
+      foot={<><button className="btn ghost" disabled={!boxes[cur]?.box} onClick={() => setBoxes(boxes.map((b, i) => (i === cur ? { ...b, box: null } : b)))}>Remove this mark</button><span className="grow" /><button className="btn" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
+      <div className="row" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+        {boxes.map((b, i) => <button key={i} className={'chip' + (i === cur ? ' on' : '')} onClick={() => setCur(i)}><b>{i + 1}</b> {b.name || '(no name)'}{b.box ? ' ✓' : ''}</button>)}
+        <button className="chip" onClick={() => { setBoxes([...boxes, { name: '', status: 'unknown', node: null, note: '', box: null }]); setCur(boxes.length) }}>+ another subject</button>
+      </div>
+      {boxes[cur] && <input className="field" style={{ marginBottom: 8 }} placeholder="What is it? e.g. Laughing Gull" value={boxes[cur].name} onChange={(e) => setBoxes(boxes.map((b, i) => (i === cur ? { ...b, name: e.target.value } : b)))} />}
+      <div className="marks-stage">
+        <div ref={ref} className="marks-img"
+          onMouseDown={(e) => { const a = at(e); setDrag({ x: a.x, y: a.y, x2: a.x, y2: a.y }) }}
+          onMouseMove={(e) => { if (drag) { const a = at(e); setDrag({ ...drag, x2: a.x, y2: a.y }) } }}
+          onMouseUp={() => {
+            if (drag && boxes[cur]) {
+              const x = Math.min(drag.x, drag.x2), y = Math.min(drag.y, drag.y2), w = Math.abs(drag.x2 - drag.x), h = Math.abs(drag.y2 - drag.y)
+              if (w > 0.01 && h > 0.01) setBoxes(boxes.map((b, i) => (i === cur ? { ...b, box: [x, y, w, h] } : b)))
+            }
+            setDrag(null)
+          }}>
+          {u && <img src={u} alt="" draggable={false} />}
+          {boxes.map((b, i) => b.box && <div key={i} className={'mark' + (i === cur ? ' on' : '')} style={{ left: `${b.box[0] * 100}%`, top: `${b.box[1] * 100}%`, width: `${b.box[2] * 100}%`, height: `${b.box[3] * 100}%` }}><span>{i + 1}</span></div>)}
+          {drag && <div className="mark drawing" style={{ left: `${Math.min(drag.x, drag.x2) * 100}%`, top: `${Math.min(drag.y, drag.y2) * 100}%`, width: `${Math.abs(drag.x2 - drag.x) * 100}%`, height: `${Math.abs(drag.y2 - drag.y) * 100}%` }} />}
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------- export selected photos
+
+export function ExportDialog({ close, ids }: { close: () => void; ids: number[] }) {
+  const [folder, setFolder] = useState('')
+  const [longEdge, setLongEdge] = useState(1600)
+  const [quality, setQuality] = useState(80)
+  const [name, setName] = useState<'raw' | 'photoId' | 'title'>('raw')
+  const [data, setData] = useState<'none' | 'csv' | 'json'>('csv')
+  const [gps, setGps] = useState(true)
+  const [keepMeta, setKeepMeta] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const progress = useStore((s) => s.progress)
+  const go = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const r = await call<{ written: number; failed: { label: string; reason: string }[] }>('exportPhotos', { ids, folder, longEdge, quality, name, data, gps, keepMeta })
+      useStore.getState().toast(`${r.written} photo${r.written === 1 ? '' : 's'} exported${r.failed.length ? `; ${r.failed.length} failed: ${r.failed.slice(0, 3).map((f) => `${f.label} (${f.reason})`).join(', ')}` : ''}`, r.failed.length ? 'warn' : 'ok')
+      close()
+    } catch (e) {
+      useStore.getState().toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog title={`Export ${ids.length} photo${ids.length === 1 ? '' : 's'}`} sub="JPEG copies for sharing or another tool. Location is never written inside the images." onClose={close}
+      foot={<><span className="muted grow" style={{ fontSize: 12 }}>{busy && progress.importTotal ? `${progress.importDone} of ${progress.importTotal}` : ''}</span><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={busy || !folder} onClick={() => void go()}>{busy ? 'Exporting…' : 'Export'}</button></>}>
+      <div className="ed-form">
+        <div>
+          <div className="label">Folder</div>
+          <div className="row" style={{ gap: 6 }}><input className="field grow" value={folder} readOnly placeholder="Choose a folder" /><button className="btn small" onClick={async () => { const f = await call<string | null>('chooseExportFolder'); if (f) setFolder(f) }}>Choose…</button></div>
+        </div>
+        <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
+          <div><div className="label">Size (long side)</div><div className="seg">{[600, 1024, 1600, 2400, 0].map((s) => <button key={s} className={longEdge === s ? 'on' : ''} onClick={() => setLongEdge(s)}>{s ? `${s} px` : 'Full'}</button>)}</div></div>
+          <div><div className="label">JPEG quality</div><div className="seg">{[60, 70, 80, 90].map((q) => <button key={q} className={quality === q ? 'on' : ''} onClick={() => setQuality(q)}>{q}</button>)}</div></div>
+        </div>
+        <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
+          <div><div className="label">File names</div><div className="seg"><button className={name === 'raw' ? 'on' : ''} onClick={() => setName('raw')}>Raw name</button><button className={name === 'photoId' ? 'on' : ''} onClick={() => setName('photoId')}>Photo ID</button><button className={name === 'title' ? 'on' : ''} onClick={() => setName('title')}>Title</button></div></div>
+          <div><div className="label">Data file</div><div className="seg"><button className={data === 'csv' ? 'on' : ''} onClick={() => setData('csv')}>CSV (Excel)</button><button className={data === 'json' ? 'on' : ''} onClick={() => setData('json')}>JSON</button><button className={data === 'none' ? 'on' : ''} onClick={() => setData('none')}>None</button></div></div>
+        </div>
+        <label className="check"><input type="checkbox" checked={gps} disabled={data === 'none'} onChange={(e) => setGps(e.target.checked)} />Positions in the data file (never for private places)</label>
+        <label className="check"><input type="checkbox" checked={keepMeta} onChange={(e) => setKeepMeta(e.target.checked)} />Creator, copyright, title and camera inside the images</label>
+      </div>
+    </Dialog>
+  )
+}
+
+export { cmd }

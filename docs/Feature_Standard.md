@@ -1,6 +1,6 @@
 # Facets Feature Standard
 
-**Version 1.0, 6 December 2026.** © Cynmark Systems Limited.
+**Version 1.1, 6 December 2026.** Version 1.1 makes a Feature a **Part of a Series** in Facets (section 7), with **key photos**. © Cynmark Systems Limited.
 
 This file belongs in two repositories, `SCMWJTT/photo` and `SCMWJTT/facets`, with the same text in both. It defines a **Feature**: the long, heavily written and illustrated article type of the Web Content Standard (section 9). It extends section 9 and does not replace it. Section 9's front matter and embed tags stay valid. Where the two differ, this file is the newer and fuller statement, and the Web Content Standard will point to it at its next version.
 
@@ -30,7 +30,7 @@ features/<slug>/
   sources.md               full source list if too long for the front matter (optional)
 ```
 
-- **Slug:** lower-case words joined by hyphens, chosen by the author, and the same as the Feature tag in Facets. It is frozen once published.
+- **Slug:** lower-case words joined by hyphens, the same as the Feature Part's slug in Facets (or its Feature tag). It is frozen once published.
 - **Where it is made:** an AI writer returns the package inside its editorial response (`ER-0012/response/feature/<slug>/`). The owner copies the folder into the site repository's `features/` and pushes it with GitHub Desktop.
 - **Size:** illustrations are each kept under 500 KB, and the whole package (excluding media) under 5 MB.
 
@@ -173,10 +173,13 @@ Media files are never stored in the repository. They sit in the shared Cloudflar
 
 ---
 
-## 7. Feature tags in Facets
+## 7. Features in Facets (1.1: a Feature is a Part)
 
-- The owner tags photos in Facets with the Feature's slug (Web Content Standard 6.8). Tagged photos are published as usual and appear in `features.json`.
-- A Feature may also embed any other published photo by ID, but tagging is how Facets knows to keep it published and how a `feature` editorial request knows which photos to send.
+- **A Feature lives inside a Series.** In Facets the owner marks a Part of a Series as a **Feature** (Part editor › *This part is a Feature*, or the Part's menu) and gives it a slug. Its photos are the Part's photos and its sub-parts'. A Series can hold several Feature Parts. The Feature's text is still written as a package (section 2), never inside Facets.
+- **Key photos.** Inside a Part the owner marks the photos that matter most to the story as **key photos** (right-click › *Mark as key photo*), the way a cover is chosen. A `feature` editorial request lists them in `feature.key`, and the writer should build the article around them: they are the natural choices for `cover`, `{{wide}}` and `{{full}}`. Web Content Standard 1.4 publishes them as `key`.
+- **The editorial hooks** come with the Part: its **brief** (private notes for writers), its summary, its key photos, and the `[VERIFY]` and source rules. A `feature` request (Editorial Exchange Standard 1.1) sends all of them.
+- **Feature tags still work** (Web Content Standard 6.8). A tag with the same slug as a Feature Part is the same Feature: its photos are added after the Part's. Tags are useful for a photo from another Series.
+- A Feature may also embed any other published photo by ID, but membership of the Feature Part (or the tag) is how Facets knows to keep it published.
 - A photo used in a Feature but later withdrawn is dropped from the page and reported; the rest of the Feature still builds.
 
 ---
@@ -203,4 +206,5 @@ The site's Feature build checks every Feature whose status is `published`:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1 | 6 Dec 2026 | A Feature is a Part of a Series marked as a Feature (with a slug); key photos; the Part's brief, summary and key photos are the editorial hooks sent with a `feature` request. Feature tags still work and merge with a Part of the same slug |
 | 1.0 | 6 Dec 2026 | First version: the Feature package, extended front matter, structure, new embed tags (wide and full photos, gallery, compare, diagram, chart, figure, video, audio, aside, quote, feature, brief), illustration and media rules, labelling, checks |

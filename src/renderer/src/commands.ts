@@ -121,7 +121,8 @@ export function photoMenu(): MenuItem[] {
       { label: 'Add to Series', icon: 'series', sub: () => addToSeriesMenu(ids) },
       { label: 'Add to Part', icon: 'series', sub: () => addToPartMenu(ids) },
       { label: `Remove from this group (${code})`, icon: 'x', onClick: () => void removeFromGroup(code, ids) },
-      { label: 'Add to another group', icon: 'group', sub: () => groupMenu(ids, code) }
+      { label: 'Add to another group', icon: 'group', sub: () => groupMenu(ids, code) },
+      { label: 'Editorial request…', icon: 'quill', onClick: () => st().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) }
     ]
   }
   return [
@@ -131,6 +132,8 @@ export function photoMenu(): MenuItem[] {
     { label: 'Classify…', icon: 'tag', onClick: () => { st().setUi({ inspTab: 'details', inspOpen: true }); st().set({ inspFocus: 'keywords' }) } },
     { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(ids) },
     { label: 'Feature tags', icon: 'tag', sub: () => photoFeaturesMenu(ids) },
+    { label: 'Editorial request…', icon: 'quill', onClick: () => st().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) },
+    { label: 'Export…', icon: 'export', onClick: () => st().openDialog('export', { ids }) },
     { label: 'Show in Explorer', icon: 'folder', onClick: () => revealFile(), disabled: n !== 1 && !s.focusId },
     ...(s.source.kind === 'set'
       ? [{ sep: true } as MenuItem, { label: 'Remove from this Set', icon: 'x', onClick: () => void act('removeFromSet', (s.source as { id: number }).id, ids) }]

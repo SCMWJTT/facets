@@ -23,6 +23,9 @@ interface PartRow {
   notes: string
   primary_node_id: number | null
   cover_photo_id: number | null
+  brief: string
+  kind: string
+  slug: string
 }
 
 /** Arrange Part rows as a tree: depth first, siblings by sort order (then number). */
@@ -73,6 +76,7 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
     `SELECT pm.part_id AS s, pm.photo_id AS v FROM series_part_members pm JOIN photos p ON p.id = pm.photo_id AND p.retired = 0
      ORDER BY pm.part_id, pm.sort_order, pm.id`
   )
+  const keyMembers = group('SELECT part_id AS s, photo_id AS v FROM series_part_members WHERE is_key = 1 ORDER BY sort_order, id')
   const secondary = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role = 'secondary' ORDER BY id")
   const featured = group('SELECT series_id AS s, photo_id AS v FROM series_featured ORDER BY series_id, position')
   const supporting = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role IN ('supporting', 'secondary') ORDER BY id")
@@ -111,6 +115,10 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
         dateLabel: row.date_label ?? '',
         notes: row.notes ?? '',
         primaryNodeId: row.primary_node_id ?? null,
+        brief: row.brief ?? '',
+        kind: (row.kind === 'feature' ? 'feature' : 'part') as 'part' | 'feature',
+        slug: row.slug ?? '',
+        keyPhotos: (keyMembers.get(row.id) ?? []).filter((p) => inSeries.has(p)),
         coverPhotoId: chosen,
         cover: chosen ?? photos[0] ?? null,
         members: own.get(row.id) ?? [],
@@ -124,6 +132,7 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
       publicId: r.public_id as string,
       title: r.title as string,
       shortName: (r.short_name as string) || '',
+      brief: (r.brief as string) ?? '',
       slug: r.slug as string,
       slugFrozen: b(r.slug_frozen),
       summary: r.summary as string,
@@ -292,7 +301,8 @@ const SERIES_FIELDS: Record<string, string> = {
   writeup: 'writeup',
   sources: 'sources',
   status: 'status',
-  verified: 'verified'
+  verified: 'verified',
+  brief: 'brief'
 }
 
 export function updateSeries(tx: Tx, lib: Library, id: number, patch: SeriesPatch): number {
@@ -318,7 +328,7 @@ export function updateSeries(tx: Tx, lib: Library, id: number, patch: SeriesPatc
   for (const [k, v] of Object.entries(p)) {
     const col = SERIES_FIELDS[k]
     if (!col) continue
-    const val = typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'string' && k !== 'narrative' ? v.trim() : v
+    const val = typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'string' && k !== 'narrative' && k !== 'brief' ? v.trim() : v
     if (tx.set('series', id, col, val)) n++
   }
   if (p.memberOrder === 'capture') reorderByCapture(tx, lib, id)
@@ -519,6 +529,9 @@ export function createPart(tx: Tx, lib: Library, sid: number, parentId: number |
 
 export interface PartPatch {
   name?: string
+  brief?: string
+  kind?: 'part' | 'feature'
+  slug?: string
   summary?: string
   writeup?: string
   dateLabel?: string
@@ -539,6 +552,18 @@ export function updatePart(tx: Tx, lib: Library, sid: number, partId: number, pa
   if (patch.writeup !== undefined) tx.set('series_parts', partId, 'writeup', patch.writeup)
   if (patch.dateLabel !== undefined) tx.set('series_parts', partId, 'date_label', patch.dateLabel.trim())
   if (patch.notes !== undefined) tx.set('series_parts', partId, 'notes', patch.notes)
+  if (patch.brief !== undefined) tx.set('series_parts', partId, 'brief', patch.brief)
+  if (patch.kind !== undefined || patch.slug !== undefined) {
+    const cur = lib.db.prepare('SELECT kind, slug, label FROM series_parts WHERE id = ?').get(partId) as { kind: string; slug: string; label: string }
+    const kind = patch.kind ?? (cur.kind as 'part' | 'feature')
+    let slug = patch.slug !== undefined ? slugify(patch.slug) : cur.slug
+    if (kind === 'feature') {
+      if (!slug) slug = slugify(patch.name ?? cur.label)
+      slug = freeFeatureSlug(lib, slug, partId)
+    }
+    tx.set('series_parts', partId, 'kind', kind)
+    tx.set('series_parts', partId, 'slug', kind === 'feature' ? slug : cur.slug)
+  }
   if (patch.primaryNodeId !== undefined) {
     if (patch.primaryNodeId !== null) {
       const f = facetKeyOfNode(lib, patch.primaryNodeId)
@@ -616,6 +641,28 @@ export function addToPart(tx: Tx, lib: Library, sid: number, partId: number, ids
   for (const id of fresh) tx.insert('series_part_members', { part_id: partId, photo_id: id, sort_order: ++pos })
   tx.touchedTables.add('series')
   return fresh.length
+}
+
+/**
+ * A Feature Part's web name (0.8.0): lower-case words joined by hyphens, unique among the library's Feature Parts
+ * ("-2", "-3"… is added when taken). It may equal a Feature tag's slug: then the tag and the Part are one Feature. [test]
+ */
+export function freeFeatureSlug(lib: Library, want: string, exceptPart: number | null = null): string {
+  const base = slugify(want) || 'feature'
+  const taken = new Set((lib.db.prepare("SELECT slug FROM series_parts WHERE kind = 'feature' AND deleted = 0 AND id IS NOT ?").all(exceptPart) as { slug: string }[]).map((r) => r.slug))
+  if (!taken.has(base)) return base
+  for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`
+}
+
+/** Mark photos as key (important) in a Part, or not (0.8.0). Like a cover, but several can be key. [test] */
+export function setKeyPhotos(tx: Tx, lib: Library, sid: number, partId: number, ids: number[], on: boolean): number {
+  partRow(lib, sid, partId)
+  const want = new Set(ids)
+  let n = 0
+  for (const r of lib.db.prepare('SELECT id, photo_id FROM series_part_members WHERE part_id = ?').all(partId) as { id: number; photo_id: number }[])
+    if (want.has(r.photo_id) && tx.set('series_part_members', r.id, 'is_key', on ? 1 : 0)) n++
+  tx.touchedTables.add('series')
+  return n
 }
 
 /** Take photos out of one Part. They stay in the Series and in any other Part. [test] */

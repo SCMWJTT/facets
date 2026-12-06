@@ -13,9 +13,11 @@ import type {
   Series,
   Shoot,
   Snapshot,
-  Domain
+  Domain,
+  Identity
 } from '@shared/types'
 import { PHOTO_FIELDS, type EditableField } from '@shared/types'
+import { isPath, parsePath } from '@shared/kwpath'
 import { Library, Tx, nowIso, type ActionOutcome } from '../db/library'
 import { publishedName } from '@shared/naming'
 import { readSeriesFull } from './series'
@@ -38,6 +40,18 @@ export interface PhotoLinks {
   siteChanged: number[]
   features: number[]
   groups: number[]
+  brief: string
+  identity: Identity[]
+}
+
+const NO_ID: Identity[] = []
+function parseIdentity(t: string): Identity[] {
+  try {
+    const v = JSON.parse(t)
+    return Array.isArray(v) ? v : NO_ID
+  } catch {
+    return NO_ID
+  }
 }
 
 export function mapPhoto(r: Record<string, unknown>, l: PhotoLinks): PhotoRow {
@@ -128,6 +142,8 @@ export function readPhotos(lib: Library, ids?: number[]): PhotoRow[] {
     const ticks = groupLinks(lib, 'SELECT photo_id, site_id AS v FROM photo_sites WHERE ticked = 1', chunk)
     const feats = groupLinks(lib, 'SELECT photo_id, feature_id AS v FROM photo_features WHERE 1 = 1', chunk)
     const groups = groupLinks(lib, 'SELECT photo_id, group_id AS v FROM working_group_members WHERE 1 = 1', chunk)
+    const ed = new Map<number, { brief: string; identity: string }>()
+    for (const r of lib.db.prepare(`SELECT photo_id, brief, identity FROM photo_editorial${chunk ? ` WHERE photo_id IN (${chunk.join(',')})` : ''}`).all() as { photo_id: number; brief: string; identity: string }[]) ed.set(r.photo_id, r)
     const changed = groupLinks(
       lib,
       `SELECT ps.photo_id, ps.site_id AS v FROM photo_sites ps JOIN photos ph ON ph.id = ps.photo_id
@@ -147,7 +163,9 @@ export function readPhotos(lib: Library, ids?: number[]): PhotoRow[] {
           siteTicks: ticks.get(id) ?? NONE,
           siteChanged: changed.get(id) ?? NONE,
           features: feats.get(id) ?? NONE,
-          groups: groups.get(id) ?? NONE
+          groups: groups.get(id) ?? NONE,
+          brief: ed.get(id)?.brief ?? '',
+          identity: ed.has(id) ? parseIdentity(ed.get(id)!.identity) : NO_ID
         })
       )
     }
@@ -203,6 +221,7 @@ export function readNodes(lib: Library): TNode[] {
     hidden: b(r.hidden),
     retired: b(r.retired),
     mergedInto: (r.merged_into as number) ?? null,
+    brief: (r.brief as string) ?? '',
     xrefs: xrefs.get(r.id as number) ?? []
   }))
 }
@@ -634,10 +653,42 @@ export function addQuickKeywords(tx: Tx, lib: Library, ids: number[], words: str
   if (!tree) throw new Error('The Subject Facet is missing from this library.')
   let n = 0
   for (const w of cleanKeywords(words)) {
-    const id = findOrCreatePath(tx, lib, tree.id, ['Unsorted', w])
+    const id = isPath(w) ? resolveKeywordPath(tx, lib, w) : findOrCreatePath(tx, lib, tree.id, ['Unsorted', w])
     if (id) { assignNode(tx, lib, ids, id); n++ }
   }
   return n
+}
+
+/**
+ * Turn a typed path ("Birds > Hummingbirds > Copper-rumped") into a keyword, creating what is missing (0.8.0):
+ * 1. "Tree: A > B" or a first label that is a tree's name: from the top of that tree;
+ * 2. else, when a Facet keyword is labelled like the first label (or has it as an alternate name), continue under
+ *    it (Subject first when several);
+ * 3. else the whole path goes under Subject › Unsorted, keeping its structure, ready to be placed in Hierarchies.
+ * Returns the last keyword's id. [test]
+ */
+export function resolveKeywordPath(tx: Tx, lib: Library, text: string): number | null {
+  const { tree: tname, labels: raw } = parsePath(text)
+  let labels = raw
+  if (!labels.length) return null
+  const trees = lib.db.prepare('SELECT id, key, name, kind FROM trees WHERE archived = 0').all() as { id: number; key: string; name: string; kind: string }[]
+  const byName = (n: string) => trees.find((t) => t.name.toLowerCase() === n.toLowerCase() || t.key.toLowerCase() === n.toLowerCase())
+  let t = tname ? byName(tname) : undefined
+  if (!t && !tname && labels.length > 1 && byName(labels[0])) {
+    t = byName(labels[0])
+    labels = labels.slice(1)
+  }
+  if (t) return findOrCreatePath(tx, lib, t.id, labels)
+  const facetIds = trees.filter((x) => x.kind === 'facet').map((x) => x.id)
+  const cands = (lib.db.prepare(`SELECT id, tree_id, aliases, label FROM nodes WHERE retired = 0 AND tree_id IN (${facetIds.join(',') || 0})`).all() as { id: number; tree_id: number; aliases: string; label: string }[])
+    .filter((n) => n.label.toLowerCase() === labels[0].toLowerCase() || (JSON.parse(n.aliases || '[]') as string[]).some((a) => a.toLowerCase() === labels[0].toLowerCase()))
+  const subj = trees.find((x) => x.key === 'subject')
+  if (cands.length) {
+    const pick = cands.find((c) => c.tree_id === subj?.id) ?? cands[0]
+    return labels.length > 1 ? findOrCreatePath(tx, lib, pick.tree_id, labels.slice(1), pick.id) : pick.id
+  }
+  if (!subj) throw new Error('The Subject Facet is missing from this library.')
+  return findOrCreatePath(tx, lib, subj.id, ['Unsorted', ...labels])
 }
 
 export function updateNode(tx: Tx, id: number, patch: Partial<TNode>): void {
@@ -647,6 +698,7 @@ export function updateNode(tx: Tx, id: number, patch: Partial<TNode>): void {
     domain: 'domain',
     hidden: 'hidden',
     description: 'description',
+    brief: 'brief',
     coverPhotoId: 'cover_photo_id',
     sortOrder: 'sort_order',
     lat: 'lat',

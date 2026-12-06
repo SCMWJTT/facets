@@ -1,4 +1,4 @@
-// Makes samples/P-0001: a small delivery in the Web Content Standard 1.2 shape, for the website session.
+// Makes samples/P-0001: a small delivery in the Web Content Standard 1.4 shape, for the website session.
 // Runs only when FACETS_SAMPLE=1 (not part of the normal test run).
 import fs from 'fs'
 import path from 'path'
@@ -86,6 +86,10 @@ run('sample delivery', () => {
       S.updatePart(tx, lib, ser, first, { coverPhotoId: ids[0], summary: 'January 2013, in the dry season.', writeup: 'The estate house and the **drying racks**.' })
       S.updatePart(tx, lib, ser, drying, { summary: 'Beans on the sliding roofs.', primaryNodeId: n.processing })
       S.updatePart(tx, lib, ser, later, { coverPhotoId: ids[3], summary: 'March 2016.' })
+      // 1.4: "2016 visit" is a Feature Part (same slug as the Feature tag below: one Feature), with key photos.
+      S.updatePart(tx, lib, ser, later, { kind: 'feature', slug: 'cocoa-from-pod-to-bean' })
+      S.setKeyPhotos(tx, lib, ser, later, [ids[3]], true)
+      S.setKeyPhotos(tx, lib, ser, first, [ids[0]], true)
       S.setFeatured(tx, lib, ser, ids[0], true)
       S.setSupporting(tx, lib, ser, n.processing, true)
       S.setPlace(tx, lib, ser, n.northern, true)
@@ -97,7 +101,7 @@ run('sample delivery', () => {
     const { images } = await makeImages(lib, site, selectContent(lib, site).photos)
     const p = prepare(lib, site, null, images)
     if (!p.audit.passed) throw new Error(p.audit.problems.join('; '))
-    const { files } = deliveryFiles(p, { appVersion: '0.7.0', note: 'Sample delivery made by the Facets tests', createdAt: '2026-12-04T09:00:00-04:00' }, images)
+    const { files } = deliveryFiles(p, { appVersion: '0.8.0', note: 'Sample delivery made by the Facets tests', createdAt: '2026-12-04T09:00:00-04:00' }, images)
     const out = path.resolve(__dirname, '..', 'samples', 'P-0001')
     fs.rmSync(path.resolve(__dirname, '..', 'samples'), { recursive: true, force: true })
     writeDeliveryFolder(out, files)

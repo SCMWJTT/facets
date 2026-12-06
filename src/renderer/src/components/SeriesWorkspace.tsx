@@ -95,6 +95,7 @@ function SeriesList({ current }: { current: number | null }) {
     { label: 'Open', icon: 'series', onClick: () => choose(s.id) },
     { label: 'Rename…', icon: 'pencil', onClick: async () => { const t = await prompt('Rename the Series', s.title, 'The title must be unique among your Series.', 'Rename'); if (t && t.trim() && t.trim() !== s.title) void act('updateSeries', s.id, { title: t }) } },
     { label: 'Duplicate structure', icon: 'copy', onClick: async () => { const r = await act('duplicateSeriesStructure', s.id); if (r?.data) choose(r.data as number) } },
+    { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'series', seriesId: s.id }) },
     { label: 'Delete…', icon: 'trash', onClick: () => void deleteSeries(s) },
     { label: 'Retire…', onClick: () => void retireSeries(s) },
     ...cmd.seriesSitesMenu(s.id)
@@ -223,6 +224,8 @@ function Structure({ s }: { s: Series }) {
       { label: 'Rename', icon: 'pencil', key: 'F2', onClick: () => set({ partRename: p.id }) },
       { label: 'Set cover from selection', icon: 'image', disabled: sel.length !== 1, onClick: () => void act('updateSeriesPart', s.id, p.id, { coverPhotoId: sel[0] }) },
       { label: 'Select its photos', icon: 'check', onClick: () => useStore.getState().select(partPhotos(s, p.id, true)) },
+      { label: p.kind === 'feature' ? 'Make it an ordinary part' : 'Make it a Feature (long article)', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
+      { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: p.kind === 'feature' ? 'feature' : 'part', seriesId: s.id, partId: p.id }) },
       { sep: true },
       { label: 'Delete part…', icon: 'trash', onClick: () => void deletePart(s, p) }
     ]
@@ -271,6 +274,8 @@ function Structure({ s }: { s: Series }) {
             {rename === p.id
               ? <RenameBox value={p.name} onDone={(v) => { set({ partRename: null }); if (v !== null && v.trim() && v.trim() !== p.name) void act('updateSeriesPart', s.id, p.id, { name: v }) }} />
               : <span className="st-name">{p.name}</span>}
+            {p.kind === 'feature' && <span className="st-feature" title={`Feature: ${p.slug}`}>Feature</span>}
+            {p.keyPhotos.length > 0 && <span className="st-has" title={`${p.keyPhotos.length} key photo${p.keyPhotos.length === 1 ? '' : 's'}`}><Icon name="star" size={10} /></span>}
             {p.summary && <span className="st-has" title="Has a summary"><Icon name="pencil" size={10} /></span>}
             <span className="st-n" title={p.members.length !== p.count ? `${p.members.length} of its own, ${p.count} with sub-parts` : undefined}>{p.count}</span>
           </div>
@@ -395,8 +400,9 @@ function SeriesTile({ p, s, part, list, fromKey, dropMark, onOver, onReorder }: 
         {u ? <img src={u} alt="" draggable={false} loading="lazy" /> : <div className="ph" />}
         {s.coverPhotoId === p.id && <span className="cover-mark" title="Series cover">Cover</span>}
         {part && part.cover === p.id && <span className="rep-mark" title="Cover of this part">Part cover</span>}
+        {s.parts.some((x) => x.keyPhotos.includes(p.id) && (!part || x.id === part.id)) && <span className="key-mark" title={`Key photo${part ? ' of this part' : ''}`}>Key</span>}
         {featured && <span className="feat-mark" title="Featured"><Icon name="star" size={10} fill stroke={0} /></span>}
-        {gs.length > 0 && <span className="gdots" title={'Working groups: ' + gs.map((g) => g.code).join(', ')}>{gs.slice(0, 4).map((g) => <i key={g.id} style={{ background: colorOf(g) }} />)}{gs.length > 4 && <b>+{gs.length - 4}</b>}</span>}
+        {gs.length > 0 && <span className="gdots" title={'Working groups: ' + gs.map((g) => g.code).join(', ')}>{gs.slice(0, 4).map((g) => <i key={g.id} style={{ color: colorOf(g) }} />)}{gs.length > 4 && <b>+{gs.length - 4}</b>}</span>}
       </div>
       <div className="stile-cap">
         <span className="t">{p.title || <span className="muted">Untitled</span>}</span>
@@ -419,6 +425,11 @@ function gridMenu(s: Series, part: SeriesPart | undefined): MenuItem[] {
     { label: 'Remove from Series…', icon: 'trash', onClick: async () => {
       if (await confirm(`Remove ${n === 1 ? 'this photo' : `${n} photos`} from the Series?`, 'They leave the Series and every part of it. The photos themselves are not affected. You can undo this.', 'Remove', true)) void act('removeFromSeries', s.id, ids)
     } },
+    ...(part ? [{
+      label: ids.every((id) => part.keyPhotos.includes(id)) ? 'Not a key photo' : 'Mark as key photo', icon: 'star',
+      onClick: () => void act('setKeyPhotos', s.id, part.id, ids, !ids.every((id) => part.keyPhotos.includes(id)))
+    }] : []),
+    { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) },
     {
       label: 'Make cover', icon: 'image', disabled: n !== 1,
       sub: () => [

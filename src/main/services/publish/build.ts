@@ -10,7 +10,7 @@ import { seriesNumber } from '@shared/shortname'
 import { readPhotos, readNodes, readTrees, readShoots } from '../catalog'
 import { readSeriesFull } from '../series'
 
-export const STANDARD = '1.3'
+export const STANDARD = '1.4'
 export const FORMAT = 'facets-export/1'
 
 // ---------------------------------------------------------------- the site's ledger (standard 10.3)
@@ -93,6 +93,9 @@ export interface PartRecord {
   order: number
   depth: number
   primary: string | null
+  kind?: 'part' | 'feature' // 1.4 (absent = part)
+  slug?: string // 1.4: a Feature Part's Feature slug
+  key?: string[] // 1.4: key photos of the Part (own or sub-parts')
   no: number
   label: string
   notes: string
@@ -141,6 +144,10 @@ export interface FeatureRecord {
   slug: string
   title: string
   photos: string[]
+  /** 1.4: the Series and Part a Feature Part belongs to; `key` its key photos. Absent for plain Feature tags. */
+  series?: string
+  part?: string
+  key?: string[]
 }
 
 export interface ImageInfo {
@@ -187,8 +194,12 @@ export function photoBlock(p: PhotoRow, fileExists: (f: string) => boolean = () 
   if (p.privacy === 'internal') return 'The photo is Internal'
   if (!p.publicId) return 'No Photo ID yet'
   if (p.fileOffline || !fileExists(p.filePath)) return 'The file is missing (drive not connected?)'
+  if ([p.title, p.caption, p.alt].some(hasVerify)) return 'Its text still has a [VERIFY] marker'
   return null
 }
+
+/** Editorial Exchange 8.5: a field with "[VERIFY" is never published. */
+export const hasVerify = (t: string | null | undefined): boolean => !!t && t.includes('[VERIFY')
 
 export function selectContent(lib: Library, site: Site, fileExists: (f: string) => boolean = () => true): Content {
   const trees = readTrees(lib)
@@ -247,6 +258,7 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     if (!included.has(nodes.get(s.primaryNodeId)!.treeId)) { blockedSeries.push({ ...base, reason: "Its Primary Facet's tree is not published on this site" }); continue }
     const m = s.members.filter((id) => ok.has(id))
     if (!m.length) { blockedSeries.push({ ...base, reason: 'None of its photos can be published' }); continue }
+    if ([s.title, s.summary, s.narrative, s.writeup, ...s.parts.flatMap((p) => [p.name, p.summary, p.writeup])].some(hasVerify)) { blockedSeries.push({ ...base, reason: 'Its text (or a part\'s) still has a [VERIFY] marker' }); continue }
     series.push(s)
     members.set(s.id, m)
   }
@@ -322,12 +334,41 @@ export interface FeatureTag {
   slug: string
   title: string
   photos: number[] // photo row ids in order
+  series?: number // 0.8.0: a Feature Part's Series row id
+  partNo?: number
+  key?: number[]
 }
 
+/**
+ * Feature tags and (0.8.0) Feature Parts. A Feature Part whose slug equals a tag's is the same Feature: its photos
+ * come first, then the tag's other photos.
+ */
 export function readFeatureTags(lib: Library): FeatureTag[] {
   const fs = lib.db.prepare('SELECT id, slug, title FROM features WHERE retired = 0 ORDER BY slug').all() as { id: number; slug: string; title: string }[]
   const pf = lib.db.prepare('SELECT photo_id FROM photo_features WHERE feature_id = ? ORDER BY sort_order, id')
-  return fs.map((f) => ({ slug: f.slug, title: f.title, photos: (pf.all(f.id) as { photo_id: number }[]).map((r) => r.photo_id) }))
+  const out = new Map<string, FeatureTag>(fs.map((f) => [f.slug, { slug: f.slug, title: f.title, photos: (pf.all(f.id) as { photo_id: number }[]).map((r) => r.photo_id) }]))
+  const series = readSeriesFull(lib)
+  for (const s of series)
+    for (const p of s.parts) {
+      if (p.kind !== 'feature' || !p.slug) continue
+      const photos = partBranchPhotos(s, p.id)
+      const prev = out.get(p.slug)
+      out.set(p.slug, { slug: p.slug, title: prev?.title ?? p.name, photos: [...photos, ...(prev?.photos ?? []).filter((x) => !photos.includes(x))], series: s.id, partNo: p.no, key: p.keyPhotos })
+    }
+  return [...out.values()].sort((a, b) => a.slug.localeCompare(b.slug))
+}
+
+/** A Part's photos with its sub-parts' (each once), own first. */
+function partBranchPhotos(s: Series, partId: number): number[] {
+  const out: number[] = []
+  const walk = (id: number): void => {
+    const p = s.parts.find((x) => x.id === id)
+    if (!p) return
+    for (const m of p.members) if (!out.includes(m)) out.push(m)
+    for (const k of s.parts.filter((x) => x.parentId === id)) walk(k.id)
+  }
+  walk(partId)
+  return out
 }
 
 const day = (iso: string | null): string | null => (iso ? iso.slice(0, 10) : null)
@@ -380,7 +421,13 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   for (const f of features) {
     const photos = f.photos.filter((id) => okPhoto.has(id))
     if (!photos.length) continue
-    featureRecs.push({ slug: f.slug, title: f.title, photos: photos.map((id) => pid(id)!) })
+    const ser = f.series !== undefined ? c.series.find((x) => x.id === f.series) : undefined
+    featureRecs.push({
+      slug: f.slug,
+      title: f.title,
+      photos: photos.map((id) => pid(id)!),
+      ...(ser ? { series: ser.publicId, part: `p${f.partNo}`, key: (f.key ?? []).filter((id) => okPhoto.has(id)).map((id) => pid(id)!) } : {})
+    })
     for (const id of photos) photoFeatures.set(id, [...(photoFeatures.get(id) ?? []), f.slug])
   }
 
@@ -495,6 +542,9 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
         order: part.order,
         depth: part.depth,
         primary: part.primaryNodeId !== null && c.isPublicNode(part.primaryNodeId) && c.included.has(c.nodes.get(part.primaryNodeId)!.treeId) ? c.nodes.get(part.primaryNodeId)!.publicId : null,
+        kind: part.kind,
+        ...(part.kind === 'feature' ? { slug: part.slug } : {}),
+        key: part.keyPhotos.filter((id) => all.includes(id)).map((id) => pid(id)!),
         no: part.no,
         label: part.name,
         notes: '',
@@ -575,7 +625,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       path: chain,
       aliases: n.aliases,
       shortCode: n.shortCode,
-      description: n.description,
+      description: hasVerify(n.description) ? '' : n.description,
       cover: n.coverPhotoId !== null ? pid(n.coverPhotoId) : null,
       order: n.sortOrder,
       crossRefs: n.xrefs.filter((x) => published.has(x)).map((x) => c.nodes.get(x)!.publicId).sort(),
@@ -809,6 +859,8 @@ export function runChecks(c: Content, r: Records, ledger: Ledger | null, images:
   miss('alt', 'alt text')
   miss('title', 'a title')
   miss('caption', 'a caption')
+  const verifyNodes = [...c.nodes.values()].filter((n) => hasVerify(n.description) && r.facets.nodes.some((x) => x.id === n.publicId))
+  if (verifyNodes.length) w.push({ kind: 'description', text: `${verifyNodes.length} Album description${verifyNodes.length > 1 ? 's have' : ' has'} a [VERIFY] marker and ${verifyNodes.length > 1 ? 'are' : 'is'} left out: ${verifyNodes.slice(0, 6).map((n) => n.label).join(', ')}`, photos: [] })
   const noDesc = r.facets.nodes.filter((n) => !n.description.trim())
   if (noDesc.length) w.push({ kind: 'description', text: `${noDesc.length} Album${noDesc.length > 1 ? 's' : ''} without a description: ${noDesc.slice(0, 6).map((n) => n.label).join(', ')}${noDesc.length > 6 ? '…' : ''}`, photos: [] })
   for (const s of c.series) {
