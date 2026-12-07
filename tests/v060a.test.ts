@@ -47,7 +47,7 @@ describe('Library format 4', () => {
     expect(C.readPhotos(lib, [p])[0].title).toBe('T0')
     for (const t of ['publishes', 'publish_items', 'features', 'photo_features'])
       expect(lib.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t)).toBeTruthy()
-    expect(fs.readdirSync(path.join(dir, 'backups')).some((f) => f.includes('before-upgrade-v3-to-v6'))).toBe(true)
+    expect(fs.readdirSync(path.join(dir, 'backups')).some((f) => f.includes('before-upgrade-v3-to-v7'))).toBe(true)
   })
 })
 
