@@ -93,7 +93,7 @@ export interface V7Report {
 
 /** Lower-case words joined by hyphens (same rule as @shared/naming slugify, kept here so the migration stands alone). */
 function slugV7(t: string): string {
-  return t.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
+  return t.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
 }
 
 /**

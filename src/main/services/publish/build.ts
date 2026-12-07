@@ -1039,15 +1039,10 @@ export function runChecks(c: Content, r: Records, ledger: Ledger | null, images:
   if (verifyNodes.length) w.push({ kind: 'description', text: `${verifyNodes.length} Album description${verifyNodes.length > 1 ? 's have' : ' has'} a [VERIFY] marker and ${verifyNodes.length > 1 ? 'are' : 'is'} left out: ${verifyNodes.slice(0, 6).map((n) => n.label).join(', ')}`, photos: [] })
   const noDesc = r.facets.nodes.filter((n) => !n.description.trim())
   if (noDesc.length) w.push({ kind: 'description', text: `${noDesc.length} Album${noDesc.length > 1 ? 's' : ''} without a description: ${noDesc.slice(0, 6).map((n) => n.label).join(', ')}${noDesc.length > 6 ? '…' : ''}`, photos: [] })
-  for (const s of c.series) {
-    const m = c.members.get(s.id)!
-    if (s.coverPhotoId === null || !m.includes(s.coverPhotoId)) w.push({ kind: 'cover', text: `${r.seriesByRow.get(s.id)!.label} has no publishable cover; the first photo is used`, photos: [m[0]] })
-    const lay = partLayout(s, new Set(m))
-    if (lay.parts.length + (lay.rest.length ? 1 : 0) > 1)
-      for (const { part, all } of lay.parts)
-        if (part.coverPhotoId === null || !all.includes(part.coverPhotoId)) w.push({ kind: 'representative', text: `${r.seriesByRow.get(s.id)!.label}: Story "${part.name}" has no cover chosen; its first photo is used`, photos: all.slice(0, 1) })
+  // 0.9: the publishing rule's notes (photos not in a Story, Stories without a Primary Facet, …).
+  for (const n of c.notes) w.push({ kind: n.kind, text: n.text, photos: n.photos })
+  for (const s of c.series)
     if (themeNoRationale(c, s)) w.push({ kind: 'rationale', text: `${r.seriesByRow.get(s.id)!.label}: its Primary Facet is a Theme, and it has no rationale yet`, photos: [] })
-  }
   // Possible duplicates (1.2).
   const pairs: [number, number | null, string][] = []
   const group = (key: (p: PhotoRow) => string, why: string): void => {
