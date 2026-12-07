@@ -1,5 +1,7 @@
 # FACETS: Workflow and Requirements Specification
 
+> **History. Names and rules changed in 0.9; see Facets_0.9_Spec.md** (Series → Collection, Part → Story; only published Stories publish).
+
 > **Note (Dec 2026):** this is the original brief. Decisions taken since (Place as a sixth Facet, Series short names and parts, working groups, the editing table, backups and sidecars, and the build order) are recorded in `docs/HANDOVER.md`, which takes precedence where the two differ.
 
 **Version 1.0 (complete brief for a new build), 19 November 2026**

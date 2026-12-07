@@ -1,5 +1,7 @@
 # Facets 0.7: Series and Parts, Working groups, Hierarchies
 
+> **History. Names and rules changed in 0.9; see Facets_0.9_Spec.md** (Series → Collection, Part → Story; only published Stories publish).
+
 Version 1.0, 5 December 2026. Agreed with the owner (Wilmark) after the first real publish to Fotografia (Facets 0.6.1, 5 Dec 2026). © Cynmark Systems Limited.
 
 This document is the brief for the 0.7 build. It wins over `Facets_Requirements.md` where they differ. Read `HANDOVER.md` first for the current state of the code.
