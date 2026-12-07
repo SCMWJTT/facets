@@ -2,6 +2,8 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
+**Next (planned 7 Dec 2026): 0.9, from `docs/Facets_0.9_Spec.md`, in two builds** (Build 1 = 0.9.0-a, a rough check only; Build 2 = 0.9.0, the version to test). Starting prompts are in its section 12. Interface rules: `docs/Interface_Principles.md`. The 0.8 editorial workflow was not tested by the owner; it is rebuilt in 0.9.
+
 Last updated: 6 December 2026, after release **0.8.0** (Editorial module: requests to writers such as Claude with chosen image size and quality, marked areas with close-ups, review of the answers; Features as Parts with key photos; Back button; keyword paths typed in text; Export photos; triangle markers for Working groups; Web Content Standard 1.4, Editorial Exchange 1.1, Feature Standard 1.1). **Next: the owner tests an editorial request end to end with Claude (section 10.4)**.
 © Cynmark Systems Limited.
 
@@ -349,7 +351,7 @@ Built in one session from the owner's notes (editorial workflow with AI; back bu
 
 Standards: Web Content 1.4, Editorial Exchange 1.1, Feature Standard 1.1, all three identical in both repositories; `samples/` regenerated (one Feature Part with key photos) and copied to the photo repository, whose tests and sample build pass.
 
-### 10.4 Next
+### 10.4 Next (superseded on 7 Dec 2026 by docs/Facets_0.9_Spec.md)
 
 **IMPORTANT: the next update is 0.9, a series of overhauls.** Overhaul 1 is agreed: `docs/Facets_0.9_Overhaul_1_Collections_and_Stories.md` (Series → Collection, Part → Story, Stories with their own Facets and identity, standards 1.5 / 1.2). Overhaul 2 (interface clean-up) waits for the owner's notes. Ask the owner which overhauls go into the 0.9 installer before building.
 
