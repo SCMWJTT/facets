@@ -657,13 +657,13 @@ export class Api {
   // ------------------------------------------------ Series
 
   createSeries(s: S.NewSeries): ActionResult {
-    return this.act('New Series', (tx, lib) => S.createSeries(tx, lib, s), () => `Series "${s.title}" created`, s.photoIds.length)
+    return this.act('New Collection', (tx, lib) => S.createSeries(tx, lib, s), () => `Collection "${s.title}" created`, s.photoIds.length)
   }
   /** 0.7.0: an empty Series ("New Series", Private, no members), opened at once in the Series module. */
   createEmptySeries(): ActionResult {
     const lib = this.need()
-    const title = S.freeTitle(lib, 'New Series')
-    return this.act('New Series', (tx) => S.createSeries(tx, lib, { title, primaryNodeId: null, photoIds: [] }), () => `"${title}" made (Private, no photos yet)`)
+    const title = S.freeTitle(lib, 'New Collection')
+    return this.act('New Collection', (tx) => S.createSeries(tx, lib, { title, primaryNodeId: null, photoIds: [] }), () => `"${title}" made (Private, no photos yet)`)
   }
   suggestShortName(title: string, exceptId: number | null = null): string {
     return S.suggestSeriesShortName(this.need(), title, exceptId)
@@ -672,56 +672,56 @@ export class Api {
     return S.overlapWarnings(this.need(), q)
   }
   updateSeries(id: number, patch: SeriesPatch): ActionResult {
-    return this.act('Edit Series', (tx, lib) => S.updateSeries(tx, lib, id, patch), () => 'Series updated')
+    return this.act('Edit Collection', (tx, lib) => S.updateSeries(tx, lib, id, patch), () => 'Collection updated')
   }
   addToSeries(id: number, ids: number[], partId: number | null = null): ActionResult {
-    return this.act('Add to Series', (tx, lib) => S.addMembers(tx, lib, id, ids, partId), (n) => `${n} photo${n === 1 ? '' : 's'} added to the Series${partId !== null ? ' and the part' : ''}`, ids.length)
+    return this.act('Add to Collection', (tx, lib) => S.addMembers(tx, lib, id, ids, partId), (n) => `${n} photo${n === 1 ? '' : 's'} added to the Collection${partId !== null ? ' and the Story' : ''}`, ids.length)
   }
   removeFromSeries(id: number, ids: number[]): ActionResult {
-    return this.act('Remove from Series', (tx, lib) => S.removeMembers(tx, lib, id, ids), (n) => `${n} photo${n === 1 ? '' : 's'} removed from the Series`, ids.length)
+    return this.act('Remove from Collection', (tx, lib) => S.removeMembers(tx, lib, id, ids), (n) => `${n} photo${n === 1 ? '' : 's'} removed from the Collection`, ids.length)
   }
   reorderSeries(id: number, ordered: number[]): ActionResult {
-    return this.act('Reorder Series', (tx, lib) => S.reorderMembers(tx, lib, id, ordered), () => 'Series order changed')
+    return this.act('Reorder Collection', (tx, lib) => S.reorderMembers(tx, lib, id, ordered), () => 'Collection order changed')
   }
   setSeriesFeatured(id: number, photoId: number, on: boolean): ActionResult {
     return this.act(on ? 'Feature photo' : 'Unfeature photo', (tx, lib) => S.setFeatured(tx, lib, id, photoId, on), () => (on ? 'Added to featured' : 'Removed from featured'))
   }
   setSeriesSupporting(id: number, nodeId: number, on: boolean): ActionResult {
-    return this.act(on ? 'Add supporting keyword' : 'Remove supporting keyword', (tx, lib) => S.setSupporting(tx, lib, id, nodeId, on), () => 'Series keywords updated')
+    return this.act(on ? 'Add supporting keyword' : 'Remove supporting keyword', (tx, lib) => S.setSupporting(tx, lib, id, nodeId, on), () => 'Collection keywords updated')
   }
   setSeriesSecondary(id: number, nodeId: number, on: boolean): ActionResult {
-    return this.act(on ? 'Make Secondary Facet' : 'Remove Secondary Facet', (tx, lib) => S.setSecondary(tx, lib, id, nodeId, on), () => 'Series Facets updated')
+    return this.act(on ? 'Make Secondary Facet' : 'Remove Secondary Facet', (tx, lib) => S.setSecondary(tx, lib, id, nodeId, on), () => 'Collection Facets updated')
   }
   // Parts (0.7.0)
-  createSeriesPart(id: number, parentId: number | null, name = 'New part'): ActionResult {
-    return this.act('New part', (tx, lib) => S.createPart(tx, lib, id, parentId, name), () => (parentId === null ? 'New part made' : 'New sub-part made'))
+  createSeriesPart(id: number, parentId: number | null, name = 'New Story'): ActionResult {
+    return this.act('New Story', (tx, lib) => S.createPart(tx, lib, id, parentId, name), () => (parentId === null ? 'New Story made' : 'New sub-Story made'))
   }
   updateSeriesPart(id: number, partId: number, patch: S.PartPatch): ActionResult {
-    return this.act('Edit part', (tx, lib) => S.updatePart(tx, lib, id, partId, patch), () => 'Part updated')
+    return this.act('Edit Story', (tx, lib) => S.updatePart(tx, lib, id, partId, patch), () => 'Story updated')
   }
   moveSeriesPart(id: number, partId: number, parentId: number | null, beforeId: number | null = null): ActionResult {
-    return this.act('Move part', (tx, lib) => S.movePart(tx, lib, id, partId, parentId, beforeId), () => 'Part moved')
+    return this.act('Move Story', (tx, lib) => S.movePart(tx, lib, id, partId, parentId, beforeId), () => 'Story moved')
   }
   deleteSeriesPart(id: number, partId: number): ActionResult {
-    return this.act('Delete part', (tx, lib) => S.deletePart(tx, lib, id, partId), (r) => `Part deleted: ${r.photos} photo${r.photos === 1 ? '' : 's'} back one level${r.subparts ? `, ${r.subparts} sub-part${r.subparts === 1 ? '' : 's'} moved up` : ''}`)
+    return this.act('Delete Story', (tx, lib) => S.deletePart(tx, lib, id, partId), (r) => `Story deleted: ${r.photos} photo${r.photos === 1 ? '' : 's'} back one level${r.subparts ? `, ${r.subparts} sub-Story${r.subparts === 1 ? '' : 's'} moved up` : ''}`)
   }
   movePhotosToPart(id: number, ids: number[], fromPart: number | null, toPart: number | null): ActionResult {
-    return this.act(toPart === null ? 'Take out of part' : 'Move to part', (tx, lib) => S.movePhotosToPart(tx, lib, id, ids, fromPart, toPart), (n) => `${n} photo${n === 1 ? '' : 's'} ${toPart === null ? 'taken out of the part' : 'moved'}`, ids.length)
+    return this.act(toPart === null ? 'Take out of Story' : 'Move to Story', (tx, lib) => S.movePhotosToPart(tx, lib, id, ids, fromPart, toPart), (n) => `${n} photo${n === 1 ? '' : 's'} ${toPart === null ? 'taken out of the Story' : 'moved'}`, ids.length)
   }
   copyPhotosToPart(id: number, ids: number[], partId: number): ActionResult {
-    return this.act('Copy to part', (tx, lib) => S.addToPart(tx, lib, id, partId, ids), (n) => `${n} photo${n === 1 ? '' : 's'} copied to the part`, ids.length)
+    return this.act('Copy to Story', (tx, lib) => S.addToPart(tx, lib, id, partId, ids), (n) => `${n} photo${n === 1 ? '' : 's'} copied to the Story`, ids.length)
   }
   takeOutOfPart(id: number, partId: number, ids: number[]): ActionResult {
-    return this.act('Take out of part', (tx, lib) => S.takeOutOfPart(tx, lib, id, partId, ids), (n) => `${n} photo${n === 1 ? '' : 's'} taken out of the part (still in the Series)`, ids.length)
+    return this.act('Take out of Story', (tx, lib) => S.takeOutOfPart(tx, lib, id, partId, ids), (n) => `${n} photo${n === 1 ? '' : 's'} taken out of the Story (still in the Collection)`, ids.length)
   }
   reorderSeriesPart(id: number, partId: number, ordered: number[]): ActionResult {
-    return this.act('Reorder part', (tx, lib) => S.reorderPart(tx, lib, id, partId, ordered), () => 'Part order changed')
+    return this.act('Reorder Story', (tx, lib) => S.reorderPart(tx, lib, id, partId, ordered), () => 'Story order changed')
   }
   deleteSeries(id: number): ActionResult {
-    return this.act('Delete Series', (tx, lib) => S.deleteSeries(tx, lib, id), () => 'Series deleted (Undo works until the library is closed)')
+    return this.act('Delete Collection', (tx, lib) => S.deleteSeries(tx, lib, id), () => 'Collection deleted (Undo works until the library is closed)')
   }
   duplicateSeriesStructure(id: number): ActionResult {
-    return this.act('Duplicate Series structure', (tx, lib) => S.duplicateStructure(tx, lib, id), () => 'Series duplicated (structure only, no photos)')
+    return this.act('Duplicate Collection structure', (tx, lib) => S.duplicateStructure(tx, lib, id), () => 'Collection duplicated (structure only, no photos)')
   }
   // ---------------------------------------------------------------- editorial (0.8.0)
 
@@ -850,7 +850,7 @@ export class Api {
     const lib = this.need()
     const g = G.readGroups(lib).find((x) => x.id === groupId)
     if (!g) throw new Error('That group no longer exists.')
-    return this.act('Series from working group', (tx) => S.createSeries(tx, lib, { title: S.freeTitle(lib, g.name || g.code), primaryNodeId: null, photoIds: g.ids }), () => `Series made from ${g.code} with ${g.ids.length} photo${g.ids.length === 1 ? '' : 's'}`, g.ids.length)
+    return this.act('Collection from working group', (tx) => S.createSeries(tx, lib, { title: S.freeTitle(lib, g.name || g.code), primaryNodeId: null, photoIds: g.ids }), () => `Collection made from ${g.code} with ${g.ids.length} photo${g.ids.length === 1 ? '' : 's'}`, g.ids.length)
   }
   /** Copy groups an earlier version kept on this computer into the library (once). */
   importLegacyGroups(groups: G.LegacyGroup[]): ActionResult {
@@ -858,14 +858,14 @@ export class Api {
   }
 
   setSeriesPlace(id: number, nodeId: number, on: boolean): ActionResult {
-    return this.act(on ? 'Add Series place' : 'Remove Series place', (tx, lib) => S.setPlace(tx, lib, id, nodeId, on), () => 'Series places updated')
+    return this.act(on ? 'Add Collection place' : 'Remove Collection place', (tx, lib) => S.setPlace(tx, lib, id, nodeId, on), () => 'Collection places updated')
   }
   retireSeries(id: number): ActionResult {
-    return this.act('Retire Series', (tx) => S.retireSeries(tx, id), () => 'Series retired (its ID is never reused)')
+    return this.act('Retire Collection', (tx) => S.retireSeries(tx, id), () => 'Collection retired (its ID is never reused)')
   }
   applySeriesKeywords(id: number, nodeIds: number[]): ActionResult {
     const n = (this.need().db.prepare('SELECT COUNT(*) AS n FROM series_members WHERE series_id = ?').get(id) as { n: number }).n
-    return this.act('Apply Series keywords to members', (tx, lib) => S.applySeriesKeywords(tx, lib, id, nodeIds), (k) => `${k} keyword assignment${k === 1 ? '' : 's'} added to member photos`, n, { source: 'bulk' })
+    return this.act('Apply Collection keywords to members', (tx, lib) => S.applySeriesKeywords(tx, lib, id, nodeIds), (k) => `${k} keyword assignment${k === 1 ? '' : 's'} added to member photos`, n, { source: 'bulk' })
   }
   seriesHistory(id: number) {
     return S.seriesHistory(this.need(), id)
@@ -998,8 +998,8 @@ export class Api {
 
   tickSeries(siteId: number, ids: number[], on: boolean): ActionResult {
     const s = this.site(siteId)
-    return this.act(on ? `Publish Series on ${s.name}` : `Stop publishing Series on ${s.name}`, (tx, lib) => W.tickSeries(tx, lib, siteId, ids, on),
-      (n) => `${n} Series ${on ? 'ticked for' : 'unticked from'} ${s.name}`)
+    return this.act(on ? `Publish Collection on ${s.name}` : `Stop publishing Collection on ${s.name}`, (tx, lib) => W.tickSeries(tx, lib, siteId, ids, on),
+      (n) => `${n} Collection ${on ? 'ticked for' : 'unticked from'} ${s.name}`)
   }
 
   tickSet(siteId: number, setId: number, on: boolean): ActionResult {

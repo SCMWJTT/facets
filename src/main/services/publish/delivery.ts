@@ -220,7 +220,7 @@ export async function checkDelivery(folder: string, readGps: ReadGps, fetchBytes
   const facets = json<{ nodes: unknown[] }>('facets.json') ?? { nodes: [] }
   const withdrawn = json<unknown[]>('withdrawn.json') ?? []
   const features = json<unknown[]>('features.json') ?? []
-  add(m.counts?.photos === photos.length && m.counts?.series === series.length, `Contents: ${photos.length} photos, ${series.length} Series, ${facets.nodes.length} Albums, ${withdrawn.length} removals, ${features.length} Feature tags${m.counts?.photos === photos.length ? '' : ' (the manifest counts do not match)'}.`)
+  add(m.counts?.photos === photos.length && m.counts?.series === series.length, `Contents: ${photos.length} photos, ${series.length} Collection, ${facets.nodes.length} Albums, ${withdrawn.length} removals, ${features.length} Feature tags${m.counts?.photos === photos.length ? '' : ' (the manifest counts do not match)'}.`)
   // Hashes as written.
   let bad = 0
   for (const p of photos) if (m.recordHashes?.[`photo:${p.id}`] !== recordHash(p)) bad++

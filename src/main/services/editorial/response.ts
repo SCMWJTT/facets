@@ -246,7 +246,7 @@ export function importResponse(lib: Library, row: number, resp: Resp, extra: { d
   const srcText = (ids: string[] | undefined): string => (ids ?? []).map((id) => resp.sources?.find((s) => s.id === id)).filter(Boolean).map((s) => `${s!.text}${s!.url ? ` — ${s!.url}` : ''}`).join('\n')
   for (const s of resp.series ?? []) {
     const ser = seriesByPub.get(s.id)
-    if (!ser || ser.id !== spec.seriesId) { ignored.push(`Series ${s.id}: not in this request`); continue }
+    if (!ser || ser.id !== spec.seriesId) { ignored.push(`Collection ${s.id}: not in this request`); continue }
     const w = `${s.id}`
     text('series', ser.id, 'title', s.title, ser.title, w)
     text('series', ser.id, 'summary', s.summary, ser.summary, w)
@@ -257,7 +257,7 @@ export function importResponse(lib: Library, row: number, resp: Resp, extra: { d
   for (const p of resp.parts ?? []) {
     const ser = seriesByPub.get(p.series)
     const part = ser?.parts.find((x) => `p${x.no}` === p.part || x.name.toLowerCase() === String(p.part).toLowerCase())
-    if (!ser || !part || ser.id !== spec.seriesId) { ignored.push(`Part ${p.series} ${p.part}: not in this request`); continue }
+    if (!ser || !part || ser.id !== spec.seriesId) { ignored.push(`Story ${p.series} ${p.part}: not in this request`); continue }
     const w = `${part.name}`
     text('part', part.id, 'summary', p.summary, part.summary, w)
     text('part', part.id, 'writeup', p.writeup, part.writeup, w)

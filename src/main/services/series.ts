@@ -201,12 +201,12 @@ function facetKeyOfNode(lib: Library, nodeId: number): { key: string; kind: stri
 
 function checkTitle(lib: Library, title: string, exceptId: number | null): string {
   const t = title.trim()
-  if (!t) throw new Error('A Series needs a title.')
+  if (!t) throw new Error('A Collection needs a title.')
   const clash = lib.db
     .prepare('SELECT public_id FROM series WHERE retired = 0 AND deleted = 0 AND title = ? COLLATE NOCASE AND id IS NOT ?')
     .get(t, exceptId) as { public_id: string } | undefined
   if (clash)
-    throw new Error(`Another Series (${clash.public_id}) already has this title. Add a year or a place to tell them apart.`)
+    throw new Error(`Another Collection (${clash.public_id}) already has this title. Add a year or a place to tell them apart.`)
   return t
 }
 
@@ -216,12 +216,12 @@ function takenShortNames(lib: Library, exceptId: number | null): string[] {
 
 function checkShortName(lib: Library, name: string, exceptId: number | null): string {
   const t = name.trim()
-  if (!t) throw new Error('A Series needs a short name.')
+  if (!t) throw new Error('A Collection needs a short name.')
   if (t.length > SHORT_MAX) throw new Error(`Short names can be at most ${SHORT_MAX} characters.`)
   const clash = lib.db
     .prepare('SELECT public_id FROM series WHERE retired = 0 AND deleted = 0 AND short_name = ? COLLATE NOCASE AND id IS NOT ?')
     .get(t, exceptId) as { public_id: string } | undefined
-  if (clash) throw new Error(`Another Series (${clash.public_id}) already uses the short name "${t}".`)
+  if (clash) throw new Error(`Another Collection (${clash.public_id}) already uses the short name "${t}".`)
   return t
 }
 
@@ -245,7 +245,7 @@ export function themeRationaleMissing(lib: Library, s: { primaryNodeId: number |
 
 /** "New Series", "New Series 2"… : the first title no live Series uses. */
 export function freeTitle(lib: Library, base: string): string {
-  const b0 = base.trim() || 'New Series'
+  const b0 = base.trim() || 'New Collection'
   const taken = new Set((lib.db.prepare('SELECT title FROM series WHERE retired = 0 AND deleted = 0').all() as { title: string }[]).map((r) => r.title.toLowerCase()))
   if (!taken.has(b0.toLowerCase())) return b0
   for (let i = 2; ; i++) if (!taken.has(`${b0} ${i}`.toLowerCase())) return `${b0} ${i}`
@@ -320,7 +320,7 @@ const SERIES_FIELDS: Record<string, string> = {
 
 export function updateSeries(tx: Tx, lib: Library, id: number, patch: SeriesPatch): number {
   const cur = lib.db.prepare('SELECT * FROM series WHERE id = ?').get(id) as Record<string, unknown> | undefined
-  if (!cur) throw new Error('That Series no longer exists.')
+  if (!cur) throw new Error('That Collection no longer exists.')
   let n = 0
   const p = { ...patch }
   if (p.title !== undefined) {
@@ -422,7 +422,7 @@ export function setFeatured(tx: Tx, lib: Library, sid: number, photoId: number, 
   const row = lib.db.prepare('SELECT id FROM series_featured WHERE series_id = ? AND photo_id = ?').get(sid, photoId) as { id: number } | undefined
   if (on && !row) {
     const n = (lib.db.prepare('SELECT COUNT(*) AS n FROM series_featured WHERE series_id = ?').get(sid) as { n: number }).n
-    if (n >= 12) throw new Error('A Series can feature at most 12 photos.')
+    if (n >= 12) throw new Error('A Collection can feature at most 12 photos.')
     tx.insert('series_featured', { series_id: sid, photo_id: photoId, position: n + 1 })
   } else if (!on && row) tx.delete('series_featured', row.id)
   tx.touchedTables.add('series')
@@ -442,7 +442,7 @@ export function setSecondary(tx: Tx, lib: Library, sid: number, nodeId: number, 
     const prim = (lib.db.prepare('SELECT primary_node_id AS p FROM series WHERE id = ?').get(sid) as { p: number | null }).p
     if (prim === nodeId) throw new Error('That keyword is already the Primary Facet.')
     const n = (lib.db.prepare("SELECT COUNT(*) AS n FROM series_nodes WHERE series_id = ? AND role = 'secondary' AND node_id != ?").get(sid, nodeId) as { n: number }).n
-    if (n >= 2) throw new Error('A Series can have at most two Secondary Facets.')
+    if (n >= 2) throw new Error('A Collection can have at most two Secondary Facets.')
     if (row) tx.set('series_nodes', row.id, 'role', 'secondary')
     else tx.insert('series_nodes', { series_id: sid, node_id: nodeId, role: 'secondary', domain: nodeDomain(lib, nodeId) })
   } else if (row) tx.delete('series_nodes', row.id)
@@ -453,7 +453,7 @@ export function setSecondary(tx: Tx, lib: Library, sid: number, nodeId: number, 
 
 function liveSeries(lib: Library, sid: number): void {
   const r = lib.db.prepare('SELECT retired, deleted FROM series WHERE id = ?').get(sid) as { retired: number; deleted: number } | undefined
-  if (!r || r.deleted) throw new Error('That Series no longer exists.')
+  if (!r || r.deleted) throw new Error('That Collection no longer exists.')
 }
 
 interface PartInfo {
@@ -467,7 +467,7 @@ interface PartInfo {
 
 function partRow(lib: Library, sid: number, partId: number): PartInfo {
   const r = lib.db.prepare('SELECT id, series_id, parent_id, sort_order, part_no, label FROM series_parts WHERE id = ? AND deleted = 0').get(partId) as PartInfo | undefined
-  if (!r || r.series_id !== sid) throw new Error('That part no longer exists.')
+  if (!r || r.series_id !== sid) throw new Error('That Story no longer exists.')
   return r
 }
 
@@ -707,7 +707,7 @@ export function movePart(tx: Tx, lib: Library, sid: number, partId: number, pare
   partRow(lib, sid, partId)
   if (parentId !== null) {
     partRow(lib, sid, parentId)
-    if (parentId === partId || descendants(lib, partId).includes(parentId)) throw new Error('A part cannot be moved inside itself.')
+    if (parentId === partId || descendants(lib, partId).includes(parentId)) throw new Error('A Story cannot be moved inside itself.')
   }
   if (partDepth(lib, parentId) + height(lib, partId) > PART_MAX_DEPTH) throw new Error(DEPTH_MSG)
   tx.set('series_parts', partId, 'parent_id', parentId)
@@ -922,7 +922,7 @@ export function deleteSeries(tx: Tx, lib: Library, sid: number): number {
 /** A new Series with the same Facets, keywords and Part tree (names only), and no photos. */
 export function duplicateStructure(tx: Tx, lib: Library, sid: number): number {
   const src = readSeriesFull(lib, [sid])[0]
-  if (!src) throw new Error('That Series no longer exists.')
+  if (!src) throw new Error('That Collection no longer exists.')
   const id = createSeries(tx, lib, { title: freeTitle(lib, `${src.title} (copy)`), primaryNodeId: src.primaryNodeId, themeRationale: src.themeRationale, summary: src.summary, photoIds: [] })
   for (const n of src.supporting) if (!src.secondary.includes(n)) setSupporting(tx, lib, id, n, true)
   for (const n of src.secondary) setSecondary(tx, lib, id, n, true)

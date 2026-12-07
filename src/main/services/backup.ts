@@ -180,7 +180,7 @@ export function exportCsv(lib: Library, file: string, ids?: number[]): { file: s
       a.push(`${seriesLabel(s)}${parts.length ? ` (${parts.join(', ')})` : ''}`)
     })
   const photos = readPhotos(lib, ids)
-  const head = ['Filename', 'Photo ID', 'Title', 'Caption', 'Description', 'Alt text', 'Rating', 'Status', 'Captured', 'Latitude', 'Longitude', 'Location state', 'Shoot', 'Series', ...trees.map((t) => t.name), 'Full path']
+  const head = ['Filename', 'Photo ID', 'Title', 'Caption', 'Description', 'Alt text', 'Rating', 'Status', 'Captured', 'Latitude', 'Longitude', 'Location state', 'Shoot', 'Collection', ...trees.map((t) => t.name), 'Full path']
   const lines = [head.map(csvCell).join(',')]
   for (const p of photos) {
     const sh = p.shootId ? shoots.get(p.shootId) : undefined

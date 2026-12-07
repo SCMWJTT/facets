@@ -38,7 +38,7 @@ function seriesIcon(m: SeriesMark, size: number, selected: boolean): L.DivIcon {
   const s = Math.max(48, size + 8)
   return L.divIcon({
     className: '',
-    html: `<div class="mthumb ser${selected ? ' sel' : ''}" style="width:${s}px;height:${s}px;--fc:var(--f-${m.color ?? 'none'}, #7aa7e0)">${url ? `<img src="${url}" draggable="false">` : ''}<span class="mser">${m.label.split(':')[0].replace('SER-', '')}</span><span class="mcount">${m.ids.length}</span></div>`,
+    html: `<div class="mthumb ser${selected ? ' sel' : ''}" style="width:${s}px;height:${s}px;--fc:var(--f-${m.color ?? 'none'}, #7aa7e0)">${url ? `<img src="${url}" draggable="false">` : ''}<span class="mser">${m.label.split(':')[0].replace('COL-', '')}</span><span class="mcount">${m.ids.length}</span></div>`,
     iconSize: [s, s],
     iconAnchor: [s / 2, s / 2]
   })
@@ -135,7 +135,7 @@ export function MapView({ visible }: { visible: Visible }) {
         const lat = at?.lat ?? x.anchorLat
         const lon = at?.lon ?? x.anchorLon
         if (lat === null || lon === null || lat === undefined || lon === undefined) { unplacedParts++; continue }
-        marks.push({ seriesId: x.id, part: part.no, parts: entries.length, label: `SER-${seriesNumber(x.publicId)}: ${x.shortName}`, title: x.title, partLabel: part.label, ids, rep: rep ?? at ?? byId.get(ids[0])!, lat, lon, color: tree?.key })
+        marks.push({ seriesId: x.id, part: part.no, parts: entries.length, label: `COL-${seriesNumber(x.publicId)}: ${x.shortName}`, title: x.title, partLabel: part.label, ids, rep: rep ?? at ?? byId.get(ids[0])!, lat, lon, color: tree?.key })
       }
     }
     return { marks, unplaced: unplacedParts, inShown }
@@ -457,7 +457,7 @@ export function MapView({ visible }: { visible: Visible }) {
     const src = s.source
     if (src.kind === 'all') return 'All photos'
     if (src.kind === 'group') return src.code
-    if (src.kind === 'series') { const x = visible.ctx.series.get(src.id); return x ? `SER-${Number(x.publicId.replace(/\D/g, ''))}: ${x.shortName}` : 'Series' }
+    if (src.kind === 'series') { const x = visible.ctx.series.get(src.id); return x ? `COL-${Number(x.publicId.replace(/\D/g, ''))}: ${x.shortName}` : 'Series' }
     if (src.kind === 'set') return s.sets.find((x) => x.id === src.id)?.name ?? 'Set'
     if (src.kind === 'shoot') return visible.ctx.shoots.get(src.id)?.code ?? 'Shoot'
     return 'Library view'

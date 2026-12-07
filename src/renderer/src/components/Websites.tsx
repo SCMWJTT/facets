@@ -58,7 +58,7 @@ export function PhotoWebsites({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx })
         const via = states.filter((x) => !x.direct && x.via.length).length
         const blocked = states.filter((x) => x.chosen && x.blocked)
         const live = states.filter((x) => x.live).length
-        const viaNames = [...new Set(states.flatMap((x) => (x.direct ? [] : x.via.map((v) => `SER-${seriesNumber(v.publicId)}`))))]
+        const viaNames = [...new Set(states.flatMap((x) => (x.direct ? [] : x.via.map((v) => `COL-${seriesNumber(v.publicId)}`))))]
         const all = direct === photos.length
         const partial = direct > 0 && !all
         const title = [

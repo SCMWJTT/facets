@@ -252,13 +252,13 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
   const members = new Map<number, number[]>()
   for (const s of chosenSeries) {
     const base = { seriesId: s.id, publicId: s.publicId, title: s.title }
-    if (s.privacy !== 'public') { blockedSeries.push({ ...base, reason: `The Series is ${s.privacy === 'internal' ? 'Internal' : 'Private'}` }); continue }
+    if (s.privacy !== 'public') { blockedSeries.push({ ...base, reason: `The Collection is ${s.privacy === 'internal' ? 'Internal' : 'Private'}` }); continue }
     if (s.primaryNodeId === null) { blockedSeries.push({ ...base, reason: 'No Primary Facet yet' }); continue }
     if (!isPublicNode(s.primaryNodeId)) { blockedSeries.push({ ...base, reason: 'Its Primary Facet keyword is not Public' }); continue }
     if (!included.has(nodes.get(s.primaryNodeId)!.treeId)) { blockedSeries.push({ ...base, reason: "Its Primary Facet's tree is not published on this site" }); continue }
     const m = s.members.filter((id) => ok.has(id))
     if (!m.length) { blockedSeries.push({ ...base, reason: 'None of its photos can be published' }); continue }
-    if ([s.title, s.summary, s.narrative, s.writeup, ...s.parts.flatMap((p) => [p.name, p.summary, p.writeup])].some(hasVerify)) { blockedSeries.push({ ...base, reason: 'Its text (or a part\'s) still has a [VERIFY] marker' }); continue }
+    if ([s.title, s.summary, s.narrative, s.writeup, ...s.parts.flatMap((p) => [p.name, p.summary, p.writeup])].some(hasVerify)) { blockedSeries.push({ ...base, reason: 'Its text (or a Story\'s) still has a [VERIFY] marker' }); continue }
     series.push(s)
     members.set(s.id, m)
   }
@@ -559,7 +559,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
     const cover = s.coverPhotoId !== null && m.includes(s.coverPhotoId) ? s.coverPhotoId : m[0]
     const rec: SeriesRecord = {
       id: s.publicId,
-      label: `SER-${seriesNumber(s.publicId)}: ${s.shortName}`,
+      label: `COL-${seriesNumber(s.publicId)}: ${s.shortName}`,
       shortName: s.shortName,
       slug: s.slug || slugify(s.title),
       previousSlugs: (prevSlugs.get(s.id) ?? []).filter((x) => x !== s.slug),
@@ -869,7 +869,7 @@ export function runChecks(c: Content, r: Records, ledger: Ledger | null, images:
     const lay = partLayout(s, new Set(m))
     if (lay.parts.length + (lay.rest.length ? 1 : 0) > 1)
       for (const { part, all } of lay.parts)
-        if (part.coverPhotoId === null || !all.includes(part.coverPhotoId)) w.push({ kind: 'representative', text: `${r.seriesByRow.get(s.id)!.label}: part "${part.name}" has no cover chosen; its first photo is used`, photos: all.slice(0, 1) })
+        if (part.coverPhotoId === null || !all.includes(part.coverPhotoId)) w.push({ kind: 'representative', text: `${r.seriesByRow.get(s.id)!.label}: Story "${part.name}" has no cover chosen; its first photo is used`, photos: all.slice(0, 1) })
     if (themeNoRationale(c, s)) w.push({ kind: 'rationale', text: `${r.seriesByRow.get(s.id)!.label}: its Primary Facet is a Theme, and it has no rationale yet`, photos: [] })
   }
   // Possible duplicates (1.2).

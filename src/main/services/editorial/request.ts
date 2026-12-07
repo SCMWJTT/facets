@@ -15,8 +15,8 @@ export type RequestType = 'identify' | 'photos' | 'part' | 'series' | 'album' | 
 export const REQUEST_TYPES: Record<RequestType, string> = {
   identify: 'Identify (what is in each photo; no text)',
   photos: 'Photos (titles, captions, alt text, keywords)',
-  part: 'Part (summary, write-up and its photos)',
-  series: 'Series (summary, narrative, every Part and photo)',
+  part: 'Story (summary, write-up and its photos)',
+  series: 'Collection (summary, narrative, every Story and photo)',
   album: 'Album intros (keyword descriptions)',
   feature: 'Feature (a long article, as a Feature package)'
 }
@@ -96,15 +96,15 @@ export function planRequest(lib: Library, spec: RequestSpec): Plan {
     title = `${ids.length} photo${ids.length === 1 ? '' : 's'}`
   } else if (spec.type === 'part' || spec.type === 'feature' || spec.type === 'series') {
     series = readSeriesFull(lib, spec.seriesId ? [spec.seriesId] : []).at(0) ?? null
-    if (!series) throw new Error('Choose a Series first.')
+    if (!series) throw new Error('Choose a Collection first.')
     if (spec.type === 'series') {
       ids = series.members
       targets = series.parts.map((p) => p.id)
       title = series.title
     } else {
       const part = series.parts.find((p) => p.id === spec.partId)
-      if (!part) throw new Error('Choose a part first.')
-      if (spec.type === 'feature' && part.kind !== 'feature') throw new Error(`"${part.name}" is not a Feature part. Mark it as a Feature first (Part editor).`)
+      if (!part) throw new Error('Choose a Story first.')
+      if (spec.type === 'feature' && part.kind !== 'feature') throw new Error(`"${part.name}" is not a Feature Story. Mark it as a Feature first (Story editor).`)
       targets = branch(series, part.id)
       const inBranch = new Set(targets.flatMap((id) => series!.parts.find((x) => x.id === id)?.members ?? []))
       ids = series.members.filter((m) => inBranch.has(m))
@@ -349,7 +349,7 @@ export async function writeRequest(
   const seriesOut = plan.series
     ? [{
         id: plan.series.publicId,
-        label: `SER-${Number(plan.series.publicId.replace(/\D/g, ''))}: ${plan.series.shortName}`,
+        label: `COL-${Number(plan.series.publicId.replace(/\D/g, ''))}: ${plan.series.shortName}`,
         title: plan.series.title,
         summary: plan.series.summary,
         narrative: plan.series.narrative,
@@ -391,7 +391,7 @@ export async function writeRequest(
   const vocabulary = {
     trees: facetTrees.map((t: Tree) => ({ key: t.key, name: t.name, ...(t.levels?.length ? { levels: t.levels } : {}) })),
     nodes: vocabNodes.map((n) => ({ id: n.publicId, tree: treeById.get(n.treeId)!.key, path: pathOf(n.id), label: n.label, aliases: n.aliases })),
-    scope: spec.vocab === 'all' ? 'all Facet keywords (Public and Internal)' : 'the branches these photos and Series use, plus the top two levels of every Facet'
+    scope: spec.vocab === 'all' ? 'all Facet keywords (Public and Internal)' : 'the branches these photos and Collections use, plus the top two levels of every Facet'
   }
 
   const featurePart = spec.type === 'feature' && plan.series ? plan.series.parts.find((x) => x.id === spec.partId) : undefined
@@ -475,7 +475,7 @@ function requestMd(r: RequestJson, plan: Plan): string {
   if (r.brief.trim()) L.push('## The owner\'s brief', '', r.brief.trim(), '')
   const s = r.series[0]
   if (s) {
-    L.push('## The Series and its Parts', '', `**${s.title}**${s.brief ? `: ${s.brief}` : ''}`, '')
+    L.push('## The Collection and its Stories', '', `**${s.title}**${s.brief ? `: ${s.brief}` : ''}`, '')
     for (const p of s.parts) L.push(`${'  '.repeat(p.depth - 1)}- ${p.target ? '**' : ''}${p.name}${p.target ? '** (write this)' : ''}${p.kind === 'feature' ? ' [Feature]' : ''} (${p.members.length} photo${p.members.length === 1 ? '' : 's'})${p.brief ? `: ${p.brief}` : ''}`)
     L.push('')
   }
@@ -497,14 +497,14 @@ function requestMd(r: RequestJson, plan: Plan): string {
     ...(r.images.sheets.length ? ['- `sheets/`: contact sheets for an overview only.'] : []),
     '')
   L.push('## How to answer', '',
-    '1. Write `response/response.json` in the format `facets-editorial-response/1` (standard section 7). Key every photo by its `ref`, every Part by `series` + `part`, every Album by `id`.',
+    '1. Write `response/response.json` in the format `facets-editorial-response/1` (standard section 7). Key every photo by its `ref`, every Story by `series` + `Story`, every Album by `id`.',
     '2. Fill only the fields listed above. Leave out a field to make no proposal.',
     '3. Keywords: reuse `vocabulary` nodes first (`use`); propose new ones (`propose`) with a `tree`, a `parent` node id and a `reason`, at the most specific level that is certain.',
     '4. Facts not from the owner and not visible: give a source in `sources`, or mark `[VERIFY: what to check]`.',
     '5. Put doubts in `flags`. Never guess a ref.',
     '6. If you cannot write JSON, use the two CSV files of standard 7.4.',
     '',
-    'House style: plain language, no marketing words; titles up to 60 characters, captions up to 220, alt text up to 125, Part summaries up to 240, Part write-ups 200–400 words with `##` headings; Markdown-light only, no HTML.',
+    'House style: plain language, no marketing words; titles up to 60 characters, captions up to 220, alt text up to 125, Story summaries up to 240, Story write-ups 200–400 words with `##` headings; Markdown-light only, no HTML.',
     '')
   if (plan.excluded.length) L.push('## Left out', '', ...plan.excluded.map((x) => `- ${x.label}: ${x.reason}`), '')
   return L.join('\n')

@@ -91,7 +91,7 @@ function SeriesList({ current }: { current: number | null }) {
   const choose = (id: number): void => useStore.getState().set({ seriesTarget: id, partFocus: null })
   const isOpen = (k: string): boolean => ui.seriesOpen[k] ?? true
   const menu = (s: Series): MenuItem[] => [
-    { head: `SER-${seriesNumber(s.publicId)}: ${s.shortName}` },
+    { head: `COL-${seriesNumber(s.publicId)}: ${s.shortName}` },
     { label: 'Open', icon: 'series', onClick: () => choose(s.id) },
     { label: 'Rename…', icon: 'pencil', onClick: async () => { const t = await prompt('Rename the Series', s.title, 'The title must be unique among your Series.', 'Rename'); if (t && t.trim() && t.trim() !== s.title) void act('updateSeries', s.id, { title: t }) } },
     { label: 'Duplicate structure', icon: 'copy', onClick: async () => { const r = await act('duplicateSeriesStructure', s.id); if (r?.data) choose(r.data as number) } },

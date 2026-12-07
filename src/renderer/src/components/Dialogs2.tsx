@@ -67,9 +67,9 @@ export function NewSeriesDialog({ close, ids }: { close: () => void; ids: number
         {titleClash && <div className="err">Another Series ({titleClash.publicId}) already has this title. Add a year or a place to tell them apart.</div>}
       </div>
       <div>
-        <div className="label">Short name <span className="hint">up to {SHORT_MAX} characters, unique; shown as SER-{nextNo}: {short || '…'} (the number is a guide; it is issued when created)</span></div>
+        <div className="label">Short name <span className="hint">up to {SHORT_MAX} characters, unique; shown as COL-{nextNo}: {short || '…'} (the number is a guide; it is issued when created)</span></div>
         <input className="field" style={{ width: 180 }} maxLength={SHORT_MAX} value={short} onChange={(e) => { setShort(e.target.value); setShortEdited(true) }} />
-        {shortClash && <div className="err">SER-{seriesNumber(shortClash.publicId)} already uses this short name.</div>}
+        {shortClash && <div className="err">COL-{seriesNumber(shortClash.publicId)} already uses this short name.</div>}
       </div>
       <div>
         <div className="label">Primary Facet and keyword <span className="hint">can be chosen later</span></div>

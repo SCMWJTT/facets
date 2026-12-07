@@ -807,7 +807,7 @@ export function deleteNode(tx: Tx, lib: Library, id: number, branch = false): nu
       lib.db.prepare('SELECT 1 FROM series_places WHERE node_id = ? LIMIT 1').get(n) ||
       lib.db.prepare('SELECT 1 FROM series WHERE primary_node_id = ? AND deleted = 0 LIMIT 1').get(n) ||
       lib.db.prepare('SELECT 1 FROM series_parts WHERE primary_node_id = ? AND deleted = 0 LIMIT 1').get(n))
-  if (all.some(used)) throw new Error('This keyword is in use (photos or Series). Retire it, or merge it into another keyword.')
+  if (all.some(used)) throw new Error('This keyword is in use (photos or Collections). Retire it, or merge it into another keyword.')
   if (!branch && lib.db.prepare('SELECT 1 FROM nodes WHERE parent_id = ? LIMIT 1').get(id)) throw new Error('This keyword has sub-keywords. Delete the whole branch, or move them first.')
   for (const n of all) {
     for (const x of lib.db.prepare('SELECT id FROM node_xrefs WHERE node_id = ? OR other_node_id = ?').all(n, n) as { id: number }[]) tx.delete('node_xrefs', x.id)

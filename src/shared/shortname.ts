@@ -31,4 +31,4 @@ export function suggestShortName(title: string, taken: Iterable<string>): string
 export const seriesNumber = (publicId: string): number => Number(publicId.replace(/\D/g, '')) || 0
 
 /** "SER-12: Short" */
-export const seriesLabel = (s: { publicId: string; shortName: string }): string => `SER-${seriesNumber(s.publicId)}: ${s.shortName}`
+export const seriesLabel = (s: { publicId: string; shortName: string }): string => `COL-${seriesNumber(s.publicId)}: ${s.shortName}`

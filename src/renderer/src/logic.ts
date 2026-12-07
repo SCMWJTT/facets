@@ -660,7 +660,7 @@ export function globeState(p: PhotoRow, ctx: Ctx): { kind: 'none' | 'ticked' | '
   return { kind, title: lines.join('\n') || 'Not on a website' }
 }
 
-const seriesNumberLabel = (x: Series): string => `SER-${Number(x.publicId.replace(/\D/g, ''))}`
+const seriesNumberLabel = (x: Series): string => `COL-${Number(x.publicId.replace(/\D/g, ''))}`
 
 export const SITE_VIEW_LABEL: Record<SiteView, string> = {
   all: 'Everything ticked or live',

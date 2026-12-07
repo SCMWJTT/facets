@@ -440,7 +440,7 @@ function SeriesItem({ x, n, depth }: { x: Series; n: number; depth: number }) {
     <Item
       src={{ kind: 'series', id: x.id }}
       depth={depth}
-      icon={<span className="sernum mono">SER-{seriesNumber(x.publicId)}</span>}
+      icon={<span className="sernum mono">COL-{seriesNumber(x.publicId)}</span>}
       label={<span title={x.title}>{x.shortName}</span>}
       extra={x.privacy === 'private' ? <span title="Private Series" style={{ color: 'var(--d-private)', display: 'grid' }}><Icon name="lock" size={11} /></span> : undefined}
       n={n}
@@ -552,7 +552,7 @@ function SetBreakdown({ setId, ctx }: { setId: number; ctx: Ctx }) {
   return (
     <div className="set-breakdown">
       {block('shoots', 'Shoots in this Set', () => [...data.shoot.entries()].map(([id, n]) => { const sh = ctx.shoots.get(id); return row(`sh${id}`, <><span className="code">{sh?.code}</span> {sh?.name}</>, n, 'shoot', String(id), 2) }), data.shoot.size)}
-      {block('series', 'Series in this Set', () => [...data.ser.entries()].map(([id, n]) => { const x = ctx.series.get(id); return row(`se${id}`, <>{x ? `SER-${seriesNumber(x.publicId)}: ${x.shortName}` : ''} <span className="muted" style={{ fontSize: 10.5 }}>{x ? `${n} of ${x.members.length}` : ''}</span></>, n, 'series', String(id), 2) }), data.ser.size)}
+      {block('series', 'Series in this Set', () => [...data.ser.entries()].map(([id, n]) => { const x = ctx.series.get(id); return row(`se${id}`, <>{x ? `COL-${seriesNumber(x.publicId)}: ${x.shortName}` : ''} <span className="muted" style={{ fontSize: 10.5 }}>{x ? `${n} of ${x.members.length}` : ''}</span></>, n, 'series', String(id), 2) }), data.ser.size)}
       {visibleTrees(ctx).map((t) => {
         const m = data.tree.get(t.id)
         if (!m) return null

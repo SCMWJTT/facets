@@ -172,11 +172,11 @@ export class Publisher {
     const parts = [
       counts.newPhotos && plural(counts.newPhotos, 'new photo'),
       counts.changedPhotos && `${counts.changedPhotos} changed`,
-      counts.newSeries && plural(counts.newSeries, 'new Series', 'new Series'),
-      counts.changedSeries && `${plural(counts.changedSeries, 'Series', 'Series')} changed`,
+      counts.newSeries && plural(counts.newSeries, 'new Collection', 'new Collections'),
+      counts.changedSeries && `${plural(counts.changedSeries, 'Collection', 'Collections')} changed`,
       (counts.removedPhotos || counts.removedSeries) && `${counts.removedPhotos + counts.removedSeries} to remove`
     ].filter(Boolean)
-    const summary = `${parts.length ? parts.join(', ') : 'No changes'}; ${plural(counts.photos, 'photo')}, ${plural(counts.series, 'Series', 'Series')} and ${plural(counts.albums, 'Album')} in all${p.warnings.length ? `; ${plural(p.warnings.length, 'warning')}` : ''}.`
+    const summary = `${parts.length ? parts.join(', ') : 'No changes'}; ${plural(counts.photos, 'photo')}, ${plural(counts.series, 'Collection', 'Collections')} and ${plural(counts.albums, 'Album')} in all${p.warnings.length ? `; ${plural(p.warnings.length, 'warning')}` : ''}.`
     return {
       siteId: site.id,
       publishId: p.publishId,
@@ -211,7 +211,7 @@ export class Publisher {
     if (s.read) syncLive(lib, site, s.ledger)
     const { selectContent } = await import('./build')
     const content = selectContent(lib, site, fs.existsSync)
-    if (!content.photos.length) throw new Error('Nothing can be published: tick photos or Series for this site first.')
+    if (!content.photos.length) throw new Error('Nothing can be published: tick Collections for this site first.')
     const made = await makeImages(lib, site, content.photos, (done, total, n) => emit({ step: 'images', done, total, text: `Making images ${done} of ${total}${n ? ` (${n} new)` : ''}` }), this.running ?? undefined)
     if (this.running?.cancelled) throw new Error('Stopped.')
     if (made.failed.length) {

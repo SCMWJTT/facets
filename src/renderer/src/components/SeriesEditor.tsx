@@ -63,7 +63,7 @@ function Header({ s }: { s: Series }) {
   return (
     <>
       <div className="row" style={{ gap: 8 }}>
-        <span className="ser-head"><span className="mono">SER-{seriesNumber(s.publicId)}</span>{s.shortName}</span>
+        <span className="ser-head"><span className="mono">COL-{seriesNumber(s.publicId)}</span>{s.shortName}</span>
         <span className="grow" />
         <select className="select" style={{ width: 120 }} value={s.status} onChange={(e) => void act('updateSeries', s.id, { status: e.target.value as Series['status'] })} title="Lifecycle status">
           {['draft', 'ready', 'published', 'withdrawn'].map((v) => <option key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>)}
@@ -554,7 +554,7 @@ export function PhotoSeriesTab({ photos, seriesId }: { photos: PhotoRow[]; serie
           if (!y) return null
           return (
             <button key={sid} className={'ser-chip' + (sid === seriesId ? ' on' : '')} title={`${y.title} · ${n} of the selected photos`} onClick={() => useStore.getState().set({ seriesTarget: sid })}>
-              <span className="mono">SER-{seriesNumber(y.publicId)}</span> {y.shortName}<span className="n">{n}</span>
+              <span className="mono">COL-{seriesNumber(y.publicId)}</span> {y.shortName}<span className="n">{n}</span>
             </button>
           )
         })}
