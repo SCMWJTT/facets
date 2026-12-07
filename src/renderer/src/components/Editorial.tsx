@@ -6,6 +6,7 @@ import type { Identity, PhotoRow } from '@shared/types'
 import { act, call, thumbUrl } from '../api'
 import { useStore } from '../store'
 import { pathLabel, useCtx } from '../logic'
+import { Inspector } from './Inspector'
 import { Icon } from './Icon'
 import { confirm, Dialog, openMenuAt } from './ui'
 import * as cmd from '../commands'
@@ -73,6 +74,8 @@ export function EditorialWorkspace() {
     return () => clearInterval(t)
   }, [])
   const req = list.find((r) => r.id === cur) ?? null
+  const inspW = useStore((s) => s.ui.inspWidth)
+  const seriesTarget = useStore((s) => s.seriesTarget)
   return (
     <div className="main ed">
       <div className="panel ed-list">
@@ -94,6 +97,7 @@ export function EditorialWorkspace() {
         </div>
       </div>
       <div className="panel ed-main">{req ? <RequestView key={req.id} r={req} reload={reload} ready={ready.has(req.id)} /> : <div className="muted" style={{ padding: 30 }}>Choose a request on the left.</div>}</div>
+      <div className="panel insp" style={{ width: Math.min(inspW, 520) }}><Inspector seriesModule={seriesTarget} /></div>
     </div>
   )
 }
@@ -236,8 +240,16 @@ function ObjectCard({ reqId, items, after }: { reqId: number; items: EdItem[]; a
   const rest = items.filter((i) => i.field !== 'flag')
   const u = img ? thumbUrl(img.id, img.thumbVer, 'p') : null
   const pend = rest.filter((i) => i.status === 'pending').length
+  // 0.9: the Inspector shows the object of the proposal in focus (spec §6.8).
+  const focusIt = (): void => {
+    const st = useStore.getState()
+    if (kind === 'photo') { if (!st.selected.has(id) || st.selected.size !== 1) st.select([id], id) }
+    else if (kind === 'series') { st.set({ seriesTarget: id, partFocus: null }); st.openInspector('collection') }
+    else if (kind === 'part') { const sx = series.find((x) => x.parts.some((p) => p.id === id)); if (sx) { st.set({ seriesTarget: sx.id, partFocus: id }); st.openInspector('collection') } }
+    else st.set({ explorerNode: id })
+  }
   return (
-    <div className="ed-card">
+    <div className="ed-card" onMouseDown={focusIt}>
       <div className="ed-img" onDoubleClick={() => { if (kind === 'photo' && img) { const s = useStore.getState(); s.set({ workspace: 'library', view: 'single' }); s.select([img.id], img.id) } }} title={kind === 'photo' ? 'Double-click to open it in the Library' : ''}>
         {u ? <img src={u} alt="" /> : <div className="ph"><Icon name={kind === 'node' ? 'tree' : 'series'} size={22} /></div>}
         {kind === 'photo' && img && img.identity.length > 0 && (

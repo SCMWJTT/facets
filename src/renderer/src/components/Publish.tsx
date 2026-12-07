@@ -9,6 +9,7 @@ import { Dialog, Splitter, confirm, prompt, openMenu } from './ui'
 import type { CheckLine, PhotoRow } from '@shared/types'
 import * as cmd from '../commands'
 import { clickSelect } from './LibraryView'
+import { Inspector } from './Inspector'
 
 // ---------------------------------------------------------------- types from the main process (kept loose here)
 
@@ -71,6 +72,41 @@ const STEPS: [string, string][] = [
 
 // ---------------------------------------------------------------- the module
 
+/** 0.9: the item picked in this publish (shown by the Publish item Inspector) and the site's history (left pane). */
+type PubItem =
+  | { kind: 'photo'; id: number; list: 'new' | 'changed' }
+  | { kind: 'blockedPhoto'; id: number; label: string; reason: string }
+  | { kind: 'blockedCollection'; seriesId: number; publicId: string; title: string; reason: string; storyId?: number }
+  | { kind: 'removed'; id: string; title: string; what: string }
+  | { kind: 'warning'; text: string; photos: number[] }
+const usePub = create<{ item: PubItem | null; hist: HistoryRow[]; reload: () => void }>(() => ({ item: null, hist: [], reload: () => {} }))
+
+/** The Publish item Inspector: what will change for the item picked, why it is blocked, and a link to fix it. */
+function PublishItem() {
+  const item = usePub((s) => s.item)
+  const byId = useStore((s) => s.byId)
+  const series = useStore((s) => s.series)
+  if (!item) return <div className="muted">Click an item in this publish (a photo, a blocked Collection or Story, a removal or a warning) to see what will happen to it and how to fix it.</div>
+  const photoCard = (id: number): React.ReactNode => {
+    const p = byId.get(id)
+    const u = p ? thumbUrl(p.id, p.thumbVer) : null
+    return p ? <div className="row" style={{ gap: 10 }}>{u && <img src={u} className="rec-img" style={{ maxHeight: 110 }} alt="" />}<div className="col" style={{ gap: 2 }}><b>{p.title || 'Untitled'}</b><span className="mono muted">{p.publicId ?? p.rawKey}</span></div></div> : null
+  }
+  const showPhoto = (id: number): void => { const st = useStore.getState(); st.set({ workspace: 'library' }); st.setSource({ kind: 'selection', ids: [id] }); st.select([id], id) }
+  const openStory = (sid: number, partId?: number): void => { const st = useStore.getState(); st.set({ workspace: 'series', seriesTarget: sid, partFocus: partId ?? null }); st.openInspector('collection') }
+  switch (item.kind) {
+    case 'photo': return <>{photoCard(item.id)}<div>{item.list === 'new' ? 'New on the site: its image sizes are made and uploaded, and its page is added.' : 'Changed since the last publish: its record (and images, if the file changed) are sent again.'}</div><button className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => showPhoto(item.id)}><Icon name="image" size={13} />Show in the Library</button></>
+    case 'blockedPhoto': return <>{photoCard(item.id)}<div className="warnline"><Icon name="alert" size={12} /> Blocked: {item.reason}</div><div className="muted" style={{ fontSize: 12 }}>Fix it in the Library (Describe, Shoot or Locate tab), then press Check again.</div><button className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => showPhoto(item.id)}><Icon name="pencil" size={13} />Fix in the Library</button></>
+    case 'blockedCollection': {
+      const x = series.find((y) => y.id === item.seriesId)
+      const part = item.storyId ? x?.parts.find((p) => p.id === item.storyId) : undefined
+      return <><div><b>{part ? `Story: ${part.name}` : `Collection: ${item.title}`}</b> <span className="mono muted">{item.publicId}</span></div><div className="warnline"><Icon name="alert" size={12} /> Blocked: {item.reason}</div><button className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => openStory(item.seriesId, item.storyId)}><Icon name="series" size={13} />Fix in the Collections module</button></>
+    }
+    case 'removed': return <><div><b>{item.title || item.id}</b> <span className="mono muted">{item.id}</span></div><div>Removed from the site at this publish ({item.what}). Its address redirects to its Collection or Album.</div><div className="muted" style={{ fontSize: 12 }}>To keep it, put it back in a published Story (or make it Public again), then Check again.</div></>
+    case 'warning': return <><div className="warnline"><Icon name="alert" size={12} /> {item.text}</div><div className="muted" style={{ fontSize: 12 }}>Warnings do not stop the publish.</div>{item.photos.length > 0 && <button className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => { const st = useStore.getState(); st.set({ workspace: 'library' }); st.setSource({ kind: 'selection', ids: item.photos }) }}><Icon name="image" size={13} />Show the {item.photos.length} photos</button>}</>
+  }
+}
+
 export function PublishWorkspace() {
   const sites = useStore((s) => s.sites).filter((x) => !x.retired)
   const ui = useStore((s) => s.ui)
@@ -104,10 +140,13 @@ export function PublishWorkspace() {
             <button className="linkbtn" onClick={() => void runCheck()}><Icon name="check" size={13} /> Check a delivery…</button>
             <button className="linkbtn" onClick={() => useStore.getState().openDialog('siteGuide')}><Icon name="info" size={13} /> Setting up a website</button>
           </div>
+          {site && <History siteId={site.id} />}
         </div>
       </div>
       <Splitter side="l" onDrag={(dx) => setUi({ seriesListW: Math.max(220, Math.min(420, useStore.getState().ui.seriesListW + dx)) })} />
       {site && <ThisPublish key={site.id} siteId={site.id} />}
+      <Splitter side="l" onDrag={(dx) => setUi({ inspWidth: Math.max(290, Math.min(700, useStore.getState().ui.inspWidth - dx)) })} />
+      <div className="panel insp" style={{ width: Math.min(ui.inspWidth, 520) }}><Inspector custom={{ publishItem: <div className="col" style={{ gap: 10 }}><PublishItem /></div> }} /></div>
     </div>
   )
 }
@@ -143,7 +182,6 @@ function ThisPublish({ siteId }: { siteId: number }) {
   const [err, setErr] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('new')
   const [note, setNote] = useState('')
-  const [hist, setHist] = useState<HistoryRow[]>([])
   const run = usePublishRun((s) => s.run)
   const mine = run && run.siteId === siteId ? run : null
   const running = !!mine && !mine.finished
@@ -154,13 +192,14 @@ function ThisPublish({ siteId }: { siteId: number }) {
     try {
       const [p, h] = await Promise.all([call<Preview>('previewPublish', siteId), call<HistoryRow[]>('refreshPublishes', siteId)])
       setPv(p)
-      setHist(h)
+      usePub.setState({ hist: h })
     } catch (e) {
       setErr((e as Error).message)
     }
     setBusy(false)
   }, [siteId])
   useEffect(() => { void load() }, [load])
+  useEffect(() => { usePub.setState({ reload: () => void load(), item: null }) }, [load])
   useEffect(() => { if (mine?.finished) void load() }, [mine?.finished, load])
 
   const publish = async (): Promise<void> => {
@@ -223,12 +262,12 @@ function ThisPublish({ siteId }: { siteId: number }) {
                 {tabs.map(([k, l, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}<span className="n">{n}</span></button>)}
               </div>
               <div className="pub-list">
-                {tab === 'new' && <Thumbs ids={lists!.newPhotos} byId={byId} onShow={showInLibrary} extra={lists!.newSeries.length ? `New Collections: ${lists!.newSeries.join(', ')}` : ''} empty="Nothing new." />}
-                {tab === 'changed' && <Thumbs ids={lists!.changedPhotos} byId={byId} onShow={showInLibrary} extra={lists!.changedSeries.length ? `Changed Collections: ${lists!.changedSeries.join(', ')}` : ''} empty="Nothing changed since the last publish." />}
+                {tab === 'new' && <Thumbs ids={lists!.newPhotos} byId={byId} onShow={showInLibrary} extra={lists!.newSeries.length ? `New Collections: ${lists!.newSeries.join(', ')}` : ''} empty="Nothing new." onPick={(id) => usePub.setState({ item: { kind: 'photo', id, list: 'new' } })} />}
+                {tab === 'changed' && <Thumbs ids={lists!.changedPhotos} byId={byId} onShow={showInLibrary} extra={lists!.changedSeries.length ? `Changed Collections: ${lists!.changedSeries.join(', ')}` : ''} empty="Nothing changed since the last publish." onPick={(id) => usePub.setState({ item: { kind: 'photo', id, list: 'changed' } })} />}
                 {tab === 'removed' && (lists!.removed.length ? (
                   <div className="pub-rows">
                     {lists!.removed.map((r) => (
-                      <div key={r.kind + r.id}><span className="mono">{r.id}</span> {r.title} <span className="muted">{r.kind === 'series' ? 'Collection' : 'photo'}</span>
+                      <div key={r.kind + r.id} className="clickable" onClick={() => usePub.setState({ item: { kind: 'removed', id: r.id, title: r.title, what: r.kind === 'series' ? 'Collection' : 'photo' } })}><span className="mono">{r.id}</span> {r.title} <span className="muted">{r.kind === 'series' ? 'Collection' : 'photo'}</span>
                         {r.kind === 'photo' && site.config.imageStore === 'r2' && <button className="linkbtn" onClick={() => void removeNow(siteId, [r.id])}>Remove images now</button>}
                       </div>
                     ))}
@@ -237,15 +276,15 @@ function ThisPublish({ siteId }: { siteId: number }) {
                 {tab === 'blocked' && (
                   <div className="pub-rows">
                     {!lists!.blocked.length && !lists!.blockedSeries.length && <div className="muted">Nothing blocked.</div>}
-                    {lists!.blockedSeries.map((b) => <div key={'s' + b.seriesId + '-' + (b.storyId ?? 0)}><span className="mono">{b.publicId}</span> {b.title} <span className="bad">· {b.reason}</span></div>)}
-                    {lists!.blocked.map((b) => <div key={b.photoId} className="clickable" onClick={() => showInLibrary([b.photoId])}><span className="mono">{b.label}</span> <span className="bad">· {b.reason}</span></div>)}
+                    {lists!.blockedSeries.map((b) => <div key={'s' + b.seriesId + '-' + (b.storyId ?? 0)} className="clickable" onClick={() => usePub.setState({ item: { kind: 'blockedCollection', ...b } })}><span className="mono">{b.publicId}</span> {b.title} <span className="bad">· {b.reason}</span></div>)}
+                    {lists!.blocked.map((b) => <div key={b.photoId} className="clickable" onClick={() => { useStore.getState().select([b.photoId], b.photoId); usePub.setState({ item: { kind: 'blockedPhoto', id: b.photoId, label: b.label, reason: b.reason } }) }} onDoubleClick={() => showInLibrary([b.photoId])}><span className="mono">{b.label}</span> <span className="bad">· {b.reason}</span></div>)}
                   </div>
                 )}
                 {tab === 'warnings' && (
                   <div className="pub-rows">
                     {!lists!.warnings.length && <div className="muted">No warnings.</div>}
                     {lists!.warnings.map((w, i) => (
-                      <div key={i}>
+                      <div key={i} className="clickable" onClick={() => usePub.setState({ item: { kind: 'warning', text: w.text, photos: w.photos } })}>
                         <div className="row" style={{ alignItems: 'center' }}><Icon name="alert" size={13} /><span className="grow">{w.text}</span>{w.photos.length > 0 && <button className="linkbtn" onClick={() => showInLibrary(w.photos)}>Show</button>}</div>
                         {w.pairs && <div className="pub-pairs">{w.pairs.slice(0, 20).map(([a, b, why], j) => <Pair key={j} a={byId.get(a)} b={b !== null ? byId.get(b) : undefined} why={why} />)}</div>}
                       </div>
@@ -265,7 +304,6 @@ function ThisPublish({ siteId }: { siteId: number }) {
           )}
         </div>
       </div>
-      <History siteId={siteId} rows={hist} reload={() => void load()} />
     </>
   )
 }
@@ -292,7 +330,7 @@ function Steps({ p, store }: { p: Progress; store: string }) {
 
 /** A Publish list (0.7.0: click selects, Ctrl-click adds, Shift-click a range; Ctrl+A, Ctrl+Shift+I and Ctrl+D work here;
  *  double-click shows the photo in the Library). */
-function Thumbs({ ids, byId, onShow, extra, empty }: { ids: number[]; byId: Map<number, PhotoRow>; onShow: (ids: number[]) => void; extra: string; empty: string }) {
+function Thumbs({ ids, byId, onShow, extra, empty, onPick }: { ids: number[]; byId: Map<number, PhotoRow>; onShow: (ids: number[]) => void; extra: string; empty: string; onPick?: (id: number) => void }) {
   const selected = useStore((s) => s.selected)
   cmd.setDisplayed('publish', ids)
   if (!ids.length && !extra) return <div className="muted">{empty}</div>
@@ -305,7 +343,7 @@ function Thumbs({ ids, byId, onShow, extra, empty }: { ids: number[]; byId: Map<
           const p = byId.get(id)
           const url = p ? thumbUrl(p.id, p.thumbVer) : null
           return <div key={id} className={'t' + (selected.has(id) ? ' sel' : '')} title={`${p?.publicId ?? ''} ${p?.title ?? ''} (double-click to show it in the Library)`}
-            onMouseDown={(e) => { if (e.button === 0) clickSelect(e, id, order) }} onDoubleClick={() => onShow([id])}>{url ? <img src={url} loading="lazy" /> : <Icon name="image" size={16} />}<span>{p?.publicId}</span></div>
+            onMouseDown={(e) => { if (e.button === 0) { clickSelect(e, id, order); onPick?.(id) } }} onDoubleClick={() => onShow([id])}>{url ? <img src={url} loading="lazy" /> : <Icon name="image" size={16} />}<span>{p?.publicId}</span></div>
         })}
       </div>
       {ids.length > 300 && <div className="muted" style={{ fontSize: 12 }}>…and {ids.length - 300} more</div>}
@@ -319,7 +357,9 @@ function Pair({ a, b, why }: { a?: PhotoRow; b?: PhotoRow; why: string }) {
   return <div className="pair">{img(a)}{img(b)}<span className="muted">{why}</span></div>
 }
 
-function History({ siteId, rows, reload }: { siteId: number; rows: HistoryRow[]; reload: () => void }) {
+function History({ siteId }: { siteId: number }) {
+  const rows = usePub((s) => s.hist)
+  const reload = usePub((s) => s.reload)
   const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
   const focus = useStore((s) => s.publishFocus)
   const rollback = async (to: string): Promise<void> => {
@@ -332,9 +372,8 @@ function History({ siteId, rows, reload }: { siteId: number; rows: HistoryRow[];
   }
   return (
     <>
-      <Splitter side="l" onDrag={() => {}} />
-      <div className="panel pub-hist">
-        <div className="sm-bar"><b style={{ fontSize: 13 }}>History</b><span className="grow" />{site.config.url && <button className="btn small" onClick={() => void call('openUrl', site.config.url)}><Icon name="globe" size={13} />Open site</button>}</div>
+      <div className="pub-hist">
+        <div className="sm-bar"><b style={{ fontSize: 13 }}>Past publishes</b><span className="grow" />{site.config.url && <button className="btn small" onClick={() => void call('openUrl', site.config.url)}><Icon name="globe" size={13} />Open site</button>}</div>
         <div className="sm-scroll">
           {!rows.length && <div className="muted" style={{ padding: 10, fontSize: 12.5 }}>No publishes yet.</div>}
           {rows.map((h) => (

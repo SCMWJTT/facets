@@ -24,7 +24,7 @@ export async function act(method: string, ...args: unknown[]): Promise<ActionRes
     const r = await call<ActionResult | null>(method, ...args)
     if (!r) return null
     if (r.delta) useStore.getState().applyDelta(r.delta)
-    useStore.getState().toast(r.message, r.ok ? 'ok' : 'warn')
+    useStore.getState().toast(r.message, r.ok ? 'ok' : 'warn', r.ok && !!r.delta?.canUndo)
     return r
   } catch (e) {
     useStore.getState().toast((e as Error).message, 'error')

@@ -594,14 +594,28 @@ export function publishBlock(p: PhotoRow): string | null {
   return null
 }
 
+/** Is the photo in a published Story of this Collection whose parent Stories are all published (0.9)? */
+export function inPublishedStory(s: Series, photoId: number): boolean {
+  const i = s.members.indexOf(photoId)
+  if (i < 0) return false
+  const by = new Map(s.parts.map((x) => [x.id, x]))
+  return (s.memberParts[i] ?? []).some((id) => {
+    let x = by.get(id)
+    while (x) { if (!x.published) return false; x = x.parentId !== null ? by.get(x.parentId) : undefined }
+    return true
+  })
+}
+
 export function siteState(p: PhotoRow, siteId: number, ctx: Pick<Ctx, 'series'>): SiteState {
+  // 0.9: only photos in a published Story (with every Story above it published) of a Public Collection ticked for the
+  // site are chosen. A photo's own tick (0.6–0.8) no longer sends it, so `direct` is shown only as a leftover.
   const direct = p.siteTicks.includes(siteId)
   const via: Series[] = []
   for (const id of p.series) {
     const x = ctx.series.get(id)
-    if (x && x.privacy === 'public' && x.sites.includes(siteId)) via.push(x)
+    if (x && x.privacy === 'public' && x.sites.includes(siteId) && inPublishedStory(x, p.id)) via.push(x)
   }
-  const chosen = direct || via.length > 0
+  const chosen = via.length > 0
   const live = p.sites.includes(siteId)
   const blocked = chosen ? publishBlock(p) : null
   return {

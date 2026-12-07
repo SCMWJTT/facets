@@ -5,6 +5,7 @@ import { seriesLabel } from '@shared/shortname'
 import { LOCATION_STATES } from '@shared/types'
 import { act, bridge, call } from '../api'
 import { useStore, THUMB_PRESETS, type Workspace } from '../store'
+import { INSPECTORS, tabsFor, toggleTab, type ModuleKey } from '../inspectors'
 import { loadLibrary } from '../App'
 import { visibleTrees } from '../logic'
 import { confirm, openMenuAt, type MenuItem } from './ui'
@@ -121,6 +122,19 @@ function viewMenu(): MenuItem[] {
     { sep: true },
     { label: 'Navigator', icon: check(s.ui.navOpen), onClick: () => s.setUi({ navOpen: !s.ui.navOpen }) },
     { label: 'Inspector', icon: check(s.ui.inspOpen), onClick: () => s.setUi({ inspOpen: !s.ui.inspOpen }) },
+    {
+      label: 'Inspectors',
+      sub: () => {
+        const mod = s.workspace as ModuleKey
+        const tabs = tabsFor(mod, s.ui.inspTabs)
+        return [
+          { head: 'Tabs in this module' },
+          ...INSPECTORS.map((i) => ({ label: i.label, icon: check(tabs.includes(i.key)), onClick: () => s.setUi({ inspTabs: toggleTab(mod, s.ui.inspTabs, i.key), inspOpen: true }) })),
+          { sep: true },
+          { label: 'Back to this module’s usual tabs', icon: 'reset', onClick: () => { const c = { ...s.ui.inspTabs }; delete c[mod]; s.setUi({ inspTabs: c }) } }
+        ]
+      }
+    },
     later('Palettes', 5, 'Ctrl+P'),
     { label: 'Filter columns', icon: check(s.ui.showFacets), key: 'F', onClick: () => s.setUi({ showFacets: !s.ui.showFacets }) },
     { sep: true },
@@ -130,7 +144,7 @@ function viewMenu(): MenuItem[] {
         { head: 'Presets' },
         ...Object.entries(THUMB_PRESETS).map(([k, p]) => ({ label: p.label, onClick: () => cmd.applyThumbPreset(k) })),
         { sep: true },
-        { label: 'Footer lines, icons and size…', icon: 'eye', onClick: () => s.openDialog('thumbs') }
+        { label: 'Settings › Thumbnails (each place its own)…', icon: 'eye', onClick: () => s.openDialog('settings', { tab: 'thumbs' }) }
       ]
     },
     { label: 'Icon legend', icon: 'info', onClick: () => s.openDialog('legend') },

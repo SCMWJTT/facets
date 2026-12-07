@@ -15,6 +15,8 @@ import { DRAG_TYPE } from './Navigator'
 import * as cmd from '../commands'
 import { useShown } from './StatusBar'
 import { EditTable } from './EditTable'
+import { PhotoTile, TILE_SIZES, tileHeight, useTileShared, rolesIn } from './Tile'
+import type { TileExtras } from '../tilemodel'
 
 type Visible = { list: PhotoRow[]; groups: Group[]; ctx: Ctx }
 
@@ -425,15 +427,16 @@ function moveFocus(e: React.KeyboardEvent, order: PhotoRow[], step: number): boo
 
 // ---------------------------------------------------------------- grid
 
-const SIZES = [118, 142, 170, 205, 250, 310, 390]
 
 type GridItem = { kind: 'head'; g: Group; closed: boolean } | { kind: 'row'; photos: PhotoRow[] }
 
 function Grid({ visible, inStrip = false }: { visible: Visible; inStrip?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(1000)
-  const ui = useStore((s) => s.ui)
+  const place = inStrip ? 'strip' : 'library'
+  const profile = useStore((s) => s.ui.tiles[place])
   const focusId = useStore((s) => s.focusId)
+  const shared = useTileShared()
   const [closed, setClosed] = useState<Set<string>>(new Set())
   useLayoutEffect(() => {
     const el = ref.current
@@ -444,12 +447,11 @@ function Grid({ visible, inStrip = false }: { visible: Visible; inStrip?: boolea
     return () => ro.disconnect()
   }, [])
 
-  const tileW = SIZES[ui.thumbSize] ?? 205
+  const tileW = TILE_SIZES[profile.size] ?? 205
   const cols = Math.max(1, Math.floor((width - 24) / tileW))
   const realW = Math.floor((width - 24) / cols)
   // The image area flexes; the footer has a fixed height for the chosen lines, so text is never pushed out.
-  const showMeta = Math.min(ui.footer.length || (ui.icons.includes('rating') ? 1 : 0), 3)
-  const tileH = Math.round(realW * 0.78) + (showMeta ? 8 + showMeta * 16 : 0)
+  const tileH = tileHeight(realW, profile)
   const grouped = visible.groups.length > 1 || (visible.groups[0]?.label ?? '') !== ''
 
   const items = useMemo(() => {
@@ -464,6 +466,11 @@ function Grid({ visible, inStrip = false }: { visible: Visible; inStrip?: boolea
   }, [visible.groups, cols, closed, grouped])
 
   const order = useMemo(() => items.flatMap((it) => (it.kind === 'row' ? it.photos : [])), [items])
+  // Roles (covers, Key, Featured) when a Collection is the Source.
+  const source = useStore((s) => s.source)
+  const allSeries = useStore((s) => s.series)
+  const srcSeries = source.kind === 'series' ? allSeries.find((x) => x.id === source.id) : undefined
+  const rolesFor = (p: PhotoRow): TileExtras['roles'] => (srcSeries ? rolesIn(p, srcSeries) : undefined)
 
   const v = useVirtualizer({
     count: items.length,
@@ -473,12 +480,14 @@ function Grid({ visible, inStrip = false }: { visible: Visible; inStrip?: boolea
   })
   useEffect(() => v.measure(), [tileH, v])
 
-  // Keep the focused photo in view when it moves by keyboard.
+  // Keep the focused photo in view when it moves by keyboard, and after a resize (0.9: resizing never loses your place).
   useEffect(() => {
-    if (focusId === null) return
-    const idx = items.findIndex((it) => it.kind === 'row' && it.photos.some((p) => p.id === focusId))
+    const s = useStore.getState()
+    const id = focusId ?? (s.selected.size ? [...s.selected][0] : null)
+    if (id === null) return
+    const idx = items.findIndex((it) => it.kind === 'row' && it.photos.some((p) => p.id === id))
     if (idx >= 0) v.scrollToIndex(idx, { align: 'auto' })
-  }, [focusId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focusId, cols, tileH]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ask for thumbnails of what is on screen first.
   const vitems = v.getVirtualItems()
@@ -506,12 +515,13 @@ function Grid({ visible, inStrip = false }: { visible: Visible; inStrip?: boolea
       if (!e.ctrlKey) return
       e.preventDefault()
       const s = useStore.getState()
-      const next = Math.max(0, Math.min(6, s.ui.thumbSize + (e.deltaY < 0 ? 1 : -1)))
-      if (next !== s.ui.thumbSize) s.setUi({ thumbSize: next })
+      const cur = s.ui.tiles[place].size
+      const next = Math.max(0, Math.min(6, cur + (e.deltaY < 0 ? 1 : -1)))
+      if (next !== cur) s.setTile(place, { size: next })
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [])
+  }, [place])
 
   return (
     <div className="viewport" ref={ref} tabIndex={0} onKeyDown={onKey}
@@ -532,39 +542,19 @@ function Grid({ visible, inStrip = false }: { visible: Visible; inStrip?: boolea
           }
           return (
             <div key={vi.key} className="grid-row" style={{ top: vi.start, height: tileH }}>
-              {it.photos.map((p) => <Tile key={p.id} p={p} w={realW} h={tileH} order={order} ctx={visible.ctx} />)}
+              {it.photos.map((p) => (
+                <PhotoTile key={p.id} p={p} w={realW} h={tileH} place={place} ctx={visible.ctx} extras={{ ...shared.extras(p), roles: rolesFor(p) }}
+                  dnd={{ draggable: true, onDragStart: (e) => startDrag(e, p.id) }}
+                  onMouseDown={(e) => { if (e.button === 0) clickSelect(e, p.id, order) }}
+                  onDoubleClick={() => { if (!inStrip) useStore.getState().set({ view: 'single' }) }}
+                  onContextMenu={(e) => contextMenu(e, p.id)} />
+              ))}
             </div>
           )
         })}
       </div>
     </div>
   )
-}
-
-function footerLine(p: PhotoRow, key: string, ctx: Ctx): { text: string; cls: string } {
-  switch (key) {
-    case 'title': return { text: p.title || 'Untitled', cls: 't1' + (p.title ? '' : ' muted') }
-    case 'publicId': return { text: p.publicId ?? p.rawKey, cls: 't2' }
-    case 'rawKey': return { text: p.rawKey + (p.variantNo ? ` · v${p.variantNo + 1}` : ''), cls: 't2' }
-    case 'date': return { text: fmtCaptured(p.captured), cls: 't2' }
-    case 'status': return { text: p.status, cls: 't2' }
-    case 'shoot': { const sh = p.shootId ? ctx.shoots.get(p.shootId) : null; return { text: sh ? `${sh.code} · ${sh.name}` : 'No Shoot', cls: 't2' } }
-    case 'series': { const se = p.series.map((id) => ctx.series.get(id)?.title).filter(Boolean); return { text: se.join(', ') || '—', cls: 't2' } }
-    case 'seriesLine': return { text: seriesLine(p, ctx), cls: 't2 serline' + (p.series.length ? '' : ' none') }
-    case 'camera': return { text: [p.focal ? `${p.focal} mm` : '', p.aperture ? `f/${p.aperture}` : '', p.shutter ? `${p.shutter} s` : '', p.iso ? `ISO ${p.iso}` : ''].filter(Boolean).join(' · ') || '—', cls: 't2' }
-  }
-  const tkey = key === 'location' ? 'location' : key.startsWith('h:') ? key.slice(2) : ''
-  const h = tkey ? ctx.hByKey.get(tkey) : undefined
-  const labels = h ? p.nodes.map((id) => ctx.nodeById.get(id)).filter((n) => n?.treeId === h.id).map((n) => n!.label) : []
-  return { text: labels.join(', ') || '—', cls: 't2' }
-}
-
-/** "Series: SER-12: Veg" for one Series, "Series: 12, 24" for several, "Series: None". */
-export function seriesLine(p: PhotoRow, ctx: Ctx): string {
-  const list = p.series.map((id) => ctx.series.get(id)).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => a.publicId.localeCompare(b.publicId))
-  if (!list.length) return 'Collection: None'
-  if (list.length === 1) return `Collection: ${seriesLabel(list[0])}`
-  return `Collection: ${list.map((x) => seriesNumber(x.publicId)).join(', ')}`
 }
 
 /** The glyph for one thumbnail icon, as drawn on the tile and in the icon bar. */
@@ -592,65 +582,6 @@ export function iconGlyph(key: string, p?: PhotoRow, ctx?: Ctx): { node: React.R
     case 'missing': return { node: <span className="missing-ring inline" />, cls: 'ring', title: p && ctx ? `Missing: ${missingRequired(p, ctx).join(', ')}` : help }
   }
   return { node: null, cls: '', title: '' }
-}
-
-/** Which display option (Thumbnail display dialog) switches each icon on. */
-const ICON_OPTION: Record<string, string> = { pos: 'position', nopos: 'position', locstate: 'position', place: 'place', shoot: 'shoot', priv: 'private', int: 'internal', people: 'people', var: 'variant', off: 'offline', web: 'published', missing: 'missing' }
-
-/** 0.7.0: one small solid circle per Working group the photo is in (up to four, then "+n"); hover for the names. */
-function GroupDots({ ids }: { ids: number[] }) {
-  const groups = useStore((s) => s.groups)
-  const list = ids.map((id) => groups.find((g) => g.id === id)).filter((g): g is NonNullable<typeof g> => !!g)
-  if (!list.length) return null
-  const title = 'Working groups: ' + list.map((g) => `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''}`).join(', ')
-  return (
-    <span className="gdots" title={title}>
-      {list.slice(0, 4).map((g) => <i key={g.id} style={{ color: colorOf(g) }} />)}
-      {list.length > 4 && <b>+{list.length - 4}</b>}
-    </span>
-  )
-}
-
-/** Status icons across the top-left of the image (requirements 23.5), always in the same order. Hover for the meaning. */
-function TileIcons({ p, ctx, icons }: { p: PhotoRow; ctx: Ctx; icons: string[] }) {
-  const out: React.ReactNode[] = []
-  let ring: React.ReactNode = null
-  for (const { key, bar } of TILE_ICONS) {
-    if (bar || key === 'series' || !icons.includes(ICON_OPTION[key]) || !iconHit(p, key, ctx)) continue
-    const g = iconGlyph(key, p, ctx)
-    if (key === 'missing') ring = <span key="m" className="missing-ring" title={g.title} />
-    else out.push(<span key={key} className={'badge ' + g.cls} title={g.title}>{g.node}</span>)
-  }
-  return <div className="badges">{out}{ring}</div>
-}
-
-/** Small indicators beside the stars' second line: keyword count, Sets and status. */
-function Indicators({ p, ctx }: { p: PhotoRow; ctx: Ctx }) {
-  const sets = useStore((s) => s.sets)
-  const source = useStore((s) => s.source)
-  const kw = p.nodes.filter((id) => ctx.hByKey.get('location')?.id !== ctx.nodeById.get(id)?.treeId).length
-  const inSets = p.sets.map((id) => sets.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x)
-  const activeSet = source.kind === 'set' && p.sets.includes(source.id)
-  const openKeywords = (e: React.MouseEvent): void => {
-    e.stopPropagation()
-    const s = useStore.getState()
-    if (!s.selected.has(p.id)) s.select([p.id], p.id)
-    s.setUi({ inspOpen: true, inspTab: 'details' })
-    s.set({ inspFocus: 'keywords' })
-  }
-  const statusTitle: Record<string, string> = { draft: 'Draft', ready: 'Ready to publish', published: 'Published', withdrawn: 'Withdrawn' }
-  return (
-    <div className="indic" onMouseDown={(e) => e.stopPropagation()}>
-      <button className={'kwc' + (kw ? '' : ' zero')} title={`${kw} keyword${kw === 1 ? '' : 's'} (not counting Location). Click to see them in Details.`} onClick={openKeywords}>{kw}</button>
-      {inSets.length > 0 && (
-        <button className={'setc' + (activeSet ? ' on' : '')} title={`In ${inSets.length} Set${inSets.length === 1 ? '' : 's'}: ${inSets.map((x) => x.name).join(', ')}${activeSet ? ' (including the Set you are viewing)' : ''}`}
-          onClick={(e) => { e.stopPropagation(); openMenu(e, [{ head: 'Show a Set' }, ...inSets.map((x) => ({ label: x.name, onClick: () => useStore.getState().setSource({ kind: 'set', id: x.id }) }))]) }}>
-          <Icon name="set" size={10} />{inSets.length}
-        </button>
-      )}
-      <span className={'stdot ' + p.status} title={`Status: ${statusTitle[p.status] ?? p.status}`} />
-    </div>
-  )
 }
 
 /** A row of every thumbnail icon with its meaning and how many photos in view carry it. Click to show only those photos. */
@@ -692,54 +623,6 @@ function IconBar({ visible }: { visible: Visible }) {
     </div>
   )
 }
-
-const Tile = memo(function Tile({ p, w, h, order, ctx }: { p: PhotoRow; w: number; h: number; order: PhotoRow[]; ctx: Ctx }) {
-  const selected = useStore((s) => s.selected.has(p.id))
-  const focus = useStore((s) => s.focusId === p.id)
-  const footer = useStore((s) => s.ui.footer)
-  const icons = useStore((s) => s.ui.icons)
-  const [loaded, setLoaded] = useState(false)
-  const url = thumbUrl(p.id, p.thumbVer)
-  const lines = footer.slice(0, 3).map((k) => footerLine(p, k, ctx))
-  // Stars sit at the right of the first footer line, so they line up on every tile.
-  const stars = icons.includes('rating') ? (
-    <div className={'stars' + (p.rating ? ' has' : '')} onMouseDown={(e) => e.stopPropagation()}>
-      <Stars value={p.rating} size={11} onChange={(n) => {
-        const s = useStore.getState()
-        const ids = s.selected.has(p.id) ? [...s.selected] : [p.id]
-        void act('editFields', ids, [{ field: 'rating', value: n }], `Rating ${n}`)
-      }} />
-    </div>
-  ) : null
-  return (
-    <div className={'tile' + (selected ? ' sel' : '') + (focus ? ' focus' : '')} style={{ width: w, height: h }}
-      draggable onDragStart={(e) => startDrag(e, p.id)}
-      onMouseDown={(e) => { if (e.button === 0) clickSelect(e, p.id, order) }}
-      onDoubleClick={() => useStore.getState().set({ view: 'single' })}
-      onContextMenu={(e) => contextMenu(e, p.id)}>
-      <div className="tile-in">
-        <div className="img">
-          {url ? <img src={url} className={loaded ? 'ok' : ''} onLoad={() => setLoaded(true)} draggable={false} alt="" /> : <div className="ph" />}
-          <TileIcons p={p} ctx={ctx} icons={icons} />
-          {p.groups.length > 0 && <GroupDots ids={p.groups} />}
-        </div>
-        {(lines.length > 0 || stars) && (
-          <div className="meta">
-            <div className="row1">
-              {lines[0] ? <div className={lines[0].cls}>{lines[0].text}</div> : <div />}
-              {stars}
-            </div>
-            <div className="row1">
-              {lines[1] ? <div className={lines[1].cls}>{lines[1].text}</div> : <div />}
-              <Indicators p={p} ctx={ctx} />
-            </div>
-            {lines.slice(2, 3).map((l, i) => <div key={i} className={l.cls}>{l.text}</div>)}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-})
 
 // ---------------------------------------------------------------- table
 

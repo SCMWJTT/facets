@@ -120,6 +120,20 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.9.0: the new screens
+
+0.9.0 keeps everything 0.9.0-a changed below the screens and re-arranges the screens. Every module now has the same three parts: **choose on the left, work in the middle, edit on the right**, with a useful status bar underneath.
+
+- **Thumbnails, your way, per place.** **Settings › Thumbnails** chooses what thumbnails show in the Library, the Collections module, the single-view strip and the Map strip, each on its own: icons, up to four footer lines, roles, size and a hover card. Start from a preset (Clean, Cataloguing, Locating, Editorial, Publishing, Everything) and change anything. The Collections module starts without Working-group marks. Hover a thumbnail to see everything it does not show.
+- **The right-hand panel** is now small separate tabs, each doing one job: Describe, Keywords, Locate, Collection, Shoot, Websites, Writers, Camera, History, Preview (plus Keyword in Hierarchies, Publish item in Publish and ID record in the Registry). Press **+** (or View › Inspectors) to choose which tabs a module shows; each module remembers its own.
+- **Collections module.** On the left, each Collection opens into "Not in a Story" and its Story tree, with each Story's Facet, publish state, Feature mark and a coloured dot for its text (orange needs text, blue requested, pink to review, green done). Click a Collection to see "Not in a Story" and every Story as sections; click a Story to see just it. **Drag photos to move them, hold Ctrl to copy, Alt to choose on release**; the badge says "Move 12" or "Copy 12". Ctrl+X or Ctrl+C, click a section, Ctrl+V works too. Drag Stories on the left to reorder or nest them.
+- **One right-click menu for photos everywhere**, at most eight items: what fits the place you are in first, then Add to, Describe and classify, Websites, Editorial request, Remember this selection and File.
+- **Selections are not lost.** The bottom-left corner shows "24 selected ▾": click it for your last five selections (pin ★ the ones to keep, Save as Set). **Ctrl+Alt+Z** brings back the previous selection.
+- **Status bar.** What is shown, what the right-hand panel is editing, one fact about the module, and your **last action with Undo** (click it for the last ten). Confirmations no longer pop up; warnings and errors still do.
+- **Maps.** Copy a position in Google Maps (right-click a spot, click the numbers, or copy a link) and press **Paste position** (or Ctrl+V on the Map): the selected photos go there. A **search box** on both maps finds your own places, Collections and Stories, and on Enter places on OpenStreetMap; pick one, then *Place selection here* or *Make a Location entry here*.
+- **Websites.** Photos go to a website only through published Stories, so photos and Sets no longer have their own website ticks; the Websites tab says whether each photo **will publish**, and can clear old ticks.
+- **Hierarchies, Editorial, Publish, Registry** follow the same layout: Hierarchies shows the keyword you choose in the middle (its sub-keywords, the Stories using it and its photos); Publish keeps past publishes on the left and explains any item you click on the right, with a link to fix it; the Registry shows an ID's record on the right.
+
 ## Version 0.9.0-a (pre-release): Collections and Stories
 
 A first build of 0.9 for a **rough check only**: everything below the screens has changed; the screens themselves are re-arranged in 0.9.0.

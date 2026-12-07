@@ -7,7 +7,8 @@ import { act, call, thumbUrl } from '../api'
 import { useStore } from '../store'
 import { fmtCaptured, pathLabel, useCtx, visibleTrees, type Ctx } from '../logic'
 import { Icon, facetColor, treeIcon } from './Icon'
-import { Stars, confirm } from './ui'
+import { Stars, confirm, openMenu } from './ui'
+import { INSPECTORS, tabsFor, toggleTab, moveTab, type InspectorKey, type ModuleKey } from '../inspectors'
 import { openPicker } from './NodePicker'
 import { MapPanel, distanceM } from './MapPanel'
 import { PartEditor, PhotoSeriesTab, SeriesEditor } from './SeriesEditor'
@@ -20,23 +21,43 @@ function shared<T>(photos: PhotoRow[], get: (p: PhotoRow) => T): { value: T | nu
   return { value: first, mixed: false }
 }
 
-/** The right-hand panel. In the Series module (`seriesModule` = the Series shown) its Series tab edits the Series or the
- *  Part in focus in the Structure, and the other tabs act on the photos selected in the grid (0.7.0). */
-export function Inspector({ seriesModule }: { seriesModule?: number | null } = {}) {
+/**
+ * The right-hand panel (0.9, Overhaul 2 §5): small separate tabs, each doing one job; each module remembers its own
+ * tabs and order (+ menu, View › Inspectors). In the Collections module (`seriesModule` = the Collection shown) the
+ * Collection tab edits the Collection or the Story in focus; the other tabs act on the photos selected. Modules with
+ * their own objects (Hierarchies, Publish, Registry) pass the bodies of their own tabs in `custom`.
+ */
+export function Inspector({ seriesModule, custom }: { seriesModule?: number | null; custom?: Partial<Record<InspectorKey, React.ReactNode>> } = {}) {
   const inModule = seriesModule !== undefined
   const selected = useStore((s) => s.selected)
   const byId = useStore((s) => s.byId)
-  const tab = useStore((s) => s.ui.inspTab)
+  const workspace = useStore((s) => s.workspace) as ModuleKey
+  const chosen = useStore((s) => s.ui.inspTabs)
+  const curByModule = useStore((s) => s.ui.inspCur)
   const wide = useStore((s) => s.ui.inspWidth > 620)
-  const showPreview = useStore((s) => s.ui.showPreview)
   const setUi = useStore((s) => s.setUi)
   const ctx = useCtx()
   const photos = useMemo(() => [...selected].map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p), [selected, byId])
   const active = useActiveSeries(photos)
   const seriesId = inModule ? seriesModule : active
 
-  const tabs = [['details', 'Details'], ['locate', 'Locate'], ['shoot', 'Shoot'], ['series', 'Collection']]
-  const cur = tabs.some(([k]) => k === tab) ? tab : 'details'
+  const tabs = tabsFor(workspace, chosen)
+  const cur = tabs.includes(curByModule[workspace] as InspectorKey) ? (curByModule[workspace] as InspectorKey) : tabs[0]
+  const choose = (k: InspectorKey): void => setUi({ inspCur: { ...curByModule, [workspace]: k } })
+  const tabMenu = (e: React.MouseEvent): void => {
+    openMenu(e, [
+      { head: 'Inspectors in this module' },
+      ...INSPECTORS.map((i) => ({
+        label: `${tabs.includes(i.key) ? '✓ ' : '\u2003'}${i.label}`,
+        onClick: () => setUi({ inspTabs: toggleTab(workspace, chosen, i.key) })
+      })),
+      { sep: true },
+      { label: 'Move this tab left', icon: 'left', onClick: () => setUi({ inspTabs: moveTab(workspace, chosen, cur, -1) }) },
+      { label: 'Move this tab right', icon: 'right', onClick: () => setUi({ inspTabs: moveTab(workspace, chosen, cur, 1) }) },
+      { label: 'Back to this module’s usual tabs', icon: 'reset', onClick: () => { const c = { ...chosen }; delete c[workspace]; setUi({ inspTabs: c }) } }
+    ])
+  }
+  const photoTab = INSPECTORS.find((i) => i.key === cur)?.works.startsWith('photos') && !(cur === 'collection')
   const empty = (
     <div className="insp-body" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center' }}>
       <div className="muted" style={{ maxWidth: 230 }}>
@@ -45,33 +66,71 @@ export function Inspector({ seriesModule }: { seriesModule?: number | null } = {
       </div>
     </div>
   )
-  // With nothing selected, the Series tab can still edit the Series being shown.
-  if (!inModule && !photos.length && !(cur === 'series' && seriesId !== null)) return empty
+  const body = (): React.ReactNode => {
+    if (custom && cur in custom) return custom[cur]
+    if (cur === 'collection') return inModule ? <SeriesFocusTab seriesId={seriesId} /> : photos.length || seriesId !== null ? <PhotoSeriesTab photos={photos} seriesId={seriesId} /> : null
+    if (cur === 'keyword' || cur === 'publishItem' || cur === 'idRecord') return <div className="muted">This Inspector works in its own module ({cur === 'keyword' ? 'Hierarchies' : cur === 'publishItem' ? 'Publish' : 'Registry'}).</div>
+    if (!photos.length) return null
+    switch (cur) {
+      case 'describe': return <Describe photos={photos} />
+      case 'keywords': return <KeywordsTab photos={photos} ctx={ctx} />
+      case 'locate': return <Locate photos={photos} ctx={ctx} />
+      case 'shoot': return <ShootTab photos={photos} ctx={ctx} />
+      case 'websites': return <PhotoWebsites photos={photos} ctx={ctx} />
+      case 'writers': return <ForWriters photos={photos} ctx={ctx} />
+      case 'camera': return <Camera photos={photos} />
+      case 'history': return <History photos={photos} />
+      case 'preview': return <BigPreview photos={photos} />
+    }
+    return null
+  }
+  const content = body()
   return (
     <>
-      <div className={'target-strip ' + (cur === 'series' ? 'series plain' : 'photos')}>
-        {cur === 'series'
-          ? <span><Icon name="series" size={12} /> {inModule ? <ModuleTarget /> : seriesId !== null ? 'Editing the whole Collection' : 'Collection'}{photos.length ? ` · ${photos.length.toLocaleString()} photo${photos.length === 1 ? '' : 's'} selected` : ''}</span>
-          : <>Editing {photos.length === 1 ? '1 photo' : `${photos.length.toLocaleString()} photos`}</>}
-      </div>
-      {photos.length > 0 && !(cur === 'details' && showPreview) && <Head photos={photos} />}
-      <div className="insp-tabs">
-        {tabs.map(([k, l]) => (
-          <button key={k} className={cur === k ? 'on' : ''} onClick={() => setUi({ inspTab: k })}>{l}</button>
+      <div className="insp-tabs small">
+        {tabs.map((k) => (
+          <button key={k} className={cur === k ? 'on' : ''} onClick={() => choose(k)} onContextMenu={(e) => { choose(k); tabMenu(e) }}>{INSPECTORS.find((i) => i.key === k)?.label}</button>
         ))}
+        <button className="iconbtn small" title="Show or hide Inspectors in this module" onClick={tabMenu}><Icon name="plus" size={12} /></button>
         <span className="grow" />
-        {cur === 'details' && <button className={'iconbtn small' + (showPreview ? ' on' : '')} title={showPreview ? 'Hide the large preview' : 'Show a large preview of the selected photos'} onClick={() => setUi({ showPreview: !showPreview })}><Icon name="image" size={13} /></button>}
         <button className="iconbtn small" title={wide ? 'Make the panel narrower' : 'Widen the panel'} onClick={() => setUi({ inspWidth: wide ? 340 : Math.round(window.innerWidth * 0.5) })}><Icon name={wide ? 'right' : 'left'} size={13} /></button>
       </div>
-      {cur === 'details' && showPreview && photos.length > 0 && <BigPreview photos={photos} />}
-      {!photos.length && cur !== 'series' ? empty : (
-        <div className={'insp-body' + (wide && cur === 'details' ? ' two-col' : '')} key={cur}>
-          {cur === 'details' && <Details photos={photos} ctx={ctx} />}
-          {cur === 'locate' && <Locate photos={photos} ctx={ctx} />}
-          {cur === 'shoot' && <ShootTab photos={photos} ctx={ctx} />}
-          {cur === 'series' && (inModule ? <SeriesFocusTab seriesId={seriesId} /> : <PhotoSeriesTab photos={photos} seriesId={seriesId} />)}
+      {photoTab && photos.length > 0 && cur !== 'preview' && <Head photos={photos} />}
+      {content === null ? empty : (
+        <div className={'insp-body' + (wide && cur === 'describe' ? ' two-col' : '')} key={cur}>
+          {content}
         </div>
       )}
+    </>
+  )
+}
+
+/** Keywords (0.9): quick keywords and the Facet trees; the tile's keyword count opens it. */
+function KeywordsTab({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
+  const focus = useStore((s) => s.inspFocus)
+  useEffect(() => { if (focus === 'keywords') useStore.getState().set({ inspFocus: null }) }, [focus])
+  return (
+    <>
+      <QuickKeywords photos={photos} />
+      <Classify photos={photos} ctx={ctx} />
+    </>
+  )
+}
+
+/** Camera (0.9): what the camera and the file say, read only. */
+function Camera({ photos }: { photos: PhotoRow[] }) {
+  const p = photos[0]
+  const rows: [string, string][] = [
+    ['Camera', p.cameraBody || '—'], ['Lens', p.lens || '—'],
+    ['Exposure', [p.focal ? `${p.focal} mm` : '', p.aperture ? `f/${p.aperture}` : '', p.shutter ? `${p.shutter} s` : '', p.iso ? `ISO ${p.iso}` : ''].filter(Boolean).join(' · ') || '—'],
+    ['Size', p.width ? `${p.width} × ${p.height} pixels` : '—'], ['Taken', fmtCaptured(p.captured) || '—'], ['Imported', new Date(p.importedAt).toLocaleString()],
+    ['Raw key', p.rawKey + (p.variantNo ? ` (variant ${p.variantNo + 1})` : '')], ['File', p.filePath + (p.fileOffline ? ' (offline)' : '')]
+  ]
+  return (
+    <>
+      {photos.length > 1 && <div className="muted">Showing the first of {photos.length} selected photos.</div>}
+      <div className="kv">{rows.flatMap(([k, v]) => [<div key={k} className="k">{k}</div>, <div key={k + 'v'} className="v mono">{v}</div>])}</div>
+      <button className="btn small ghost" style={{ alignSelf: 'flex-start' }} onClick={() => void call('revealFile', p.filePath)}><Icon name="folder" size={13} />Show in Explorer</button>
     </>
   )
 }
@@ -178,34 +237,6 @@ function Head({ photos }: { photos: PhotoRow[] }) {
         <div className="s">{many ? 'Changes apply to all selected' : p.publicId ?? p.rawKey}</div>
       </div>
     </div>
-  )
-}
-
-// ---------------------------------------------------------------- Details (Describe and Classify together)
-
-function Details({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
-  const focus = useStore((s) => s.inspFocus)
-  const kw = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (focus === 'keywords' && kw.current) {
-      kw.current.scrollIntoView({ block: 'start', behavior: 'smooth' })
-      useStore.getState().set({ inspFocus: null })
-    }
-  }, [focus])
-  return (
-    <>
-      <div className="dcol">
-        <div className="sec-title">Describe</div>
-        <Describe photos={photos} />
-        <PhotoWebsites photos={photos} ctx={ctx} />
-      </div>
-      <div className="dcol" ref={kw}>
-        <div className="sec-title">Keywords</div>
-        <QuickKeywords photos={photos} />
-        <Classify photos={photos} ctx={ctx} />
-        <ForWriters photos={photos} ctx={ctx} />
-      </div>
-    </>
   )
 }
 
@@ -512,7 +543,6 @@ function Classify({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
 
 // ---------------------------------------------------------------- Locate
 
-let positionClipboard: { lat: number; lon: number; elevation: number | null } | null = null
 
 /** In the Map module the map is already on screen, so the Locate tab shows the photo instead. */
 function Preview({ photos }: { photos: PhotoRow[] }) {
@@ -551,12 +581,8 @@ function Locate({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
   const locH = ctx.trees.find((h) => h.hasPosition)
 
   const applyCoords = (): void => {
-    const m = coords.match(/(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)/)
-    if (!m) return useStore.getState().toast('Type latitude, longitude — for example 10.652, -61.441', 'warn')
-    const la = Number(m[1])
-    const lo = Number(m[2])
-    if (Math.abs(la) > 90 || Math.abs(lo) > 180) return useStore.getState().toast('Those numbers are outside the map', 'warn')
-    void act('setPosition', ids, la, lo)
+    if (!coords.trim()) return
+    void cmd.pastePosition(ids, coords)
   }
 
   // Nearest Location entry that carries a position (a suggestion only).
@@ -598,13 +624,10 @@ function Locate({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
         </div>
         <div className="row" style={{ marginTop: 6 }}>
           <button className="btn small ghost" disabled={photos.length !== 1 || photos[0].lat === null}
-            onClick={() => { const p = photos[0]; positionClipboard = { lat: p.lat!, lon: p.lon!, elevation: p.elevation }; useStore.getState().toast('Position copied') }}>
+            onClick={() => cmd.copyPosition(photos[0])}>
             <Icon name="copy" size={13} />Copy position
           </button>
-          <button className="btn small ghost" onClick={() => {
-            if (!positionClipboard) return useStore.getState().toast('Copy a position first', 'warn')
-            void act('setPosition', ids, positionClipboard.lat, positionClipboard.lon)
-          }}><Icon name="paste" size={13} />Paste position</button>
+          <button className="btn small ghost" title="Paste a position copied from Google Maps (numbers, a link, or degrees-minutes-seconds), or one copied here. Ctrl+V on the Map does the same." onClick={() => void cmd.pastePosition(ids)}><Icon name="paste" size={13} />Paste position</button>
           <span className="grow" />
           <button className="btn small ghost" disabled={lat.value === null && !lat.mixed} onClick={() => void act('setPosition', ids, null, null)}>Clear</button>
         </div>

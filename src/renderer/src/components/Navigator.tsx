@@ -427,10 +427,10 @@ function setMenu(s: { id: number; name: string; kind: string; archived: boolean 
     },
     { sep: true },
     { label: 'Rename…', onClick: async () => { const n = await prompt('Rename set', s.name); if (n) void act('renameSet', s.id, n) } },
+    { label: 'Remember as selection', icon: 'history', onClick: () => { const list = useStore.getState().photos.filter((p) => p.sets.includes(s.id)).map((p) => p.id); useStore.getState().select(list); useStore.getState().remember(true) } },
     { label: 'Duplicate…', icon: 'copy', onClick: async () => { const n = await prompt('Name of the copy', `${s.name} (copy)`); if (n) void act('duplicateSet', s.id, n) } },
     { label: 'Archive', onClick: () => void act('archiveSet', s.id, true) },
     { label: 'Remove set', icon: 'trash', onClick: async () => { if (await confirm(`Remove the set "${s.name}"?`, 'The photos themselves are not affected.', 'Remove', true)) void act('deleteSet', s.id) } },
-    ...cmd.setSitesMenu(s.id)
   ]
 }
 
@@ -477,6 +477,7 @@ function groupNavMenu(g: WorkingGroup): MenuItem[] {
           : [{ label: 'No Collections yet', disabled: true }]
       }
     },
+    { label: 'Remember as selection', icon: 'history', disabled: g.ids.length < 2, onClick: () => { useStore.getState().select(g.ids); useStore.getState().remember(true) } },
     { label: 'Rename…', icon: 'pencil', onClick: () => void cmd.renameGroup(g.code) },
     { label: 'Colour', sub: () => GROUP_PALETTE.map((c, i) => ({ label: `${i === g.color ? '● ' : ''}Colour ${i + 1}`, icon: 'dot:' + c, onClick: () => void act('updateGroup', g.id, { color: i }) })) },
     { sep: true },

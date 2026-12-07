@@ -6,7 +6,7 @@ import type { OverlapWarning, PhotoRow, Series, SeriesPart } from '@shared/types
 import { PART_MAX_DEPTH } from '@shared/types'
 import { act, call, thumbUrl } from '../api'
 import { useStore } from '../store'
-import { fmtCaptured, notInPart, partPath, partsOfPhoto, pathLabel, useCtx, visibleTrees, type Ctx } from '../logic'
+import { fmtCaptured, notInPart, partPath, partPhotos, partsOfPhoto, pathLabel, useCtx, visibleTrees, type Ctx } from '../logic'
 import { Icon, facetColor, treeIcon } from './Icon'
 import { openPicker } from './NodePicker'
 import { Commit } from './Inspector'
@@ -279,6 +279,12 @@ function Members({ s, members, ctx }: { s: Series; members: PhotoRow[]; ctx: Ctx
 // ---------------------------------------------------------------- Parts (0.7.0)
 
 /** The Part editor (Series module › Series tab, when a Part is in focus in the Structure). */
+/** Feature note (0.9): a note on one photo for this Feature Story only; sent to writers, never on the photo itself. */
+function FeatureNote({ s, part, ids }: { s: Series; part: SeriesPart; ids: number[] }) {
+  if (ids.length !== 1) return <div className="muted" style={{ fontSize: 12 }}>Select one photo of this Feature Story to write its Feature note (for writers only).</div>
+  return <Commit key={ids[0]} label="Feature note on the selected photo (this Feature only, sent to writers)" value={part.featureNotes[ids[0]] ?? ''} multiline rows={2} onCommit={(v) => void act('setFeatureNote', s.id, part.id, ids[0], v)} />
+}
+
 export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
   const byId = useStore((st) => st.byId)
   const selected = useStore((st) => st.selected)
@@ -311,6 +317,7 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
       </div>
       <Commit label="Name" value={part.name} onCommit={(v) => { if (v.trim()) void act('updateSeriesPart', s.id, part.id, { name: v }) }} />
       <StoryPublish s={s} part={part} />
+      {part.kind === 'feature' && <FeatureNote s={s} part={part} ids={selInSeries.filter((id) => partPhotos(s, part.id, true).includes(id))} />}
       <div className="hsec">
         <div className="hname">Cover <span className="meta">required to publish; shown for this Story on the website and the Atlas</span></div>
         <div className="row" style={{ gap: 10, alignItems: 'center' }}>
@@ -603,7 +610,9 @@ function StoryPublish({ s, part }: { s: Series; part: SeriesPart }) {
       </div>
       {!colLive && <div className="muted" style={{ fontSize: 12 }}>The Collection is not ticked for a website yet, so its Stories cannot publish.</div>}
       {part.published && parentUnpublished && <div className="warnline"><Icon name="alert" size={12} /> The Story above this one is not published, so this one will not publish either.</div>}
-      <div className="muted mono" style={{ fontSize: 11, marginTop: 4 }}>web name: {part.slug}{part.slugFrozen ? ' (frozen: it has been on the site)' : ' (follows the name until first published)'}</div>
+      {part.slugFrozen || part.kind === 'feature'
+        ? <div className="muted mono" style={{ fontSize: 11, marginTop: 4 }}>web name: {part.slug}{part.slugFrozen ? ' (frozen: it has been on the site)' : ' (set in the Feature article below)'}</div>
+        : <Commit label="Web name (follows the name until you change it or it is first published)" value={part.slug} mono onCommit={(v) => { if (v.trim() && v.trim() !== part.slug) void act('updateSeriesPart', s.id, part.id, { slug: v }) }} />}
     </div>
   )
 }

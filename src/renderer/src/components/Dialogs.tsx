@@ -7,7 +7,10 @@ import { useStore, EMPTY_FILTERS } from '../store'
 import { loadLibrary } from '../App'
 import { Dialog, confirm } from './ui'
 import { FacetsMark, Icon } from './Icon'
-import { useStore as useAppStore, FOOTER_OPTIONS, ICON_OPTIONS, THUMB_PRESETS } from '../store'
+import { useStore as useAppStore } from '../store'
+import { TILE_ITEMS, PLACES, PRESETS, FOOTER_MAX, type Place } from '../tiles'
+import { PhotoTile, TILE_SIZES, tileHeight, useTileShared } from './Tile'
+import { useCtx } from '../logic'
 import type { AppInfo } from '@shared/types'
 import { visibleTrees } from '../logic'
 import * as cmd from '../commands'
@@ -34,7 +37,7 @@ export function Dialogs() {
     case 'pastePreview': return <PastePreviewDialog close={close} plan={d.props!.plan as never} />
     case 'reread': return <D2.RereadDialog close={close} ids={d.props!.ids as number[]} />
     case 'legend': return <IconLegendDialog close={close} />
-    case 'thumbs': return <ThumbsDialog close={close} />
+    case 'thumbs': return <SettingsDialog close={close} initialTab="thumbs" />
     case 'siteGuide': return <SiteGuideDialog close={close} />
     case 'deliveryCheck': return <DeliveryCheckDialog close={close} report={d.props!.report as never} />
     case 'glossary': return <GlossaryDialog close={close} />
@@ -343,7 +346,7 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
     const r = await act('saveSettings', s)
     if (r?.ok) close()
   }
-  const tabs = [['appearance', 'Appearance'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['editorial', 'Editorial'], ['sites', 'Sites'], ['library', 'Library'], ['keys', 'Shortcuts']]
+  const tabs = [['appearance', 'Appearance'], ['thumbs', 'Thumbnails'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['editorial', 'Editorial'], ['sites', 'Sites'], ['library', 'Library'], ['keys', 'Shortcuts']]
   return (
     <Dialog title="Settings" wide className="settings" onClose={close}
       foot={<><span className="left muted" style={{ fontSize: 12 }}>Facets {version} · {tab === 'sites' ? 'Site fields save as you leave them (the site key is fixed after the first publish); keys save with their own button' : 'Appearance applies at once on this computer; the other tabs are stored in the library when you press Save'}</span><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
@@ -353,6 +356,7 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
       </div>
       <div className="set-page">
       {tab === 'appearance' && <AppearancePage />}
+      {tab === 'thumbs' && <ThumbsPage />}
       {tab === 'sites' && <SitesPage />}
       {tab === 'keys' && <ShortcutRows />}
       {tab === 'files' && (
@@ -503,9 +507,8 @@ function AppearancePage() {
       <div><div className="label">Large preview at the top of Details</div>{seg(ui.showPreview ? 'on' : 'off', [['on', 'Show'], ['off', 'Hide']], (v) => setUi({ showPreview: v === 'on' }))}
         <div className="muted" style={{ fontSize: 12, marginTop: 5 }}>Drag its bottom edge to change the height. Left and right arrows step through the selected photos.</div></div>
       <div><div className="label">Icon bar above the grid</div>{seg(ui.iconBar ? 'on' : 'off', [['on', 'Show'], ['off', 'Hide']], (v) => setUi({ iconBar: v === 'on' }))}</div>
-      <div><div className="label">Thumbnail size</div><input className="slider" type="range" min={0} max={6} value={ui.thumbSize} onChange={(e) => setUi({ thumbSize: Number(e.target.value) })} /></div>
+      <div className="muted" style={{ fontSize: 12 }}>What thumbnails show, and their size, is chosen per place in <button className="linkbtn" onClick={() => open('settings', { tab: 'thumbs' })}>Settings › Thumbnails</button>.</div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn small ghost" onClick={() => open('thumbs')}><Icon name="eye" size={13} />Thumbnail footer lines and icons…</button>
         <button className="btn small ghost" onClick={() => setUi({ colWidths: {} })}>Reset table column widths</button>
         <button className="btn small ghost" onClick={() => setUi({ seriesListW: 380, seriesPhotosW: 520, inspWidth: 340, navWidth: 260, previewH: 240 })}>Reset panel sizes</button>
       </div>
@@ -530,6 +533,9 @@ function ShortcutRows() {
     ['Click, Shift-click, Ctrl-click', 'Select, select a range, add or remove'],
     ['Ctrl+A / Ctrl+D', 'Select all shown / select none'],
     ['Ctrl+Shift+I', 'Select inverse: everything shown that is not selected'],
+    ['Ctrl+Alt+Z', 'Bring back the previous selection (recent selections: click “selected ▾” at the bottom left)'],
+    ['Ctrl+V (Map)', 'Place the selected photos at a position copied from Google Maps'],
+    ['Ctrl+X / Ctrl+C, Ctrl+V (Collections)', 'Cut or copy photos, click a section, paste: move or copy them into it'],
     ['0 – 5', 'Set the rating'],
     ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
     ['Ctrl+Shift+C / Ctrl+Shift+V', 'Copy fields / paste fields'],
@@ -595,86 +601,94 @@ function AboutDialog({ close, licences }: { close: () => void; licences: boolean
 
 // ---------------------------------------------------------------- icon legend
 
-export const ICON_LEGEND: { icon: React.ReactNode; name: string; meaning: string }[] = [
-  { icon: <Icon name="pinFill" size={12} fill stroke={0} />, name: 'Pin (filled)', meaning: 'Has a position' },
-  { icon: <span style={{ color: 'var(--warn)', display: 'grid' }}><Icon name="pinOff" size={12} /></span>, name: 'Pin (crossed)', meaning: 'No position and no location state set' },
-  { icon: <Icon name="pin" size={12} />, name: 'Pin (hollow)', meaning: 'Location intentionally unknown, hidden or not retained' },
-  { icon: <Icon name="placeTick" size={12} />, name: 'Place label tick', meaning: 'Has a Location entry' },
-  { icon: <span className="mono" style={{ color: 'var(--accent2)', fontSize: 10 }}>ASHW</span>, name: 'Shoot code', meaning: 'In a Shoot' },
-  { icon: <span style={{ color: 'var(--f-activity)', display: 'grid' }}><Icon name="activity" size={12} /></span>, name: 'Facet icon (tinted)', meaning: "In a Collection; shows that Collection's Primary Facet. A number appears if it is in several" },
-  { icon: <span style={{ color: 'var(--d-private)', display: 'grid' }}><Icon name="lock" size={12} /></span>, name: 'Lock (red)', meaning: 'Private: the photo, its Shoot or a Private Collection' },
-  { icon: <Icon name="tag" size={12} dash />, name: 'Dashed tag', meaning: 'Has Internal or unreviewed tags' },
-  { icon: <Icon name="sparkle" size={12} />, name: 'Sparkle', meaning: 'AI proposals pending review' },
-  { icon: <Icon name="people" size={12} />, name: 'People', meaning: 'Shows identifiable people' },
-  { icon: <span style={{ color: 'var(--accent2)', fontSize: 10.5 }}>v2</span>, name: 'v2', meaning: 'Variant (another edit of the same RAW)' },
-  { icon: <span style={{ color: 'var(--bad)', display: 'grid' }}><Icon name="offline" size={12} /></span>, name: 'Offline', meaning: 'File offline (drive not connected); the cached thumbnail is shown' },
-  { icon: <span className="missing-ring" style={{ display: 'inline-block', margin: 0 }} />, name: 'Dot ring (amber)', meaning: 'Missing required fields; the tooltip lists them' },
-  { icon: <span style={{ color: 'var(--ok)', display: 'grid' }}><Icon name="globeTick" size={12} /></span>, name: 'Globe', meaning: 'Published to at least one site' },
-  { icon: <span style={{ color: 'var(--warn)', display: 'grid' }}><Icon name="pencil" size={12} /></span>, name: 'Pencil', meaning: 'Changed since export' }
-]
-
+/** The icon legend (0.9): built from the same list as Settings › Thumbnails, grouped as there. */
 function IconLegendDialog({ close }: { close: () => void }) {
+  const zones: [string, string][] = [['icons', 'Top left of the image'], ['corner', 'Top right'], ['roles', 'Bottom right: roles in the Collection or Story in view'], ['footer', 'Footer lines (up to four)'], ['indicators', 'Right of the footer']]
   return (
-    <Dialog title="Icon legend" wide onClose={close} sub="What the small icons on thumbnails mean. Each can be switched on or off in View › Thumbnails. Hover any icon on a thumbnail for details."
-      foot={<><button className="btn ghost left" onClick={() => { close(); useAppStore.getState().openDialog('thumbs') }}>Choose which icons show…</button><button className="btn primary" onClick={close}>Close</button></>}>
-      <div className="legend-grid">
-        {ICON_LEGEND.flatMap((r) => [
-          <div key={r.name + 'i'} className="legend-icon"><span className="badge">{r.icon}</span></div>,
-          <div key={r.name + 'n'} className="legend-name">{r.name}</div>,
-          <div key={r.name + 'm'} className="muted">{r.meaning}</div>
-        ])}
-      </div>
-      <div className="muted" style={{ fontSize: 12 }}>Stars sit at the right of the first footer line. The selection tick sits top-right. Every tile uses the same positions, so a grid can be scanned at a glance.</div>
+    <Dialog title="Icon legend" wide onClose={close} sub="What a thumbnail can show. Each place (Library, Collections, strips) chooses its own in Settings › Thumbnails. Hover a thumbnail for everything it does not show."
+      foot={<><button className="btn ghost left" onClick={() => { close(); useAppStore.getState().openDialog('settings', { tab: 'thumbs' }) }}>Settings › Thumbnails…</button><button className="btn primary" onClick={close}>Close</button></>}>
+      {zones.map(([z, title]) => (
+        <div key={z} className="hsec">
+          <div className="hname">{title}</div>
+          <div className="legend-grid">
+            {TILE_ITEMS.filter((i) => i.zone === z && !i.key.startsWith('h:')).flatMap((i) => [
+              <div key={i.key + 'n'} className="legend-name">{i.label}</div>,
+              <div key={i.key + 'm'} className="muted">{i.help}</div>
+            ])}
+          </div>
+        </div>
+      ))}
     </Dialog>
   )
 }
 
-// ---------------------------------------------------------------- thumbnail display options
-
-function ThumbsDialog({ close }: { close: () => void }) {
-  const ui = useAppStore((s) => s.ui)
-  const setUi = useAppStore((s) => s.setUi)
+/** Settings › Thumbnails (0.9, Overhaul 2 §2.4): one profile per place, presets, a live example. */
+function ThumbsPage() {
+  const tiles = useAppStore((s) => s.ui.tiles)
+  const setTile = useAppStore((s) => s.setTile)
   const trees = useAppStore((s) => s.trees)
-  const facetLines: [string, string][] = visibleTrees({ trees }).filter((t) => t.key !== 'location').map((t) => [`h:${t.key}`, `${t.name} entries`])
-  const options = [...FOOTER_OPTIONS, ...facetLines]
-  const line = (i: number) => ui.footer[i] ?? ''
+  const focus = useAppStore((s) => (s.focusId !== null ? s.byId.get(s.focusId) : s.photos[0]))
+  const ctx = useCtx()
+  const shared = useTileShared()
+  const [place, setPlace] = useState<Place>('library')
+  const pr = tiles[place]
+  const shownTrees = new Set(visibleTrees({ trees }).map((t) => t.key))
+  const footerOpts = TILE_ITEMS.filter((i) => i.zone === 'footer' && (!i.key.startsWith('h:') || shownTrees.has(i.key.slice(2))))
+  const line = (i: number): string => pr.footer[i] ?? ''
   const setLine = (i: number, v: string): void => {
-    const f = [line(0), line(1), line(2)]
+    const f = [0, 1, 2, 3].map(line)
     f[i] = v
-    setUi({ footer: f.filter(Boolean) })
+    setTile(place, { footer: f.filter(Boolean) })
   }
-  const toggle = (k: string): void => setUi({ icons: ui.icons.includes(k) ? ui.icons.filter((x) => x !== k) : [...ui.icons, k] })
+  const toggle = (k: string): void => setTile(place, { items: pr.items.includes(k) ? pr.items.filter((x) => x !== k) : [...pr.items, k] })
+  const groups = [...new Set(TILE_ITEMS.map((i) => i.group))]
+  const w = TILE_SIZES[pr.size] ?? 205
   return (
-    <Dialog title="Thumbnail display" wide onClose={close} sub="Changes apply at once and are remembered."
-      foot={<><button className="btn ghost left" onClick={() => { close(); useAppStore.getState().openDialog('legend') }}>Icon legend…</button><button className="btn primary" onClick={close}>Done</button></>}>
-      <div>
-        <div className="label">Presets</div>
-        <div className="row">
-          {Object.entries(THUMB_PRESETS).map(([k, p]) => <button key={k} className="btn small" onClick={() => cmd.applyThumbPreset(k)}>{p.label}</button>)}
-        </div>
+    <>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <div className="seg">{PLACES.map(([k, l]) => <button key={k} className={place === k ? 'on' : ''} onClick={() => setPlace(k)}>{l}</button>)}</div>
       </div>
       <div className="row" style={{ alignItems: 'flex-start', gap: 22 }}>
-        <div className="grow col">
-          <div className="label" style={{ marginBottom: 0 }}>Footer lines <span className="hint">up to three, in order</span></div>
-          {[0, 1, 2].map((i) => (
-            <select key={i} className="select" value={line(i)} disabled={i > ui.footer.length} onChange={(e) => setLine(i, e.target.value)}>
-              <option value="">{i === 0 ? 'No footer' : 'None'}</option>
-              {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          ))}
+        <div className="grow col" style={{ gap: 10 }}>
           <div>
-            <div className="label">Size</div>
-            <input className="slider" style={{ width: '100%' }} type="range" min={0} max={6} value={ui.thumbSize} onChange={(e) => setUi({ thumbSize: Number(e.target.value) })} />
+            <div className="label">Start from a preset <span className="hint">then change anything</span></div>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {Object.entries(PRESETS).map(([k, p]) => <button key={k} className={'btn small' + (pr.preset === k ? ' primary' : '')} onClick={() => setTile(place, k)}>{p.label}</button>)}
+            </div>
+          </div>
+          <div className="row" style={{ gap: 16 }}>
+            <div className="grow"><div className="label">Size</div><input className="slider" style={{ width: '100%' }} type="range" min={0} max={6} value={pr.size} onChange={(e) => setTile(place, { size: Number(e.target.value) })} /></div>
+            <label className="check" title="Hover a thumbnail to see everything it does not show"><input type="checkbox" checked={pr.hover} onChange={() => setTile(place, { hover: !pr.hover })} />Hover card</label>
+          </div>
+          <div className="col" style={{ gap: 4 }}>
+            <div className="label" style={{ marginBottom: 0 }}>Footer lines <span className="hint">up to {FOOTER_MAX}, in order</span></div>
+            {[0, 1, 2, 3].map((i) => (
+              <select key={i} className="select" value={line(i)} disabled={i > pr.footer.length} onChange={(e) => setLine(i, e.target.value)}>
+                <option value="">{i === 0 ? 'No footer' : 'None'}</option>
+                {footerOpts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+              </select>
+            ))}
           </div>
         </div>
-        <div className="grow">
-          <div className="label">Icons</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 12px' }}>
-            {ICON_OPTIONS.map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={ui.icons.includes(k)} onChange={() => toggle(k)} />{l}</label>)}
-          </div>
+        <div className="thumb-example" style={{ width: Math.min(w, 260) + 10 }}>
+          <div className="label">Example</div>
+          {focus ? <PhotoTile p={focus} w={Math.min(w, 260)} h={tileHeight(Math.min(w, 260), pr)} place={place} ctx={ctx} extras={shared.extras(focus)} /> : <div className="muted">No photos yet</div>}
         </div>
       </div>
-    </Dialog>
+      <div className="thumb-items">
+        {groups.map((g) => {
+          const items = TILE_ITEMS.filter((i) => i.group === g && i.zone !== 'footer')
+          if (!items.length) return null
+          return (
+            <div key={g}>
+              <div className="label">{g}</div>
+              {items.map((i) => <label key={i.key} className="check" title={i.help}><input type="checkbox" checked={pr.items.includes(i.key)} onChange={() => toggle(i.key)} />{i.label}</label>)}
+            </div>
+          )
+        })}
+      </div>
+      <div className="muted" style={{ fontSize: 12 }}>Changes apply at once on this computer. View › Thumbnails offers the presets for the place you are in.</div>
+    </>
   )
 }
 

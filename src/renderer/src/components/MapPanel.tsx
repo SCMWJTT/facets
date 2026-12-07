@@ -6,6 +6,7 @@ import type { PhotoRow } from '@shared/types'
 import { act } from '../api'
 import { useStore } from '../store'
 import { Icon } from './Icon'
+import { MapSearch } from './MapSearch'
 
 const icon = (cls: string, size = 14) => L.divIcon({ className: '', html: `<div class="pin ${cls}"></div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] })
 
@@ -113,6 +114,7 @@ export function MapPanel({ photos, placing, onPlaced }: { photos: PhotoRow[]; pl
     <div className="map-wrap">
     <div className="map" style={{ height }}>
       <div ref={el} style={{ height: '100%' }} />
+      <MapSearch getMap={() => map.current} />
       <div className="map-tools">
         <button className={'iconbtn small' + (pinned ? ' on' : '')} title={pinned ? 'Pinned: the map stays where you put it. Click to follow the selection again.' : 'Pin the map so it stops zooming to each selection'}
           onClick={() => setUi({ locMapPinned: !pinned })}><Icon name="tack" size={14} /></button>

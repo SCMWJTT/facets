@@ -1,6 +1,9 @@
 import { create } from 'zustand'
 import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, Settings, Shoot, Site, Feature, Snapshot, WorkingGroup } from '@shared/types'
 import { GROUP_PALETTE } from '@shared/types'
+import { DEFAULT_PROFILES, PRESETS, applyPreset, cleanProfile, profileFromOld, type Place, type Profile } from './tiles'
+import { pushSelection, loadBuffer, saveBuffer, type BufferEntry } from './buffer'
+import { tabsFor, type ModuleKey } from './inspectors'
 
 export type Source =
   | { kind: 'all' }
@@ -59,45 +62,15 @@ export interface SavedFilter {
   filters: Filters
 }
 
-/** Footer lines a thumbnail can show (up to three, in order). */
-export const FOOTER_OPTIONS: [string, string][] = [
-  ['title', 'Title'],
-  ['publicId', 'Photo ID (or raw key)'],
-  ['rawKey', 'Raw key'],
-  ['date', 'Capture date'],
-  ['shoot', 'Shoot'],
-  ['seriesLine', 'Collections (SER numbers)'],
-  ['series', 'Collection title'],
-  ['location', 'Location'],
-  ['status', 'Status'],
-  ['camera', 'Camera settings']
-]
-
-/** Icons a thumbnail can show (requirements 23.5). Each can be switched on or off. */
-export const ICON_OPTIONS: [string, string][] = [
-  ['position', 'Position (pin)'],
-  ['place', 'Has a Location entry'],
-  ['shoot', 'Shoot code'],
-  ['private', 'Private (lock)'],
-  ['internal', 'Internal or unreviewed tags'],
-  ['ai', 'AI proposals pending'],
-  ['people', 'Shows people'],
-  ['variant', 'Variant'],
-  ['offline', 'File offline'],
-  ['missing', 'Missing required fields'],
-  ['published', 'Websites (globe)'],
-  ['rating', 'Rating stars']
-]
-
-export const THUMB_PRESETS: Record<string, { label: string; footer: string[]; icons: string[] }> = {
-  clean: { label: 'Clean', footer: ['title'], icons: ['rating'] },
-  cataloguing: { label: 'Cataloguing', footer: ['title', 'publicId', 'seriesLine'], icons: ICON_OPTIONS.map((o) => o[0]) },
-  locating: { label: 'Locating', footer: ['title', 'location'], icons: ['position', 'place', 'private', 'rating'] }
-}
+/** 0.9: thumbnail presets (tiles.ts); kept under this name for the menus. */
+export const THUMB_PRESETS: Record<string, { label: string }> = Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label }]))
 
 export interface UiPrefs {
-  thumbSize: number // 0..6
-  footer: string[] // up to three, in order
+  thumbSize: number // 0..6 (0.9: the Library profile's size, kept in step)
+  footer: string[] // 0.8 footer lines (read once into the Library profile in 0.9)
+  tiles: Record<Place, Profile> // 0.9: what thumbnails show, per place (Settings › Thumbnails)
+  inspTabs: Partial<Record<ModuleKey, string[]>> // 0.9: Inspector tabs chosen per module (else the module defaults)
+  inspCur: Partial<Record<ModuleKey, string>> // 0.9: the Inspector tab open in each module
   stripH: number // height of the thumbnails area in single view
   icons: string[]
   facetColumns: string[]
@@ -130,6 +103,7 @@ export interface UiPrefs {
   seriesTreeH: number // 0.7.0: Series module, height of the Structure pane
   seriesInclSub: boolean // 0.7.0: Series module, a Part's photos include its sub-parts'
   hierW: number[] // 0.7.0: Hierarchies module, widths of the Facets and Keywords columns
+  hierLeft: string[] // 0.9: what the Hierarchies left pane shows: 'facets', 'keywords', 'geo' (one or more)
   hierDetailW: number // 0.7.0: Hierarchies module, width of the Detail pane
   prefsVer: number
 }
@@ -137,8 +111,11 @@ export interface UiPrefs {
 const DEFAULT_PREFS: UiPrefs = {
   thumbSize: 3,
   footer: ['title', 'publicId', 'seriesLine'],
+  tiles: DEFAULT_PROFILES,
+  inspTabs: {},
+  inspCur: {},
   stripH: 190,
-  icons: ICON_OPTIONS.map((o) => o[0]),
+  icons: [],
   facetColumns: ['h:subject', 'h:activity', 'h:location', 'shoot'],
   showFacets: false,
   tableColumns: ['thumb', 'title', 'caption', 'note', 'rating', 'h:subject'],
@@ -169,8 +146,9 @@ const DEFAULT_PREFS: UiPrefs = {
   seriesTreeH: 260,
   seriesInclSub: false,
   hierW: [380, 340],
+  hierLeft: ['facets'],
   hierDetailW: 380,
-  prefsVer: 6
+  prefsVer: 7
 }
 
 function loadPrefs(): UiPrefs {
@@ -186,7 +164,14 @@ function loadPrefs(): UiPrefs {
       // 0.3.0: thumbnails gain a third line showing their Series.
       if (!ui.footer.includes('seriesLine') && ui.footer.length < 3) ui.footer = [...ui.footer, 'seriesLine']
     }
-    ui.prefsVer = 6
+    if ((stored.prefsVer ?? 0) < 7) {
+      // 0.9: one footer and icon list for the whole app becomes the Library profile; other places get their own.
+      ui.tiles = { ...DEFAULT_PROFILES, library: profileFromOld(stored.footer, stored.icons, stored.thumbSize) }
+    }
+    const t = (ui.tiles ?? {}) as Partial<Record<Place, Profile>>
+    ui.tiles = { library: cleanProfile(t.library, DEFAULT_PROFILES.library), collections: cleanProfile(t.collections, DEFAULT_PROFILES.collections), strip: cleanProfile(t.strip, DEFAULT_PROFILES.strip), map: cleanProfile(t.map, DEFAULT_PROFILES.map) }
+    ui.thumbSize = ui.tiles.library.size
+    ui.prefsVer = 7
     return ui
   } catch {
     return DEFAULT_PREFS
@@ -258,6 +243,10 @@ export interface LibState {
   inspFocus: string | null // one-off request to scroll the inspector (e.g. 'keywords')
   explorerNode: number | null
   explorerTree: number | null
+  /** 0.9: the last selections (Overhaul 2 §6.2), kept per library. */
+  buffer: BufferEntry[]
+  /** 0.9: the last ten messages and changes, for the status bar (newest first). */
+  lastActions: { text: string; kind: 'ok' | 'warn' | 'error'; at: number; undo: boolean }[]
 
   setLibraryState: (s: { library: { path: string; name: string } | null; recent: string[]; version: string }) => void
   loadSnapshot: (s: Snapshot) => void
@@ -268,9 +257,44 @@ export interface LibState {
   setFilters: (p: Partial<Filters>) => void
   setSource: (s: Source) => void
   select: (ids: Iterable<number>, focus?: number | null) => void
-  toast: (text: string, kind?: Toast['kind']) => void
+  toast: (text: string, kind?: Toast['kind'], undo?: boolean) => void
   openDialog: (kind: string, props?: Record<string, unknown>) => void
   closeDialog: () => void
+  /** 0.9: change one place's thumbnail profile (a preset key, or changes). */
+  setTile: (place: Place, p: Partial<Profile> | string) => void
+  /** 0.9: open an Inspector tab in the current module (adds it to the module's tabs when hidden). */
+  openInspector: (key: string, focus?: string) => void
+  /** 0.9: put the current selection into the buffer (pinned when asked: "Remember this selection"). */
+  remember: (pinned?: boolean) => void
+  setBuffer: (b: BufferEntry[]) => void
+  noteAction: (text: string, kind?: 'ok' | 'warn' | 'error', undo?: boolean) => void
+}
+
+/** Where a selection was made, for the buffer ("Collection: Birds › Hummingbirds", "Working group G3"). */
+export function placeLabel(st: Pick<LibState, 'workspace' | 'source' | 'series' | 'seriesTarget' | 'partFocus' | 'sets' | 'shoots' | 'groups'>): string {
+  if (st.workspace === 'series' && st.seriesTarget !== null) {
+    const x = st.series.find((y) => y.id === st.seriesTarget)
+    const p = typeof st.partFocus === 'number' ? x?.parts.find((y) => y.id === st.partFocus) : null
+    return x ? `Collection: ${x.title}${p ? ` › ${p.name}` : st.partFocus === 'none' ? ' › Not in a Story' : ''}` : 'Collections'
+  }
+  const src = st.source
+  switch (src.kind) {
+    case 'set': return `Set: ${st.sets.find((x) => x.id === src.id)?.name ?? ''}`
+    case 'shoot': return `Shoot: ${st.shoots.find((x) => x.id === src.id)?.code ?? ''}`
+    case 'series': return `Collection: ${st.series.find((x) => x.id === src.id)?.title ?? ''}`
+    case 'group': return `Working group ${src.code}`
+    case 'node': return 'Keyword'
+    case 'site': return 'Website'
+  }
+  return st.workspace === 'map' ? 'Map' : 'Library'
+}
+
+/** A selection replaced by one that keeps less than half of it goes into the buffer (Overhaul 2 §6.2). */
+export function losesSelection(old: Set<number>, next: Set<number>): boolean {
+  if (old.size < 2) return false
+  let kept = 0
+  for (const id of old) if (next.has(id)) kept++
+  return kept * 2 < old.size
 }
 
 /** Where 0.3–0.6 kept a library's working groups on this computer. */
@@ -350,8 +374,10 @@ export const useStore = create<LibState>((set, get) => ({
   tableRows: null,
   explorerNode: null,
   explorerTree: null,
+  buffer: [],
+  lastActions: [],
 
-  setLibraryState: (s) => set({ library: s.library, recent: s.recent, version: s.version }),
+  setLibraryState: (s) => set({ library: s.library, recent: s.recent, version: s.version, buffer: s.library ? loadBuffer(s.library.path) : [] }),
 
   loadSnapshot: (s) => {
     const { nodeById, children } = indexNodes(s.nodes)
@@ -430,21 +456,66 @@ export const useStore = create<LibState>((set, get) => ({
 
   setUi: (p) => {
     const ui = { ...get().ui, ...p }
+    if (p.thumbSize !== undefined && !p.tiles) ui.tiles = { ...ui.tiles, library: { ...ui.tiles.library, size: p.thumbSize } }
     localStorage.setItem('facets.ui', JSON.stringify(ui))
     set({ ui })
   },
 
   setFilters: (p) => set({ filters: { ...get().filters, ...p } }),
 
-  setSource: (source) => set({ source, workspace: get().workspace === 'map' ? 'map' : 'library' }),
+  setSource: (source) => {
+    // Moving to another place keeps the selection, and also puts it in the buffer (Overhaul 2 §6.2).
+    if (get().selected.size >= 2) get().remember(false)
+    set({ source, workspace: get().workspace === 'map' ? 'map' : 'library' })
+  },
 
   select: (ids, focus) => {
     const s = new Set(ids)
     const f = focus === undefined ? (s.size ? [...s][s.size - 1] : null) : focus
-    set({ selected: s, focusId: f, anchorId: f })
+    const st = get()
+    if (losesSelection(st.selected, s)) {
+      const buffer = pushSelection(st.buffer, [...st.selected], placeLabel(st))
+      if (st.library) saveBuffer(st.library.path, buffer)
+      set({ selected: s, focusId: f, anchorId: f, buffer })
+    } else set({ selected: s, focusId: f, anchorId: f })
   },
 
-  toast: (text, kind = 'ok') => {
+  setTile: (place, p) => {
+    const cur = get().ui.tiles[place]
+    const next = typeof p === 'string' ? applyPreset(cur, p) : cleanProfile({ ...cur, ...p }, cur)
+    get().setUi({ tiles: { ...get().ui.tiles, [place]: next }, ...(place === 'library' ? { thumbSize: next.size } : {}) })
+  },
+
+  openInspector: (key, focus) => {
+    const st = get()
+    const mod = st.workspace as ModuleKey
+    const tabs = tabsFor(mod, st.ui.inspTabs)
+    const inspTabs = tabs.includes(key as never) ? st.ui.inspTabs : { ...st.ui.inspTabs, [mod]: [...tabs, key] }
+    st.setUi({ inspOpen: true, inspTabs, inspCur: { ...st.ui.inspCur, [mod]: key } })
+    if (focus) set({ inspFocus: focus })
+  },
+
+  remember: (pinned = false) => {
+    const st = get()
+    if (st.selected.size < 2) return
+    let buffer = pushSelection(st.buffer, [...st.selected], placeLabel(st))
+    if (pinned) buffer = buffer.map((e, i) => (i === 0 ? { ...e, pinned: true } : e))
+    if (st.library) saveBuffer(st.library.path, buffer)
+    set({ buffer })
+  },
+
+  setBuffer: (buffer) => {
+    const st = get()
+    if (st.library) saveBuffer(st.library.path, buffer)
+    set({ buffer })
+  },
+
+  noteAction: (text, kind = 'ok', undo = false) => set({ lastActions: [{ text, kind, at: Date.now(), undo }, ...get().lastActions].slice(0, 10) }),
+
+  toast: (text, kind = 'ok', undo = false) => {
+    get().noteAction(text, kind, undo)
+    // 0.9: ordinary confirmations live in the status bar's Last action spot; only warnings and errors pop up.
+    if (kind === 'ok') return
     const id = ++toastId
     set({ toasts: [...get().toasts.slice(-3), { id, text, kind }] })
     setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), kind === 'error' ? 6000 : 3200)

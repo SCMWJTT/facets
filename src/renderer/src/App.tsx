@@ -17,7 +17,7 @@ import { EditorialWorkspace } from './components/Editorial'
 import { goBack, startNavHistory, useBackLabel } from './nav'
 import { Dialogs } from './components/Dialogs'
 import { PickerHost } from './components/NodePicker'
-import { StatusBar } from './components/StatusBar'
+import { StatusBar, previousSelection } from './components/StatusBar'
 import * as cmd from './commands'
 import { useVisible } from './logic'
 import { MapView } from './components/MapView'
@@ -146,7 +146,7 @@ export function App() {
       <TitleBar />
       {(workspace === 'library' || workspace === 'map') && <LibraryWorkspace map={workspace === 'map'} />}
       {workspace === 'hierarchies' && <div className="main"><div className="grow" style={{ minWidth: 0 }}><Explorer /></div></div>}
-      {workspace === 'registry' && <div className="main"><div className="grow" style={{ minWidth: 0 }}><Registry /></div></div>}
+      {workspace === 'registry' && <Registry />}
       {workspace === 'series' && <SeriesWorkspace />}
       {workspace === 'editorial' && <EditorialWorkspace />}
       {workspace === 'publish' && <PublishWorkspace />}
@@ -221,6 +221,7 @@ function useGlobalKeys(active: boolean) {
       const k = e.key.toLowerCase()
       if (ctrl && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) && Number(e.key) <= WORKSPACES.length) { e.preventDefault(); s.set({ workspace: WORKSPACES[Number(e.key) - 1][0] }); return }
       if (e.altKey && !ctrl && e.key === 'ArrowLeft' && !typing) { e.preventDefault(); goBack(); return }
+      if (ctrl && e.altKey && !e.shiftKey && k === 'z' && !typing) { e.preventDefault(); previousSelection(); return }
       if (ctrl && !e.shiftKey && k === 'z' && !typing) { e.preventDefault(); void cmd.undo(); return }
       if (ctrl && (k === 'y' || (e.shiftKey && k === 'z')) && !typing) { e.preventDefault(); void cmd.redo(); return }
       if (ctrl && e.shiftKey && k === 'i' && !typing) { e.preventDefault(); cmd.invertSelection(); return }

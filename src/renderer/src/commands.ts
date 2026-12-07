@@ -1,6 +1,9 @@
+import { create } from 'zustand'
 import { act, call } from './api'
 import { sel, useStore, THUMB_PRESETS } from './store'
 import { confirm, prompt, type MenuItem } from './components/ui'
+import { assemblePhotoMenu, ALWAYS_LABELS } from './menus'
+import { parsePosition, isShortMapLink } from './position'
 import type { PhotoRow, SidecarReport } from '@shared/types'
 import { seriesLabel } from '@shared/shortname'
 
@@ -45,12 +48,24 @@ export function pasteFields(again = false): void {
 export let visibleIds: number[] = []
 export function setVisibleIds(ids: number[]): void {
   visibleIds = ids
+  shownChanged()
+}
+
+/** 0.9: what is on screen, for the status bar ("24 selected · 3 hidden"). Updated after render, only when it changes. */
+export const useOnScreen = create<{ ids: Set<number>; key: string }>(() => ({ ids: new Set(), key: '' }))
+function shownChanged(): void {
+  queueMicrotask(() => {
+    const ids = displayedIds()
+    const key = `${st().workspace}:${ids.length}:${ids[0] ?? ''}:${ids[ids.length - 1] ?? ''}`
+    if (key !== useOnScreen.getState().key) useOnScreen.setState({ ids: new Set(ids), key })
+  })
 }
 
 /** What another module shows instead of the Library view (the Map's main layer, the Series module's photos). */
 let displayed: { ws: string; ids: number[] } | null = null
 export function setDisplayed(ws: string, ids: number[]): void {
   displayed = { ws, ids }
+  shownChanged()
 }
 /** The photos currently on screen, whichever module is open. Select All and Invert work on these. */
 export function displayedIds(): number[] {
@@ -81,8 +96,9 @@ export function focusSearch(): void {
 export function applyThumbPreset(key: string): void {
   const p = THUMB_PRESETS[key]
   if (!p) return
-  st().setUi({ footer: [...p.footer], icons: [...p.icons] })
-  st().toast(`Thumbnails: ${p.label}`)
+  const place = st().workspace === 'series' ? 'collections' : st().workspace === 'map' ? 'map' : st().view === 'single' ? 'strip' : 'library'
+  st().setTile(place, key)
+  st().toast(`Thumbnails (${place === 'collections' ? 'Collections' : place === 'map' ? 'Map strip' : place === 'strip' ? 'strip' : 'Library'}): ${p.label}`)
 }
 
 export function newShoot(): void {
@@ -113,31 +129,64 @@ export function photoMenu(): MenuItem[] {
   const s = st()
   const ids = sel()
   const n = ids.length
-  const head: MenuItem = { head: n === 1 ? '1 photo' : `${n.toLocaleString()} photos` }
+  const head = n === 1 ? '1 photo' : `${n.toLocaleString()} photos`
+  const place: MenuItem[] = []
+  let placeName = 'Here'
   if (s.source.kind === 'group') {
     const code = s.source.code
-    return [
-      head,
-      { label: 'Add to Collection', icon: 'series', sub: () => addToSeriesMenu(ids) },
-      { label: 'Add to Story', icon: 'series', sub: () => addToPartMenu(ids) },
-      { label: `Remove from this group (${code})`, icon: 'x', onClick: () => void removeFromGroup(code, ids) },
-      { label: 'Add to another group', icon: 'group', sub: () => groupMenu(ids, code) },
-      { label: 'Editorial request…', icon: 'quill', onClick: () => st().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) }
-    ]
+    placeName = `In group ${code}`
+    place.push({ label: `Remove from this group (${code})`, icon: 'x', onClick: () => void removeFromGroup(code, ids) })
+  } else if (s.source.kind === 'set') {
+    const id = s.source.id
+    placeName = 'In this Set'
+    place.push({ label: 'Remove from this Set', icon: 'x', onClick: () => void act('removeFromSet', id, ids) })
   }
+  return assemblePhotoMenu(head, placeName, place, photoAlways(ids))
+}
+
+/**
+ * The "always" block of the photo menu (0.9, Overhaul 2 §3.3): the same six items, in the same order, in every place.
+ * Labels come from ALWAYS_LABELS (tests check the order).
+ */
+export function photoAlways(ids: number[]): MenuItem[] {
+  const [addTo, describe, websites, editorial, remember, file] = ALWAYS_LABELS
+  const n = ids.length
   return [
-    head,
-    { label: 'Add to Working group', icon: 'group', sub: () => groupMenu(ids) },
-    { label: 'Add to Collection', icon: 'series', sub: () => addToSeriesMenu(ids) },
-    { label: 'Classify…', icon: 'tag', onClick: () => { st().setUi({ inspTab: 'details', inspOpen: true }); st().set({ inspFocus: 'keywords' }) } },
-    { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(ids) },
-    { label: 'Editorial request…', icon: 'quill', onClick: () => st().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) },
-    { label: 'Export…', icon: 'export', onClick: () => st().openDialog('export', { ids }) },
-    { label: 'Show in Explorer', icon: 'folder', onClick: () => revealFile(), disabled: n !== 1 && !s.focusId },
-    ...(s.source.kind === 'set'
-      ? [{ sep: true } as MenuItem, { label: 'Remove from this Set', icon: 'x', onClick: () => void act('removeFromSet', (s.source as { id: number }).id, ids) }]
-      : [])
+    { label: addTo, icon: 'plus', sub: () => [
+      { head: 'Add to' },
+      { label: 'Working group', icon: 'group', sub: () => groupMenu(ids) },
+      { label: 'Collection', icon: 'series', sub: () => addToSeriesMenu(ids) },
+      { label: 'Story', icon: 'series', sub: () => addToPartMenu(ids) },
+      { label: 'Set', icon: 'set', sub: () => addToSetMenu(ids) },
+      { sep: true },
+      { label: 'New Collection from these…', icon: 'plus', key: 'Ctrl+Shift+N', onClick: () => { st().select(ids); newSeries() } },
+      { label: 'New Set from these…', icon: 'plus', onClick: () => { st().select(ids); void newSet() } }
+    ] },
+    { label: describe, icon: 'pencil', sub: () => [
+      { head: 'Describe and classify' },
+      { label: 'Describe…', icon: 'pencil', onClick: () => st().openInspector('describe') },
+      { label: 'Keywords…', icon: 'tag', onClick: () => st().openInspector('keywords', 'keywords') },
+      { label: 'Locate…', icon: 'pin', onClick: () => st().openInspector('locate') },
+      { sep: true },
+      { label: 'Copy fields', icon: 'copy', key: 'Ctrl+Shift+C', disabled: n !== 1, onClick: () => copyFields() },
+      { label: 'Paste fields', icon: 'paste', key: 'Ctrl+Shift+V', onClick: () => pasteFields(false) }
+    ] },
+    { label: websites, icon: 'globe', sub: () => photoSitesMenu(ids) },
+    { label: editorial, icon: 'quill', onClick: () => st().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) },
+    { label: remember, icon: 'history', disabled: n < 2, onClick: () => { st().remember(true); st().toast('Selection kept in the buffer (bottom left), pinned') } },
+    { label: file, icon: 'folder', sub: () => [
+      { head: 'File' },
+      { label: 'Export…', icon: 'export', onClick: () => st().openDialog('export', { ids }) },
+      { label: 'Show in Explorer', icon: 'folder', disabled: n !== 1 && !st().focusId, onClick: () => revealFile() }
+    ] }
   ]
+}
+
+/** Add to Set submenu. */
+export function addToSetMenu(ids: number[]): MenuItem[] {
+  const sets = st().sets
+  if (!sets.length) return [{ head: 'Add to Set' }, { label: 'No Sets yet', disabled: true }]
+  return [{ head: 'Add to Set' }, ...sets.map((x) => ({ label: x.name, onClick: () => void act('addToSet', x.id, ids) }))]
 }
 
 /** Working groups submenu: a new group, then the existing ones (with their colour). */
@@ -189,7 +238,7 @@ export function editSeries(id: number, showPhotos: boolean): void {
   const s = st()
   if (showPhotos) s.setSource({ kind: 'series', id })
   s.set({ seriesTarget: id })
-  s.setUi({ inspTab: 'series', inspOpen: true })
+  s.openInspector('collection')
 }
 
 /** Open a Series in the Series module (used right after a new Series is made). */
@@ -393,27 +442,20 @@ export async function writeSidecars(): Promise<void> {
 
 const activeSites = () => st().sites.filter((x) => !x.retired)
 
+/**
+ * Websites for photos (0.9): photos publish through published Stories of a Collection ticked for a website; a photo's
+ * own tick (0.6–0.8) no longer sends it. The menu says where the photos stand and offers to clear old ticks.
+ */
 export function photoSitesMenu(ids: number[]): MenuItem[] {
   const sites = activeSites()
   if (!sites.length) return [{ head: 'Websites' }, { label: 'Add a website in Settings › Sites…', icon: 'settings', onClick: () => openSites() }]
-  const items: MenuItem[] = [{ head: `${ids.length} photo${ids.length === 1 ? '' : 's'}` }]
-  for (const x of sites) {
-    items.push({ label: `Publish on ${x.name}`, icon: 'globe', onClick: () => void act('tickPhotos', x.id, ids, true) })
-    items.push({ label: `Stop publishing on ${x.name}`, onClick: () => void act('tickPhotos', x.id, ids, false) })
-  }
-  return items
-}
-
-/** Ticks for a Set: its current photos, once. */
-export function setSitesMenu(setId: number): MenuItem[] {
-  const sites = activeSites()
-  if (!sites.length) return []
+  const photos = ids.map((id) => st().byId.get(id)).filter((p): p is PhotoRow => !!p)
+  const ticked = sites.filter((x) => photos.some((p) => p.siteTicks.includes(x.id)))
   return [
-    { sep: true },
-    ...sites.flatMap((x) => [
-      { label: `Tick its photos for ${x.name}`, icon: 'globe', onClick: () => void act('tickSet', x.id, setId, true) },
-      { label: `Untick its photos from ${x.name}`, onClick: () => void act('tickSet', x.id, setId, false) }
-    ])
+    { head: 'Photos publish through published Stories' },
+    { label: 'Websites Inspector…', icon: 'globe', onClick: () => st().openInspector('websites') },
+    { label: 'Collection Inspector (publish a Story)…', icon: 'series', onClick: () => st().openInspector('collection') },
+    ...ticked.map((x) => ({ label: `Clear old photo ticks for ${x.name}`, icon: 'x', onClick: () => void act('tickPhotos', x.id, ids, false) }))
   ]
 }
 
@@ -436,3 +478,31 @@ export function openSites(): void {
   st().openDialog('settings', { tab: 'sites' })
 }
 
+
+// ---------------------------------------------------------------- positions (0.9, Overhaul 2 §8.1)
+
+/** Facets' own position clipboard (Locate › Copy position). */
+export let positionClipboard: { lat: number; lon: number; elevation: number | null } | null = null
+export function copyPosition(p: PhotoRow): void {
+  if (p.lat === null || p.lon === null) return
+  positionClipboard = { lat: p.lat, lon: p.lon, elevation: p.elevation }
+  st().toast('Position copied')
+}
+
+/**
+ * Place photos at a pasted position: the text given, else the Windows clipboard (Google Maps numbers, links, short
+ * share links, degrees-minutes-seconds), else Facets' own copied position. Asks once before replacing positions.
+ */
+export async function pastePosition(ids: number[], text?: string): Promise<void> {
+  if (!ids.length) return void st().toast('Select photos first', 'warn')
+  let t = text ?? (await call<string>('readClipboard').catch(() => ''))
+  if (isShortMapLink(t)) {
+    try { t = await call<string>('followMapLink', t) } catch (e) { return void st().toast(`Could not follow that link: ${(e as Error).message}`, 'warn') }
+  }
+  let pos = parsePosition(t)
+  if (!pos && text === undefined && positionClipboard) pos = { lat: positionClipboard.lat, lon: positionClipboard.lon }
+  if (!pos) return void st().toast('No position found. Copy one from Google Maps (right-click a spot, click the numbers) or paste a Maps link.', 'warn')
+  const had = ids.filter((id) => st().byId.get(id)?.lat != null).length
+  if (had && !(await confirm(`Replace the position of ${had === 1 ? '1 photo' : `${had} photos`}?`, `${had === ids.length ? 'They already have' : `${had} of the ${ids.length} already have`} a position. The new one is ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}. You can undo this.`, 'Replace'))) return
+  await act('setPosition', ids, Math.round(pos.lat * 1e6) / 1e6, Math.round(pos.lon * 1e6) / 1e6)
+}

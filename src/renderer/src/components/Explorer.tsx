@@ -6,6 +6,9 @@ import * as cmd from '../commands'
 import { act, call, thumbUrl } from '../api'
 import { useStore, EMPTY_FILTERS } from '../store'
 import { ancestors, descendants, kidsOf, pathLabel, useCtx, valueLabel, valuesOf, type Ctx } from '../logic'
+import { Inspector } from './Inspector'
+import { PhotoTile, tileHeight, useTileShared } from './Tile'
+import { clickSelect, startDrag } from './LibraryView'
 import { Icon, facetColor, treeIcon } from './Icon'
 import { startTaxonomyImport } from './Dialogs2'
 import { openPicker } from './NodePicker'
@@ -135,6 +138,7 @@ function Structures({ ctx }: { ctx: Ctx }) {
   const pathLabels = pathTree && pathParts[0]?.toLowerCase() === pathTree.name.toLowerCase() ? pathParts.slice(1) : pathParts
   const common = { ctx, counts, q: pathParts.length ? '' : q, sel, pick, showRetired, setPicker }
   const maxW = Math.round(window.innerWidth * 0.4)
+  const left = ui.hierLeft ?? ['facets']
   return (
     <>
       <div className="hier-bar">
@@ -144,6 +148,11 @@ function Structures({ ctx }: { ctx: Ctx }) {
             onKeyDown={(e) => { if (e.key === 'Enter' && pathTree && pathLabels.length) void createPath() }} />
         </div>
         {pathTree && pathLabels.length > 0 && <button className="btn small primary" onClick={() => void createPath()}>Create in {pathTree.name}: {pathLabels.join(' › ')}</button>}
+        <div className="seg" title="What the left side shows (one or more)">
+          {([['facets', 'Facets'], ['keywords', 'Keywords'], ['geo', 'Places']] as const).map(([k, l]) => (
+            <button key={k} className={left.includes(k) ? 'on' : ''} onClick={() => { const n = left.includes(k) ? left.filter((x) => x !== k) : [...left, k]; if (n.length) setUi({ hierLeft: n }) }}>{l}</button>
+          ))}
+        </div>
         <span className="grow" />
         <label className="check" title="Also show retired keywords"><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} />Retired</label>
         <div className="seg" title={sites.length ? 'Show each Facet tree as the website will show it' : 'Add a website in Settings › Sites first'}>
@@ -160,19 +169,27 @@ function Structures({ ctx }: { ctx: Ctx }) {
         ])}><Icon name="more" /></button>
       </div>
       <div className="hier-cols">
-        <Column title="Facets" hint={web !== null ? 'As the website shows it: Public keywords with publishable photos' : 'The structure the website publishes as Albums'} style={{ width: ui.hierW[0] }}
-          sections={facets.map((t) => ({ tree: t, hideRoot: uns?.treeId === t.id ? uns.id : null }))} web={webData} col="facets" {...common} />
-        <Splitter side="l" onDrag={(dx) => setUi({ hierW: [Math.max(240, Math.min(maxW, useStore.getState().ui.hierW[0] + dx)), ui.hierW[1]] })} />
-        <Column title="Keywords" hint="Not in a Facet yet: drag them into the Facets column" style={{ width: ui.hierW[1] }}
-          head={<button className={'unplaced-head' + (onlyUnplaced ? ' on' : '')} title="Show only the keywords that are not in a Facet yet and have photos, largest first"
-            onClick={() => setOnlyUnplaced(!onlyUnplaced)}>{looseWithPhotos.length} keyword{looseWithPhotos.length === 1 ? '' : 's'} not in a Facet yet ({loosePhotos.toLocaleString()} photo{loosePhotos === 1 ? '' : 's'}){onlyUnplaced ? ' · show all' : ''}</button>}
-          flat={onlyUnplaced ? [...looseWithPhotos].sort((a, b) => (counts.direct.get(b.id) ?? 0) - (counts.direct.get(a.id) ?? 0)) : null}
-          sections={[...(uns ? [{ tree: ctx.trees.find((t) => t.id === uns.treeId)!, root: uns.id, title: 'Subject › Unsorted' }] : []), ...kwTrees.map((t) => ({ tree: t }))]}
-          web={null} col="keywords" grey {...common} />
-        <Splitter side="l" onDrag={(dx) => setUi({ hierW: [ui.hierW[0], Math.max(220, Math.min(maxW, useStore.getState().ui.hierW[1] + dx))] })} />
-        <Column title="Places on the map" hint="The Location tree, with positions" style={{ flex: 1, minWidth: 220 }} sections={geo.map((t) => ({ tree: t }))} web={null} col="geo" {...common} />
+        {left.includes('facets') && <>
+          <Column title="Facets" hint={web !== null ? 'As the website shows it: Public keywords with publishable photos' : 'The structure the website publishes as Albums'} style={{ width: ui.hierW[0] }}
+            sections={facets.map((t) => ({ tree: t, hideRoot: uns?.treeId === t.id ? uns.id : null }))} web={webData} col="facets" {...common} />
+          <Splitter side="l" onDrag={(dx) => setUi({ hierW: [Math.max(240, Math.min(maxW, useStore.getState().ui.hierW[0] + dx)), ui.hierW[1]] })} />
+        </>}
+        {left.includes('keywords') && <>
+          <Column title="Keywords" hint="Not in a Facet yet: show Facets too and drag them across" style={{ width: ui.hierW[1] }}
+            head={<button className={'unplaced-head' + (onlyUnplaced ? ' on' : '')} title="Show only the keywords that are not in a Facet yet and have photos, largest first"
+              onClick={() => setOnlyUnplaced(!onlyUnplaced)}>{looseWithPhotos.length} keyword{looseWithPhotos.length === 1 ? '' : 's'} not in a Facet yet ({loosePhotos.toLocaleString()} photo{loosePhotos === 1 ? '' : 's'}){onlyUnplaced ? ' · show all' : ''}</button>}
+            flat={onlyUnplaced ? [...looseWithPhotos].sort((a, b) => (counts.direct.get(b.id) ?? 0) - (counts.direct.get(a.id) ?? 0)) : null}
+            sections={[...(uns ? [{ tree: ctx.trees.find((t) => t.id === uns.treeId)!, root: uns.id, title: 'Subject › Unsorted' }] : []), ...kwTrees.map((t) => ({ tree: t }))]}
+            web={null} col="keywords" grey {...common} />
+          <Splitter side="l" onDrag={(dx) => setUi({ hierW: [ui.hierW[0], Math.max(220, Math.min(maxW, useStore.getState().ui.hierW[1] + dx))] })} />
+        </>}
+        {left.includes('geo') && <>
+          <Column title="Places on the map" hint="The Location tree, with positions" style={{ width: 300 }} sections={geo.map((t) => ({ tree: t }))} web={null} col="geo" {...common} />
+          <Splitter side="l" onDrag={() => {}} />
+        </>}
+        <div className="hier-middle"><Branch ctx={ctx} counts={counts} /></div>
         <Splitter side="l" onDrag={(dx) => setUi({ hierDetailW: Math.max(300, Math.min(760, useStore.getState().ui.hierDetailW - dx)) })} />
-        <div className="hier-detail" style={{ width: ui.hierDetailW }}><DetailPane ctx={ctx} counts={counts} /></div>
+        <div className="panel insp hier-detail" style={{ width: ui.hierDetailW }}><Inspector custom={{ keyword: <DetailPane ctx={ctx} counts={counts} /> }} /></div>
       </div>
       {picker && <KeywordPicker ctx={ctx} mode={picker.mode} ids={picker.ids} close={() => setPicker(null)} />}
     </>
@@ -187,6 +204,55 @@ function Structures({ ctx }: { ctx: Ctx }) {
 }
 
 interface Section { tree: Tree; root?: number; title?: string; hideRoot?: number | null }
+
+/** The middle of Hierarchies (0.9): the keyword in focus, its sub-keywords, the Collections and Stories using it, and its photos. */
+function Branch({ ctx, counts }: { ctx: Ctx; counts: Counts }) {
+  const nodeId = useStore((s) => s.explorerNode)
+  const photos = useStore((s) => s.photos)
+  const series = useStore((s) => s.series)
+  const shared = useTileShared()
+  const n = nodeId !== null ? ctx.nodeById.get(nodeId) : undefined
+  const list = useMemo(() => {
+    if (!n) return []
+    const ids = descendants(n.id, ctx)
+    return photos.filter((p) => p.nodes.some((id) => ids.has(id)))
+  }, [n, ctx, photos])
+  cmd.setDisplayed('hierarchies', list.map((p) => p.id))
+  if (!n) return <div className="muted" style={{ padding: 30, textAlign: 'center' }}>Choose a keyword on the left. Its sub-keywords, the Stories that use it and its photos show here; edit it in the Keyword tab on the right.</div>
+  const kids = kidsOf(ctx, n.treeId, n.id).filter((k) => !k.retired && !k.mergedInto)
+  const using: { label: string; how: string; open: () => void }[] = []
+  for (const s of series) {
+    const how = s.primaryNodeId === n.id ? 'Primary' : s.secondary.includes(n.id) ? 'Secondary' : s.supporting.includes(n.id) ? 'keyword' : ''
+    if (how) using.push({ label: s.title, how: `Collection · ${how}`, open: () => useStore.getState().set({ workspace: 'series', seriesTarget: s.id, partFocus: null }) })
+    for (const p of s.parts) {
+      const h2 = p.primaryNodeId === n.id ? 'Primary' : p.secondary.includes(n.id) ? 'Secondary' : p.supporting.includes(n.id) ? 'keyword' : ''
+      if (h2) using.push({ label: `${s.title} › ${p.name}`, how: `Story · ${h2}`, open: () => useStore.getState().set({ workspace: 'series', seriesTarget: s.id, partFocus: p.id }) })
+    }
+  }
+  const order = list
+  return (
+    <div className="branch">
+      <div className="sm-bar">
+        <div className="sm-ptitle">{pathLabel(n.id, ctx.nodeById)}<span className="n">{list.length} photo{list.length === 1 ? '' : 's'}</span></div>
+        <span className="grow" />
+        <button className="btn small ghost" onClick={() => useStore.getState().setSource({ kind: 'node', id: n.id })}><Icon name="image" size={13} />Show in Library</button>
+      </div>
+      <div className="branch-scroll">
+        {kids.length > 0 && <div className="branch-kids">{kids.map((k) => <button key={k.id} className="chip" onClick={() => useStore.getState().set({ explorerNode: k.id, explorerTree: k.treeId })}>{k.label} <span className="muted">{counts.photos.get(k.id) ?? 0}</span></button>)}</div>}
+        {using.length > 0 && <div className="branch-using"><div className="label">Used by</div>{using.map((u, i) => <button key={i} className="linkbtn" onClick={u.open}>{u.label} <span className="muted">({u.how})</span></button>)}</div>}
+        <div className="sec-body">
+          {list.slice(0, 600).map((p) => (
+            <PhotoTile key={p.id} p={p} w={150} h={tileHeight(150, useStore.getState().ui.tiles.strip)} place="strip" ctx={ctx} extras={shared.extras(p)}
+              dnd={{ draggable: true, onDragStart: (e) => startDrag(e, p.id) }}
+              onMouseDown={(e) => { if (e.button === 0) clickSelect(e, p.id, order) }}
+              onContextMenu={(e) => { const st = useStore.getState(); if (!st.selected.has(p.id)) st.select([p.id], p.id); openMenu(e, cmd.photoMenu()) }} />
+          ))}
+          {list.length > 600 && <div className="muted" style={{ padding: 10 }}>{list.length - 600} more: Show in Library to see them all.</div>}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRetired, web, col, grey, flat, setPicker, style }: {
   title: string; hint: string; head?: ReactNode; sections: Section[]; ctx: Ctx; counts: Counts; q: string; sel: Set<number>

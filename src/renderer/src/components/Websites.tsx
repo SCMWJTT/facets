@@ -44,39 +44,38 @@ export function SeriesWebsites({ s }: { s: Series }) {
 }
 
 /** Details: the same row for the selected photos. A partial tick means some are ticked; "via SER-14" when a ticked Series brings them in. */
+/**
+ * Websites Inspector (0.9): where the selected photos stand on each website. Photos publish only through a published
+ * Story of a Public Collection ticked for the site, so there is nothing to tick here; old photo ticks can be cleared.
+ */
 export function PhotoWebsites({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
   const sites = ctx.sites
   if (!photos.length) return null
   if (!sites.length) return <NoSites />
   const ids = photos.map((p) => p.id)
   return (
-    <div className="webrow">
-      <span className="label" style={{ margin: 0 }}>Publish on</span>
+    <div className="col" style={{ gap: 10 }}>
+      <div className="muted" style={{ fontSize: 12 }}>Photos go to a website when they are in a <b>published Story</b> of a Collection ticked for it (Collection tab). Photos in “Not in a Story” never publish.</div>
       {sites.map((w) => {
         const states = photos.map((p) => siteState(p, w.id, ctx))
-        const direct = states.filter((x) => x.direct).length
-        const via = states.filter((x) => !x.direct && x.via.length).length
+        const will = states.filter((x) => x.chosen && !x.blocked).length
         const blocked = states.filter((x) => x.chosen && x.blocked)
         const live = states.filter((x) => x.live).length
-        const viaNames = [...new Set(states.flatMap((x) => (x.direct ? [] : x.via.map((v) => `COL-${seriesNumber(v.publicId)}`))))]
-        const all = direct === photos.length
-        const partial = direct > 0 && !all
-        const title = [
-          `${direct} of ${photos.length} ticked directly`,
-          via ? `${via} chosen through ${viaNames.join(', ')}` : '',
-          live ? `${live} live on ${w.name}` : '',
-          blocked.length ? `${blocked.length} blocked: ${[...new Set(blocked.map((x) => x.blocked))].join('; ')}` : ''
-        ].filter(Boolean).join('\n')
+        const remove = states.filter((x) => x.remove).length
+        const old = states.filter((x) => x.direct).length
+        const viaNames = [...new Set(states.flatMap((x) => x.via.map((v) => `COL-${seriesNumber(v.publicId)}`)))]
         return (
-          <label key={w.id} className="check" title={title}>
-            <input type="checkbox" checked={all || (direct === 0 && via > 0)} className={direct === 0 && via > 0 ? 'via' : ''}
-              ref={(el) => { if (el) el.indeterminate = partial }}
-              onChange={() => void act('tickPhotos', w.id, ids, !all)} />
-            {w.name}
-            {direct === 0 && via > 0 && <span className="webtag via">via {viaNames.slice(0, 2).join(', ')}{viaNames.length > 2 ? '…' : ''}</span>}
-            {live > 0 && <span className="webtag live">{photos.length === 1 ? 'live' : `${live} live`}</span>}
-            {blocked.length > 0 && <span className="webtag blocked">{photos.length === 1 ? blocked[0].blocked : `${blocked.length} blocked`}</span>}
-          </label>
+          <div key={w.id} className="hsec">
+            <div className="hname"><Icon name="globe" size={13} /> {w.name}</div>
+            <div className="webrow">
+              <span className={'webtag' + (will ? ' via' : '')}>{photos.length === 1 ? (will ? 'will publish' : 'will not publish') : `${will} of ${photos.length} will publish`}</span>
+              {viaNames.length > 0 && <span className="muted" style={{ fontSize: 11.5 }}>through {viaNames.slice(0, 3).join(', ')}{viaNames.length > 3 ? '…' : ''}</span>}
+              {live > 0 && <span className="webtag live">{photos.length === 1 ? 'live now' : `${live} live now`}</span>}
+              {remove > 0 && <span className="webtag blocked">{photos.length === 1 ? 'removed at the next publish' : `${remove} removed at the next publish`}</span>}
+              {blocked.length > 0 && <span className="webtag blocked">{photos.length === 1 ? blocked[0].blocked : `${blocked.length} blocked: ${[...new Set(blocked.map((x) => x.blocked))].join('; ')}`}</span>}
+            </div>
+            {old > 0 && <button className="linkbtn" style={{ alignSelf: 'flex-start' }} title="Ticks made on photos before 0.9 no longer send them" onClick={() => void act('tickPhotos', w.id, ids, false)}>Clear {old} old photo tick{old === 1 ? '' : 's'}</button>}
+          </div>
         )
       })}
     </div>

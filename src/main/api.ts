@@ -229,6 +229,44 @@ export class Api {
     if (flips.some((f) => f.off === 0)) this.thumbs?.enqueueNeeded()
   }
 
+  // ---------------------------------------------------------------- 0.9: maps (Overhaul 2 §8)
+
+  /** The Windows clipboard's text (Paste position reads it as well as Facets' own position clipboard). */
+  readClipboard(): string {
+    return clipboard.readText()
+  }
+
+  /** Follow a short Google Maps share link (maps.app.goo.gl/…) and return where it leads. */
+  async followMapLink(url: string): Promise<string> {
+    if (!/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(url.trim())) throw new Error('That is not a Google Maps share link.')
+    const r = await net.fetch(url.trim(), { redirect: 'follow' } as never)
+    const body = r.ok ? await r.text() : ''
+    // The final address usually holds the position; some pages only have it in the page itself.
+    const m = /(@-?\d+\.\d+,-?\d+\.\d+|!3d-?\d+\.\d+!4d-?\d+\.\d+|[?&](?:q|ll|query|center)=-?\d+\.\d+(?:,|%2C)-?\d+\.\d+)/.exec(body)
+    return r.url + (m ? ' ' + m[1] : '')
+  }
+
+  private placeCache = new Map<string, { name: string; lat: number; lon: number; kind: string }[]>()
+  private lastSearch = 0
+
+  /** Search OpenStreetMap's free place search (Nominatim): on Enter only, cached, at most one request a second. */
+  async searchPlaces(q: string): Promise<{ name: string; lat: number; lon: number; kind: string }[]> {
+    const key = q.trim().toLowerCase()
+    if (!key) return []
+    const hit = this.placeCache.get(key)
+    if (hit) return hit
+    const wait = 1100 - (Date.now() - this.lastSearch)
+    if (wait > 0) await new Promise((res) => setTimeout(res, wait))
+    this.lastSearch = Date.now()
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&q=${encodeURIComponent(q.trim())}`
+    const r = await net.fetch(url, { headers: { 'User-Agent': `Facets/${app.getVersion()} (Cynmark Systems Limited; photo cataloguing)`, 'Accept-Language': 'en' } })
+    if (!r.ok) throw new Error(`The place search answered ${r.status}. Try again in a moment.`)
+    const list = (await r.json()) as { display_name: string; lat: string; lon: string; type: string }[]
+    const out = list.map((x) => ({ name: x.display_name, lat: Number(x.lat), lon: Number(x.lon), kind: x.type }))
+    this.placeCache.set(key, out)
+    return out
+  }
+
   appInfo(): AppInfo {
     const comp = (name: string, licence: string): { name: string; version: string; licence: string } => {
       let version = ''

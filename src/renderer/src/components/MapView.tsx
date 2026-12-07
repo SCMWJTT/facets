@@ -14,6 +14,9 @@ import { Icon } from './Icon'
 import { DRAG_TYPE } from './Navigator'
 import { round } from './MapPanel'
 import * as cmd from '../commands'
+import { MapSearch } from './MapSearch'
+import { PhotoTile, TILE_SIZES, tileHeight, useTileShared } from './Tile'
+import { useCtx } from '../logic'
 
 type Visible = { list: PhotoRow[]; groups: Group[]; ctx: Ctx }
 
@@ -362,7 +365,7 @@ export function MapView({ visible }: { visible: Visible }) {
         const s = useStore.getState()
         if (e.originalEvent.ctrlKey || e.originalEvent.metaKey) s.select([...new Set([...s.selected, ...mark.ids])], mark.rep.id)
         else s.select(mark.ids, mark.rep.id)
-        s.setUi({ inspOpen: true, inspTab: 'series' })
+        s.openInspector('collection')
         s.set({ seriesTarget: mark.seriesId })
       })
       list.push(mk)
@@ -398,7 +401,7 @@ export function MapView({ visible }: { visible: Visible }) {
       mk.on('click', (e: L.LeafletMouseEvent) => {
         if (modeRef.current === 'place') return
         clickPhoto(p.id, e.originalEvent)
-        useStore.getState().setUi({ inspOpen: true, inspTab: 'locate' })
+        useStore.getState().openInspector('locate')
       })
       pinMarkers.current.set(p.id, { m: mk, sel: isSel })
       list.push(mk)
@@ -505,6 +508,7 @@ export function MapView({ visible }: { visible: Visible }) {
       </div>
       <div className="mapview-map">
         <div ref={el} style={{ position: 'absolute', inset: 0 }} />
+        <MapSearch getMap={() => map.current} />
         <div className="map-layers seg">
           <button className={mapLayer === 'street' ? 'on' : ''} onClick={() => setUi({ mapLayer: 'street' })}>Map</button>
           <button className={mapLayer === 'satellite' ? 'on' : ''} onClick={() => setUi({ mapLayer: 'satellite' })}>Satellite</button>
@@ -532,8 +536,18 @@ function SelectionStrip({ onEsc }: { onEsc: () => void }) {
   const selected = useStore((s) => s.selected)
   const byId = useStore((s) => s.byId)
   const list = useMemo(() => [...selected].slice(0, 400).map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p), [selected, byId])
+  const ctx = useCtx()
+  const shared = useTileShared()
+  const profile = useStore((s) => s.ui.tiles.map)
+  const tileW = Math.max(80, Math.min(140, (TILE_SIZES[profile.size] ?? 142) * 0.7))
   useEffect(() => {
-    const k = (e: KeyboardEvent): void => { if (e.key === 'Escape') onEsc() }
+    const k = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onEsc()
+      const t = e.target as HTMLElement
+      const typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable
+      // 0.9: Ctrl+V places the selected photos at a position copied from Google Maps (Overhaul 2 §8.1).
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v' && !typing && useStore.getState().selected.size) { e.preventDefault(); void cmd.pastePosition([...useStore.getState().selected]) }
+    }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [onEsc])
@@ -549,15 +563,10 @@ function SelectionStrip({ onEsc }: { onEsc: () => void }) {
       </div>
       <div className="selstrip-row" draggable={selected.size > 0}
         onDragStart={(e) => { e.dataTransfer.setData(DRAG_TYPE, JSON.stringify([...useStore.getState().selected])); e.dataTransfer.effectAllowed = 'copy' }}>
-        {list.map((p) => {
-          const url = thumbUrl(p.id, p.thumbVer)
-          return (
-            <div key={p.id} className={'sthumb' + (placed(p) ? '' : ' nopos')} title={`${p.title || 'Untitled'} · ${p.publicId ?? p.rawKey}${placed(p) ? '' : ' · no position'}`}
-              onClick={(e) => { if (e.ctrlKey || e.metaKey) { const s = useStore.getState(); const n = new Set(s.selected); n.delete(p.id); s.select(n) } else useStore.getState().set({ focusId: p.id }) }}>
-              {url ? <img src={url} draggable={false} alt="" /> : <div className="ph" />}
-            </div>
-          )
-        })}
+        {list.map((p) => (
+          <PhotoTile key={p.id} p={p} w={tileW} h={tileHeight(tileW, profile)} place="map" ctx={ctx} extras={shared.extras(p)} className={placed(p) ? undefined : 'nopos'}
+            onMouseDown={(e) => { if (e.ctrlKey || e.metaKey) { const s = useStore.getState(); const n = new Set(s.selected); n.delete(p.id); s.select(n) } else useStore.getState().set({ focusId: p.id }) }} />
+        ))}
         {selected.size > list.length && <div className="muted" style={{ alignSelf: 'center', padding: '0 10px' }}>+{(selected.size - list.length).toLocaleString()} more</div>}
       </div>
     </div>
