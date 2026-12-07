@@ -199,7 +199,7 @@ export function loadResponse(folder: string, chosen?: string | null): { resp: Re
   const pc = read('photos.csv')
   const pt = read('parts.csv')
   if (pc || pt) return { resp: csvToResponse(pc, pt), dir, notes }
-  throw new Error(`No response found. Put response.json (or `photos.csv` and `parts.csv`) in ${dir}, or choose the file or zip.`)
+  throw new Error(`No response found. Put response.json (or photos.csv and stories.csv) in ${dir}, or choose the file or zip.`)
 }
 
 // ---------------------------------------------------------------- import
