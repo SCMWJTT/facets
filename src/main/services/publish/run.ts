@@ -307,6 +307,8 @@ export class Publisher {
       const nws = new Set(p.diff.newSeries)
       for (const s of p.records.series) ins.run(id, 'series', s.id, nws.has(s.id) ? 'new' : chs.has(s.id) ? 'changed' : 'same', p.diff.recordHashes[`series:${s.id}`])
       for (const x of p.diff.removedSeries) ins.run(id, 'series', x, 'removed', null)
+      // 0.9: the Stories sent, so their slugs freeze once the publish is live (syncLive).
+      for (const s of p.records.series) for (const st of s.parts) ins.run(id, 'story', `${s.id}/${st.id}`, 'same', null)
     })()
     return id
   }
@@ -612,6 +614,15 @@ export function syncLive(lib: Library, site: Site, ledger: Ledger | null): Actio
         // The slug is frozen once a Series is live (standard 3).
         const frozen = lib.db.prepare('SELECT slug_frozen FROM series WHERE id = ?').get(row) as { slug_frozen: number }
         if (!frozen.slug_frozen) tx.set('series', row, 'slug_frozen', 1)
+      }
+      // 0.9: a Story's slug freezes once it has been sent in a publish that went live (or was saved by hand).
+      const sent = lib.db.prepare("SELECT DISTINCT i.public_id FROM publish_items i JOIN publishes p ON p.id = i.publish_id WHERE i.kind = 'story' AND p.site_id = ? AND p.state IN ('live', 'by_hand')").all(site.id) as { public_id: string }[]
+      const storyRow = lib.db.prepare('SELECT sp.id, sp.slug_frozen FROM series_parts sp JOIN series s ON s.id = sp.series_id WHERE s.public_id = ? AND sp.part_no = ?')
+      for (const r of sent) {
+        const m = /^(SER-\d+)\/p(\d+)$/.exec(r.public_id)
+        if (!m || !liveSeries.has(m[1])) continue
+        const st = storyRow.get(m[1], Number(m[2])) as { id: number; slug_frozen: number } | undefined
+        if (st && !st.slug_frozen) tx.set('series_parts', st.id, 'slug_frozen', 1)
       }
       const liveS = new Set([...liveSeries].map((id) => sid.get(id)).filter((x): x is number => x !== undefined))
       for (const c of scur.values()) {

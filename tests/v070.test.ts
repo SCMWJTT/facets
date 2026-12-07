@@ -184,7 +184,7 @@ describe('Series and their Parts', () => {
     const ids = addPhotos(lib, 1, 'T')
     act(lib, (tx) => { S.addMembers(tx, lib, sid, ids); S.updateSeries(tx, lib, sid, { privacy: 'public' }) })
     const site = makeSite(lib)
-    act(lib, (tx) => W.tickSeries(tx, lib, site.id, [sid], true))
+    act(lib, (tx) => { W.tickSeries(tx, lib, site.id, [sid], true); const st = S.storyFromPhotos(tx, lib, sid, ids, 'All'); S.setStoryPublished(tx, lib, sid, [st], true) })
     const c = selectContent(lib, W.readSites(lib)[0])
     const r = buildRecords(lib, c, new Map())
     expect(runChecks(c, r, null, new Map()).some((w) => w.kind === 'rationale')).toBe(true)
@@ -367,7 +367,7 @@ describe('Keyword hierarchies', () => {
     const sid = act(lib, (tx) => S.createSeries(tx, lib, { title: 'Hb', primaryNodeId: hb, photoIds: ids.slice(0, 2) }))
     act(lib, (tx) => S.updateSeries(tx, lib, sid, { privacy: 'public' }))
     const site = makeSite(lib)
-    act(lib, (tx) => { W.tickSeries(tx, lib, site.id, [sid], true); W.tickPhotos(tx, lib, site.id, [ids[3]], true) })
+    act(lib, (tx) => { W.tickSeries(tx, lib, site.id, [sid], true); W.tickPhotos(tx, lib, site.id, [ids[3]], true); const st = S.storyFromPhotos(tx, lib, sid, ids.slice(0, 2), 'Hummingbirds'); S.setStoryPublished(tx, lib, sid, [st], true) })
     const s = W.readSites(lib)[0]
     const v = websiteView(lib, s)
     const p = prepare(lib, s, null, new Map())
@@ -375,13 +375,13 @@ describe('Keyword hierarchies', () => {
     expect(Object.fromEntries(v.nodes.map((n) => [n.id, [n.photoCount, n.seriesCount]]))).toEqual(fromDelivery)
     const hbView = v.nodes.find((n) => n.nodeId === hb)!
     expect([hbView.photoCount, hbView.seriesCount]).toEqual([2, 1])
-    expect(v.nodes.find((n) => n.nodeId === birds)!.photoCount).toBe(3)
-    expect([v.photos, v.series]).toEqual([3, 1])
+    expect(v.nodes.find((n) => n.nodeId === birds)!.photoCount).toBe(2) // 0.9: the ticked photo in no Story does not publish
+    expect([v.photos, v.series, v.stories]).toEqual([2, 1, 1])
     // Subject › Unsorted is waiting to be sorted: never an Album on the website.
     act(lib, (tx) => C.addQuickKeywords(tx, lib, [ids[3]], ['Heron']))
     const v2 = websiteView(lib, W.readSites(lib)[0])
     expect(v2.nodes.some((n) => n.label === 'Unsorted' || n.label === 'Heron')).toBe(false)
-    expect(v2.photos).toBe(3)
+    expect(v2.photos).toBe(2)
   })
 })
 
@@ -443,26 +443,26 @@ describe('Library format 5 and standard 1.3', () => {
       return [h, f]
     })
     const site = makeSite(lib)
-    act(lib, (tx) => W.tickSeries(tx, lib, site.id, [sid], true))
+    act(lib, (tx) => { W.tickSeries(tx, lib, site.id, [sid], true); S.setStoryPublished(tx, lib, sid, [hb, flight], true) })
     const s0 = series(lib, sid)
     const r = buildRecords(lib, selectContent(lib, W.readSites(lib)[0]), new Map())
     const rec = r.series[0]
     const pid = (i: number): string => `P-${String(i + 1).padStart(5, '0')}`
     const noOf = (id: number): number => s0.parts.find((p) => p.id === id)!.no
+    // 0.9 (standard 1.5): no "p0" entry; photos in no Story are not sent.
     expect(rec.parts.map((p) => [p.id, p.parent, p.name, p.depth, p.members, p.count])).toEqual([
-      ['p0', null, '', 0, [pid(3), pid(4)], 2],
       [`p${noOf(hb)}`, null, 'Hummingbirds', 1, [pid(0), pid(1)], 3],
       [`p${noOf(flight)}`, `p${noOf(hb)}`, 'In flight', 2, [pid(1), pid(2)], 2]
     ])
-    const h = rec.parts[1]
+    const h = rec.parts[0]
     expect([h.label, h.summary, h.writeup, h.notes, h.no, h.order]).toEqual(['Hummingbirds', 'Small and fast.', 'Text with **bold**.', '', noOf(hb), 1])
-    expect(rec.parts[0].no).toBe(1) // photos in no Part are part 1 on a 1.2 site
-    expect(rec.members).toHaveLength(5)
+    expect(rec.parts[1].path).toEqual(['birds-of-caroni', 'hummingbirds', 'in-flight'])
+    expect(rec.members).toHaveLength(3)
     const ph = new Map(r.photos.map((p) => [p.id, p.series[0]]))
     expect(ph.get(pid(1))).toEqual({ id: rec.id, part: noOf(hb), parts: [`p${noOf(hb)}`, `p${noOf(flight)}`], order: 2 })
-    expect(ph.get(pid(3))).toEqual({ id: rec.id, part: 1, parts: [], order: 4 })
-    // Empty Parts are left out.
-    act(lib, (tx) => S.createPart(tx, lib, sid, null, 'Empty'))
+    expect(ph.has(pid(3))).toBe(false)
+    // Empty Stories are left out.
+    act(lib, (tx) => { const e = S.createPart(tx, lib, sid, null, 'Empty'); S.setStoryPublished(tx, lib, sid, [e], true) })
     const r2 = buildRecords(lib, selectContent(lib, W.readSites(lib)[0]), new Map())
     expect(r2.series[0].parts.map((p) => p.name)).not.toContain('Empty')
     // Merged keywords become redirects after the last publish.

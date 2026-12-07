@@ -225,6 +225,13 @@ export function migrateV7(db: Database.Database): V7Report {
   return rep
 }
 
+/** The format 7 upgrade report, or null when the library was never upgraded from an older format. */
+export function readV7Report(lib: { db: Database.Database }): V7Report | null {
+  const r = lib.db.prepare("SELECT value FROM meta WHERE key = 'v7_report'").get() as { value: string } | undefined
+  if (!r) return null
+  try { return JSON.parse(r.value) as V7Report } catch { return null }
+}
+
 const json = (v: unknown): string | null => (v === undefined ? null : JSON.stringify(v))
 const unjson = (s: string | null): unknown => (s === null ? null : JSON.parse(s))
 

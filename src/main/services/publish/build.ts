@@ -9,8 +9,10 @@ import { slugify } from '@shared/naming'
 import { seriesNumber } from '@shared/shortname'
 import { readPhotos, readNodes, readTrees, readShoots } from '../catalog'
 import { readSeriesFull } from '../series'
+import { checkPackage, readArticle, type Article } from '../articles'
+import { readV7Report } from '../../db/library'
 
-export const STANDARD = '1.4'
+export const STANDARD = '1.5'
 export const FORMAT = 'facets-export/1'
 
 // ---------------------------------------------------------------- the site's ledger (standard 10.3)
@@ -61,6 +63,7 @@ export interface SeriesRecord {
   shortName: string
   slug: string
   previousSlugs: string[]
+  address?: string // 1.5: /collections/<slug>/
   title: string
   summary: string
   narrative: string
@@ -93,9 +96,16 @@ export interface PartRecord {
   order: number
   depth: number
   primary: string | null
-  kind?: 'part' | 'feature' // 1.4 (absent = part)
-  slug?: string // 1.4: a Feature Part's Feature slug
+  kind?: 'part' | 'feature' | 'story' // 1.4 (absent = part); 1.5: 'story' or 'feature'
+  slug?: string // 1.4: a Feature Part's Feature slug; 1.5: every Story's slug
   key?: string[] // 1.4: key photos of the Part (own or sub-parts')
+  previousSlugs?: string[] // 1.5
+  path?: string[] // 1.5: slugs from the Collection down
+  secondary?: string[] // 1.5
+  keywords?: string[] // 1.5: supporting keywords (and the Secondary ones)
+  published?: boolean // 1.5: always true in a delivery (only published Stories are sent)
+  cover?: string // 1.5: required
+  roles?: Record<string, 'cover' | 'key' | 'supporting'> // 1.5: Feature Stories only
   no: number
   label: string
   notes: string
@@ -121,6 +131,8 @@ export interface NodeRecord {
   crossRefs: string[]
   photoCount: number
   seriesCount: number
+  stories?: { collection: string; story: string; role: 'primary' | 'secondary' }[] // 1.5: Stories whose Primary or Secondary Facet is this node
+  storyCount?: number // 1.5: counted with sub-Albums, like photoCount
 }
 export interface LocationRecord extends NodeRecord {
   position: Position | null
@@ -139,15 +151,20 @@ export type WithdrawnRecord =
   | { type: 'photo'; id: string; names: string[]; redirect: string }
   | { type: 'series'; id: string; slugs: string[]; redirect: string }
   | { type: 'slug'; id: string; from: string; to: string }
+  | { type: 'story'; id: string; from: string; to: string }
   | { type: 'node'; id: string; into: string }
 export interface FeatureRecord {
   slug: string
   title: string
   photos: string[]
-  /** 1.4: the Series and Part a Feature Part belongs to; `key` its key photos. Absent for plain Feature tags. */
+  /** 1.4: the Collection and Story a Feature Story belongs to; `key` its key photos. 1.5: always present. */
   series?: string
   part?: string
   key?: string[]
+  roles?: Record<string, 'cover' | 'key' | 'supporting'> // 1.5
+  published?: boolean // 1.5
+  package?: boolean // 1.5: true when features/<slug>/ is in the delivery
+  summary?: string // 1.5: the Story's summary
 }
 
 export interface ImageInfo {
@@ -169,15 +186,26 @@ export interface BlockedSeries {
   publicId: string
   title: string
   reason: string
+  storyId?: number // 0.9: set when one Story is blocked (the rest of its Collection may still publish)
+}
+
+/** A note from the publishing rule (0.9): shown under Warnings, never stops a publish. */
+export interface RuleNote {
+  kind: 'notinstory' | 'noprimary' | 'parent' | 'direct' | 'noarticle' | 'migration' | 'nostories'
+  text: string
+  photos: number[]
 }
 
 export interface Content {
   site: Site
   photos: PhotoRow[] // eligible, ordered by Photo ID
-  series: Series[] // eligible, ordered by Series ID
-  members: Map<number, number[]> // series row id → eligible member photo ids, editorial order
+  series: Series[] // eligible Collections, ordered by ID
+  members: Map<number, number[]> // Collection row id → delivered photo ids (in its published Stories), editorial order
+  stories: Map<number, Set<number>> // Collection row id → ids of the Stories delivered (published, valid, with photos)
   blocked: Blocked[]
   blockedSeries: BlockedSeries[]
+  notes: RuleNote[]
+  articles: Map<number, Article> // Feature Story id → its stored article (delivered with the Story)
   trees: Tree[]
   nodes: Map<number, TNode>
   treeOf: Map<number, Tree>
@@ -188,7 +216,7 @@ export interface Content {
 
 const NO_POSITION = new Set(['hidden', 'not_retained', 'unknown', 'missing_gps', 'not_applicable'])
 
-/** Why a photo cannot be published (standard 5.2), or null. Its own privacy counts; a Private Shoot or Series does not block it. */
+/** Why a photo cannot be published (standard 5.2), or null. Its own privacy counts; a Private Shoot or Collection does not block it. */
 export function photoBlock(p: PhotoRow, fileExists: (f: string) => boolean = () => true): string | null {
   if (p.privacy === 'private') return 'The photo is Private'
   if (p.privacy === 'internal') return 'The photo is Internal'
@@ -201,6 +229,35 @@ export function photoBlock(p: PhotoRow, fileExists: (f: string) => boolean = () 
 /** Editorial Exchange 8.5: a field with "[VERIFY" is never published. */
 export const hasVerify = (t: string | null | undefined): boolean => !!t && t.includes('[VERIFY')
 
+/** A Story's photos with its sub-Stories' (each once), own first. */
+export function storyBranch(s: Series, partId: number, onlyIds?: Set<number>): number[] {
+  const out: number[] = []
+  const walk = (id: number): void => {
+    const p = s.parts.find((x) => x.id === id)
+    if (!p) return
+    for (const m of p.members) if (!out.includes(m) && (!onlyIds || onlyIds.has(m))) out.push(m)
+    for (const k of s.parts.filter((x) => x.parentId === id)) walk(k.id)
+  }
+  walk(partId)
+  return out
+}
+
+/** "Collection › Story › Story" for messages. */
+export function storyPath(s: Series, partId: number): string {
+  const names: string[] = []
+  let p = s.parts.find((x) => x.id === partId)
+  let guard = 0
+  while (p && guard++ < 10) { names.unshift(p.name); p = p.parentId !== null ? s.parts.find((x) => x.id === p!.parentId) : undefined }
+  return [s.title, ...names].join(' › ')
+}
+
+/**
+ * What a site receives (0.9, spec §3.1): a photo publishes only when it is in at least one published Story of a
+ * published (ticked, Public) Collection. "Not in a Story" never publishes. A Story publishes when it and every Story
+ * above it are published, its texts have no [VERIFY], its cover is one of its delivered photos and (for a Feature
+ * Story) its stored article passes the checks. A Collection needs a Primary Facet and a cover in one of its delivered
+ * Stories (spec D1). [test]
+ */
 export function selectContent(lib: Library, site: Site, fileExists: (f: string) => boolean = () => true): Content {
   const trees = readTrees(lib)
   const allNodes = readNodes(lib)
@@ -233,38 +290,110 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
   const byId = new Map(all.map((p) => [p.id, p]))
   const allSeries = readSeriesFull(lib)
   const chosenSeries = allSeries.filter((s) => s.sites.includes(site.id))
-  const viaSeries = new Set<number>()
-  for (const s of chosenSeries) if (s.privacy === 'public') for (const m of s.members) viaSeries.add(m)
-
   const blocked: Blocked[] = []
-  const eligible: PhotoRow[] = []
-  for (const p of all) {
-    if (!p.siteTicks.includes(site.id) && !viaSeries.has(p.id)) continue
-    const why = photoBlock(p, fileExists)
-    if (why) blocked.push({ photoId: p.id, label: p.publicId ?? path.basename(p.filePath), reason: why })
-    else eligible.push(p)
-  }
-  eligible.sort((a, b) => a.publicId!.localeCompare(b.publicId!))
-  const ok = new Set(eligible.map((p) => p.id))
-
   const blockedSeries: BlockedSeries[] = []
-  const series: Series[] = []
-  const members = new Map<number, number[]>()
+  const notes: RuleNote[] = []
+  const articles = new Map<number, Article>()
+
+  // 1. Collections that can publish at all, and the Stories inside them that are published (with every Story above).
+  const candidates: { s: Series; stories: SeriesPart[] }[] = []
   for (const s of chosenSeries) {
     const base = { seriesId: s.id, publicId: s.publicId, title: s.title }
     if (s.privacy !== 'public') { blockedSeries.push({ ...base, reason: `The Collection is ${s.privacy === 'internal' ? 'Internal' : 'Private'}` }); continue }
     if (s.primaryNodeId === null) { blockedSeries.push({ ...base, reason: 'No Primary Facet yet' }); continue }
     if (!isPublicNode(s.primaryNodeId)) { blockedSeries.push({ ...base, reason: 'Its Primary Facet keyword is not Public' }); continue }
     if (!included.has(nodes.get(s.primaryNodeId)!.treeId)) { blockedSeries.push({ ...base, reason: "Its Primary Facet's tree is not published on this site" }); continue }
-    const m = s.members.filter((id) => ok.has(id))
-    if (!m.length) { blockedSeries.push({ ...base, reason: 'None of its photos can be published' }); continue }
-    if ([s.title, s.summary, s.narrative, s.writeup, ...s.parts.flatMap((p) => [p.name, p.summary, p.writeup])].some(hasVerify)) { blockedSeries.push({ ...base, reason: 'Its text (or a Story\'s) still has a [VERIFY] marker' }); continue }
+    if ([s.title, s.summary, s.narrative, s.writeup].some(hasVerify)) { blockedSeries.push({ ...base, reason: 'Its text still has a [VERIFY] marker' }); continue }
+    const byPart = new Map(s.parts.map((p) => [p.id, p]))
+    const live = (p: SeriesPart): boolean => { let cur: SeriesPart | undefined = p; let g = 0; while (cur && g++ < 10) { if (!cur.published) return false; cur = cur.parentId !== null ? byPart.get(cur.parentId) : undefined } return true }
+    const stories: SeriesPart[] = []
+    for (const p of s.parts) {
+      if (!p.published) continue
+      if (!live(p)) { notes.push({ kind: 'parent', text: `${storyPath(s, p.id)} is published, but a Story above it is not, so it will not publish`, photos: [] }); continue }
+      stories.push(p)
+    }
+    if (!stories.length) { blockedSeries.push({ ...base, reason: 'None of its Stories is published (only photos in a published Story are sent)' }); continue }
+    candidates.push({ s, stories })
+  }
+
+  // 2. Photos: only those in a published Story of such a Collection.
+  const inStory = new Set<number>()
+  for (const { stories } of candidates) for (const p of stories) for (const m of p.members) inStory.add(m)
+  const ok = new Set<number>()
+  for (const id of inStory) {
+    const p = byId.get(id)
+    if (!p) continue
+    const why = photoBlock(p, fileExists)
+    if (why) blocked.push({ photoId: p.id, label: p.publicId ?? path.basename(p.filePath), reason: why })
+    else ok.add(id)
+  }
+  const direct = all.filter((p) => p.siteTicks.includes(site.id) && !inStory.has(p.id)).map((p) => p.id)
+  if (direct.length) notes.push({ kind: 'direct', text: `${direct.length} photo${direct.length > 1 ? 's are' : ' is'} ticked for this site but in no published Story, so ${direct.length > 1 ? 'they' : 'it'} will not publish`, photos: direct })
+
+  // 3. Each Story: texts, Feature article, cover among its delivered photos. A blocked Story takes its sub-Stories with it.
+  const series: Series[] = []
+  const members = new Map<number, number[]>()
+  const storiesOut = new Map<number, Set<number>>()
+  for (const { s, stories } of candidates) {
+    const base = { seriesId: s.id, publicId: s.publicId, title: s.title }
+    const okStories = new Set<number>()
+    const dead = new Set<number>()
+    for (const p of stories) {
+      if (p.parentId !== null && (dead.has(p.parentId) || !okStories.has(p.parentId))) { dead.add(p.id); continue }
+      const why = storyBlock(lib, s, p, ok, articles, byId)
+      if (why) { blockedSeries.push({ ...base, title: storyPath(s, p.id), reason: why, storyId: p.id }); dead.add(p.id); continue }
+      okStories.add(p.id)
+    }
+    // Delivered photos: own photos of the delivered Stories, in Collection order.
+    const delivered = new Set<number>()
+    for (const p of s.parts) if (okStories.has(p.id)) for (const m of p.members) if (ok.has(m)) delivered.add(m)
+    const m = s.members.filter((id) => delivered.has(id))
+    if (!m.length) { blockedSeries.push({ ...base, reason: 'None of its published Stories has a photo that can be published' }); continue }
+    if (s.coverPhotoId === null || !delivered.has(s.coverPhotoId)) { blockedSeries.push({ ...base, reason: 'Its cover must be a photo in one of its published Stories (choose one in the Collection tab)' }); continue }
+    // Notes: photos left in "Not in a Story", Stories without a Primary Facet, Feature Stories without an article.
+    const inAnyStory = new Set(s.parts.flatMap((p) => p.members))
+    const loose = s.members.filter((id) => !inAnyStory.has(id))
+    if (loose.length) notes.push({ kind: 'notinstory', text: `${s.title}: ${loose.length} photo${loose.length > 1 ? 's are' : ' is'} not in a Story and will not publish`, photos: loose })
+    for (const p of s.parts) {
+      if (!okStories.has(p.id)) continue
+      if (p.primaryNodeId === null) notes.push({ kind: 'noprimary', text: `${storyPath(s, p.id)} has no Primary Facet: it publishes but appears in no Album`, photos: [] })
+      if (p.kind === 'feature' && !articles.has(p.id)) notes.push({ kind: 'noarticle', text: `${storyPath(s, p.id)} is a Feature Story with no article yet: its photos publish, the article page does not`, photos: [] })
+    }
     series.push(s)
     members.set(s.id, m)
+    storiesOut.set(s.id, okStories)
   }
+  // Only photos of the Collections that publish are delivered.
+  const sent = new Set<number>()
+  for (const m of members.values()) m.forEach((id) => sent.add(id))
+  const eligible = [...sent].map((id) => byId.get(id)!).sort((a, b) => a.publicId!.localeCompare(b.publicId!))
   series.sort((a, b) => a.publicId.localeCompare(b.publicId))
-  void byId
-  return { site, photos: eligible, series, members, blocked, blockedSeries, trees, nodes, treeOf, included, locationTree, isPublicNode }
+  const rep = readV7Report(lib)
+  if (rep) {
+    for (const c of rep.coversChanged) notes.push({ kind: 'migration', text: `Upgrade to 0.9: the cover of ${c.title} was changed to a photo in one of its Stories`, photos: [] })
+    for (const f of rep.features) if (f.listed.length) notes.push({ kind: 'migration', text: `Upgrade to 0.9: the Feature "${f.title}" uses ${f.listed.length} photo${f.listed.length > 1 ? 's' : ''} from other Collections (${f.listed.slice(0, 6).join(', ')}${f.listed.length > 6 ? '…' : ''}); add them to its Feature Story`, photos: [] })
+  }
+  return { site, photos: eligible, series, members, stories: storiesOut, blocked, blockedSeries, notes, articles, trees, nodes, treeOf, included, locationTree, isPublicNode }
+}
+
+/** Why one published Story cannot be sent, or null (texts, Feature article, cover). */
+function storyBlock(lib: Library, s: Series, p: SeriesPart, ok: Set<number>, articles: Map<number, Article>, byId: Map<number, PhotoRow>): string | null {
+  if ([p.name, p.summary, p.writeup].some(hasVerify)) return 'Its text still has a [VERIFY] marker'
+  if (p.kind === 'feature') {
+    const a = readArticle(lib, p.id)
+    if (a) {
+      // Checked again now (read only): photos may have left the Story since the article came in.
+      const members = storyBranch(s, p.id).map((id) => byId.get(id)).filter((x): x is PhotoRow => !!x).map((x) => ({ ref: x.variantNo > 1 ? `${x.rawKey}-v${x.variantNo}` : x.rawKey, rawKey: x.rawKey, publicId: x.publicId }))
+      const problems = checkPackage(a.folder, members).problems
+      if (problems.length) return `Its Feature article has problems: ${problems.slice(0, 3).join('; ')}`
+      articles.set(p.id, a)
+    }
+  }
+  const branch = storyBranch(s, p.id).filter((id) => ok.has(id))
+  if (!branch.length) return 'None of its photos can be published'
+  if (p.coverPhotoId === null) return 'It has no cover (choose one of its photos as Cover)'
+  if (!branch.includes(p.coverPhotoId)) return 'Its cover cannot be published (Private, missing or not in the Story)'
+  return null
 }
 
 // ---------------------------------------------------------------- positions (standard 4)
@@ -330,45 +459,23 @@ export interface Records {
   seriesByRow: Map<number, SeriesRecord>
 }
 
+/** A Feature Story with what a delivery needs (0.9; tags were migrated to Feature Stories in format 7). */
 export interface FeatureTag {
   slug: string
   title: string
-  photos: number[] // photo row ids in order
-  series?: number // 0.8.0: a Feature Part's Series row id
+  photos: number[] // photo row ids in order (the Story's with its sub-Stories')
+  series?: number
   partNo?: number
+  partId?: number
   key?: number[]
 }
 
-/**
- * Feature tags and (0.8.0) Feature Parts. A Feature Part whose slug equals a tag's is the same Feature: its photos
- * come first, then the tag's other photos.
- */
+/** The library's Feature Stories (kept under the old name for callers). */
 export function readFeatureTags(lib: Library): FeatureTag[] {
-  const fs = lib.db.prepare('SELECT id, slug, title FROM features WHERE retired = 0 ORDER BY slug').all() as { id: number; slug: string; title: string }[]
-  const pf = lib.db.prepare('SELECT photo_id FROM photo_features WHERE feature_id = ? ORDER BY sort_order, id')
-  const out = new Map<string, FeatureTag>(fs.map((f) => [f.slug, { slug: f.slug, title: f.title, photos: (pf.all(f.id) as { photo_id: number }[]).map((r) => r.photo_id) }]))
-  const series = readSeriesFull(lib)
-  for (const s of series)
-    for (const p of s.parts) {
-      if (p.kind !== 'feature' || !p.slug) continue
-      const photos = partBranchPhotos(s, p.id)
-      const prev = out.get(p.slug)
-      out.set(p.slug, { slug: p.slug, title: prev?.title ?? p.name, photos: [...photos, ...(prev?.photos ?? []).filter((x) => !photos.includes(x))], series: s.id, partNo: p.no, key: p.keyPhotos })
-    }
-  return [...out.values()].sort((a, b) => a.slug.localeCompare(b.slug))
-}
-
-/** A Part's photos with its sub-parts' (each once), own first. */
-function partBranchPhotos(s: Series, partId: number): number[] {
-  const out: number[] = []
-  const walk = (id: number): void => {
-    const p = s.parts.find((x) => x.id === id)
-    if (!p) return
-    for (const m of p.members) if (!out.includes(m)) out.push(m)
-    for (const k of s.parts.filter((x) => x.parentId === id)) walk(k.id)
-  }
-  walk(partId)
-  return out
+  const out: FeatureTag[] = []
+  for (const s of readSeriesFull(lib))
+    for (const p of s.parts) if (p.kind === 'feature' && p.slug) out.push({ slug: p.slug, title: p.name, photos: storyBranch(s, p.id), series: s.id, partNo: p.no, partId: p.id, key: p.keyPhotos })
+  return out.sort((a, b) => a.slug.localeCompare(b.slug))
 }
 
 const day = (iso: string | null): string | null => (iso ? iso.slice(0, 10) : null)
@@ -400,13 +507,14 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   }
   const prevNames = hist('photo')
   const prevSlugs = hist('series_slug')
+  const prevStorySlugs = hist('story_slug')
 
-  // Series membership of each eligible photo (eligible Series only). 1.3: `parts` lists every Part the photo is in;
-  // `part` (1.2) is the first of them by tree order, else the number of the "not in a part" entry.
+  // Collection membership of each delivered photo. 1.3: `parts` lists every delivered Story the photo is in;
+  // `part` (1.2) is the first of them by tree order.
   const photoSeries = new Map<number, { id: string; part: number; parts: string[]; order: number }[]>()
   for (const s of c.series) {
     const m = c.members.get(s.id)!
-    const lay = partLayout(s, new Set(m))
+    const lay = partLayout(s, new Set(m), c.stories.get(s.id))
     m.forEach((id, i) => {
       const a = photoSeries.get(id) ?? []
       const mine = lay.parts.filter((p) => p.own.includes(id))
@@ -415,18 +523,28 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
     })
   }
 
-  // Feature tags: only published photos, in Facets order.
+  // Feature Stories (1.5): only those delivered; photos are the delivered photos of the Story and its sub-Stories.
   const featureRecs: FeatureRecord[] = []
   const photoFeatures = new Map<number, string[]>()
   for (const f of features) {
+    const ser = f.series !== undefined ? c.series.find((x) => x.id === f.series) : undefined
+    if (!ser || f.partId === undefined || !c.stories.get(ser.id)?.has(f.partId)) continue
+    const part = ser.parts.find((x) => x.id === f.partId)!
     const photos = f.photos.filter((id) => okPhoto.has(id))
     if (!photos.length) continue
-    const ser = f.series !== undefined ? c.series.find((x) => x.id === f.series) : undefined
+    const roles: Record<string, 'cover' | 'key' | 'supporting'> = {}
+    for (const id of photos) roles[pid(id)!] = id === part.coverPhotoId ? 'cover' : part.keyPhotos.includes(id) ? 'key' : 'supporting'
     featureRecs.push({
       slug: f.slug,
       title: f.title,
       photos: photos.map((id) => pid(id)!),
-      ...(ser ? { series: ser.publicId, part: `p${f.partNo}`, key: (f.key ?? []).filter((id) => okPhoto.has(id)).map((id) => pid(id)!) } : {})
+      series: ser.publicId,
+      part: `p${f.partNo}`,
+      key: (f.key ?? []).filter((id) => okPhoto.has(id)).map((id) => pid(id)!),
+      roles,
+      published: true,
+      package: c.articles.has(part.id),
+      summary: part.summary
     })
     for (const id of photos) photoFeatures.set(id, [...(photoFeatures.get(id) ?? []), f.slug])
   }
@@ -501,6 +619,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   const seriesRecs: SeriesRecord[] = []
   const seriesByRow = new Map<number, SeriesRecord>()
   const seriesNodes = new Map<number, Set<number>>() // node → series row ids
+  const storyNodes = new Map<number, { collection: string; story: string; role: 'primary' | 'secondary' }[]>() // 1.5: node → Stories
   const sNodeDomain = new Map<string, string>()
   for (const r of lib.db.prepare('SELECT series_id, node_id, domain FROM series_nodes').all() as { series_id: number; node_id: number; domain: string }[])
     sNodeDomain.set(`${r.series_id}:${r.node_id}`, r.domain)
@@ -522,17 +641,33 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       const ds = ids.map((id) => day(okPhoto.get(id)!.captured)).filter((x): x is string => !!x).sort()
       return { from: ds[0] ?? null, to: ds.at(-1) ?? null }
     }
-    const lay = partLayout(s, new Set(m))
-    const posOf = (rep: number): Position | null => {
-      const rp = photoByRow.get(rep)!.position
-      return rp ? { lat: rp.lat, lon: rp.lon } : anchor ? { lat: anchor.lat, lon: anchor.lon } : null
+    const lay = partLayout(s, new Set(m), c.stories.get(s.id))
+    const posOfPhoto = (id: number): Position | null => { const rp = photoByRow.get(id)?.position; return rp ? { lat: rp.lat, lon: rp.lon } : null }
+    /** 1.5: a Story's position is its cover's, else the centre of its photos with positions, else none. */
+    const storyPos = (rep: number, ids: number[]): Position | null => {
+      const own = posOfPhoto(rep)
+      if (own) return own
+      const ps = ids.map(posOfPhoto).filter((x): x is Position => !!x)
+      if (!ps.length) return null
+      return { lat: round(ps.reduce((t, x) => t + x.lat, 0) / ps.length, d), lon: round(ps.reduce((t, x) => t + x.lon, 0) / ps.length, d) }
+    }
+    const pubStoryNode = (id: number): boolean => c.isPublicNode(id) && c.included.has(c.nodes.get(id)!.treeId)
+    const slugPath = (part: SeriesPart): string[] => {
+      const out: string[] = []
+      let cur: SeriesPart | undefined = part
+      let g = 0
+      while (cur && g++ < 10) { out.unshift(cur.slug || slugify(cur.name)); cur = cur.parentId !== null ? s.parts.find((x) => x.id === cur!.parentId) : undefined }
+      return [s.slug || slugify(s.title), ...out]
     }
     const parts: PartRecord[] = []
-    if (lay.rest.length)
-      parts.push({ id: 'p0', parent: null, name: '', summary: '', writeup: '', order: 0, depth: 0, primary: null, no: lay.restNo, label: '', notes: '', representative: pid(lay.rest[0])!, members: lay.rest.map((id) => pid(id)!), count: lay.rest.length, position: posOf(lay.rest[0]), dates: dates(lay.rest) })
     for (const { part, own, all } of lay.parts) {
       const rep = part.coverPhotoId !== null && all.includes(part.coverPhotoId) ? part.coverPhotoId : all[0]
       const parent = part.parentId !== null ? s.parts.find((x) => x.id === part.parentId) : undefined
+      const primary = part.primaryNodeId !== null && pubStoryNode(part.primaryNodeId) ? c.nodes.get(part.primaryNodeId)!.publicId : null
+      const sec = part.secondary.filter(pubStoryNode)
+      const kw = part.supporting.filter(pubStoryNode)
+      const roles: Record<string, 'cover' | 'key' | 'supporting'> = {}
+      if (part.kind === 'feature') for (const id of all) roles[pid(id)!] = id === rep ? 'cover' : part.keyPhotos.includes(id) ? 'key' : 'supporting'
       parts.push({
         id: `p${part.no}`,
         parent: parent ? `p${parent.no}` : null,
@@ -541,20 +676,35 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
         writeup: part.writeup,
         order: part.order,
         depth: part.depth,
-        primary: part.primaryNodeId !== null && c.isPublicNode(part.primaryNodeId) && c.included.has(c.nodes.get(part.primaryNodeId)!.treeId) ? c.nodes.get(part.primaryNodeId)!.publicId : null,
-        kind: part.kind,
-        ...(part.kind === 'feature' ? { slug: part.slug } : {}),
+        primary,
+        kind: part.kind === 'feature' ? 'feature' : 'story',
+        slug: part.slug || slugify(part.name),
+        previousSlugs: (prevStorySlugs.get(part.id) ?? []).filter((x) => x !== part.slug),
+        path: slugPath(part),
+        secondary: sec.map((id) => c.nodes.get(id)!.publicId),
+        keywords: kw.map((id) => c.nodes.get(id)!.publicId),
+        published: true,
+        cover: pid(rep)!,
         key: part.keyPhotos.filter((id) => all.includes(id)).map((id) => pid(id)!),
+        ...(part.kind === 'feature' ? { roles } : {}),
         no: part.no,
         label: part.name,
         notes: '',
         representative: pid(rep)!,
         members: own.map((id) => pid(id)!),
         count: all.length,
-        position: posOf(rep),
+        position: storyPos(rep, all),
         dates: dates(all)
       })
-      if (parts.at(-1)!.primary) usedNodes.add(part.primaryNodeId!)
+      for (const id of [part.primaryNodeId, ...sec, ...kw]) {
+        if (id === null || !pubStoryNode(id)) continue
+        usedNodes.add(id)
+        if (id === part.primaryNodeId || sec.includes(id)) {
+          const a = storyNodes.get(id) ?? []
+          a.push({ collection: s.publicId, story: `p${part.no}`, role: id === part.primaryNodeId ? 'primary' : 'secondary' })
+          storyNodes.set(id, a)
+        }
+      }
     }
     const cover = s.coverPhotoId !== null && m.includes(s.coverPhotoId) ? s.coverPhotoId : m[0]
     const rec: SeriesRecord = {
@@ -563,6 +713,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       shortName: s.shortName,
       slug: s.slug || slugify(s.title),
       previousSlugs: (prevSlugs.get(s.id) ?? []).filter((x) => x !== s.slug),
+      address: `/collections/${s.slug || slugify(s.title)}/`,
       title: s.title,
       summary: s.summary,
       narrative: s.narrative,
@@ -605,6 +756,8 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   // Counts include descendants: an Album shows the photos of its sub-albums too.
   const descPhotos = new Map<number, Set<number>>()
   const descSeries = new Map<number, Set<number>>()
+  const descStories = new Map<number, Set<string>>()
+  for (const [nid, list] of storyNodes) for (const a of withAncestors(new Set([nid]))) { const s = descStories.get(a) ?? new Set<string>(); list.forEach((x) => s.add(`${x.collection}/${x.story}`)); descStories.set(a, s) }
   for (const [nid, set] of nodePhotos) for (const a of withAncestors(new Set([nid]))) { const s = descPhotos.get(a) ?? new Set<number>(); set.forEach((x) => s.add(x)); descPhotos.set(a, s) }
   for (const [nid, set] of seriesNodes) for (const a of withAncestors(new Set([nid]))) { const s = descSeries.get(a) ?? new Set<number>(); set.forEach((x) => s.add(x)); descSeries.set(a, s) }
 
@@ -630,7 +783,9 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       order: n.sortOrder,
       crossRefs: n.xrefs.filter((x) => published.has(x)).map((x) => c.nodes.get(x)!.publicId).sort(),
       photoCount: descPhotos.get(n.id)?.size ?? 0,
-      seriesCount: descSeries.get(n.id)?.size ?? 0
+      seriesCount: descSeries.get(n.id)?.size ?? 0,
+      stories: (storyNodes.get(n.id) ?? []).slice().sort((a, b) => a.collection.localeCompare(b.collection) || a.story.localeCompare(b.story, undefined, { numeric: true })),
+      storyCount: descStories.get(n.id)?.size ?? 0
     }
   }
   const treeRank = new Map(c.trees.map((t) => [t.id, t.sortOrder * 100000 + t.id]))
@@ -755,7 +910,7 @@ export function buildWithdrawn(lib: Library, r: Records, d: Diff, since: string 
     let redirect = '/'
     if (row) {
       const ser = (seriesOfPhoto.all(row.id) as { public_id: string }[]).map((x) => r.series.find((s) => s.id === x.public_id)).find(Boolean)
-      if (ser) redirect = `/series/${ser.slug}/`
+      if (ser) redirect = `/collections/${ser.slug}/`
       else {
         const alb = (nodesOfPhoto.all(row.id) as { public_id: string }[]).map((x) => albumPath(r, x.public_id)).find(Boolean)
         if (alb) redirect = alb
@@ -773,7 +928,7 @@ export function buildWithdrawn(lib: Library, r: Records, d: Diff, since: string 
     out.push({ type: 'series', id, slugs, redirect: (prim && albumPath(r, prim)) || '/albums/' })
   }
   const changed = new Set(d.changedSeries)
-  for (const s of r.series) if (changed.has(s.id)) for (const old of s.previousSlugs) out.push({ type: 'slug', id: s.id, from: `/series/${old}/`, to: `/series/${s.slug}/` })
+  for (const s of r.series) if (changed.has(s.id)) for (const old of s.previousSlugs) out.push({ type: 'slug', id: s.id, from: `/collections/${old}/`, to: `/collections/${s.slug}/` })
   if (since) out.push(...mergedNodes(lib, since))
   return out
 }
@@ -792,44 +947,65 @@ export function mergedNodes(lib: Library, since: string): { type: 'node'; id: st
   return out
 }
 
+/**
+ * 1.5: every redirect the site should keep, complete in each delivery (redirects.json): the old /series/ address of
+ * every Collection (and of its earlier slugs), earlier Collection slugs under /collections/, and earlier Story slugs. [test]
+ */
+export function buildRedirects(r: Records): { from: string; to: string }[] {
+  const out = new Map<string, string>()
+  for (const s of r.series) {
+    const to = `/collections/${s.slug}/`
+    for (const old of [s.slug, ...s.previousSlugs]) out.set(`/series/${old}/`, to)
+    for (const old of s.previousSlugs) out.set(`/collections/${old}/`, to)
+    for (const p of s.parts) {
+      if (!p.path || !p.previousSlugs?.length) continue
+      const at = `/collections/${p.path.join('/')}/`
+      for (const old of p.previousSlugs) out.set(`/collections/${[...p.path.slice(0, -1), old].join('/')}/`, at)
+    }
+  }
+  return [...out].filter(([f, t]) => f !== t).sort(([a], [b]) => a.localeCompare(b)).map(([from, to]) => ({ from, to }))
+}
+
 // ---------------------------------------------------------------- Website view (0.7.0)
 
 /**
  * The Album structure as a site would show it: every node a delivery would publish, with its publishable photo and
  * Series counts. Uses the same selectContent and buildRecords as Publish (not a second copy of the rules). [test]
  */
-export function websiteView(lib: Library, site: Site): { nodes: { nodeId: number; id: string; tree: string; parent: string | null; label: string; photoCount: number; seriesCount: number; hasDescription: boolean }[]; photos: number; series: number } {
+export function websiteView(lib: Library, site: Site): { nodes: { nodeId: number; id: string; tree: string; parent: string | null; label: string; photoCount: number; seriesCount: number; storyCount: number; hasDescription: boolean }[]; photos: number; series: number; stories: number } {
   const c = selectContent(lib, site)
   const r = buildRecords(lib, c, new Map())
   const byPub = new Map([...c.nodes.values()].map((n) => [n.publicId, n.id]))
   return {
-    nodes: r.facets.nodes.map((n) => ({ nodeId: byPub.get(n.id)!, id: n.id, tree: n.tree, parent: n.parent, label: n.label, photoCount: n.photoCount, seriesCount: n.seriesCount, hasDescription: !!n.description.trim() })),
+    nodes: r.facets.nodes.map((n) => ({ nodeId: byPub.get(n.id)!, id: n.id, tree: n.tree, parent: n.parent, label: n.label, photoCount: n.photoCount, seriesCount: n.seriesCount, storyCount: n.storyCount ?? 0, hasDescription: !!n.description.trim() })),
     photos: r.photos.length,
-    series: r.series.length
+    series: r.series.length,
+    stories: r.series.reduce((t, s) => t + s.parts.length, 0)
   }
 }
 
 // ---------------------------------------------------------------- Parts in a delivery (standard 1.3)
 
 /**
- * The Parts of a Series as published: only eligible photos count; Parts with no eligible photo (also in their
- * sub-parts) are left out. `rest`: eligible members in no Part. `restNo`: the 1.2 part number of that rest
- * (1, unless a Part already has number 1, then 0).
+ * The Stories of a Collection as published (1.5): only the delivered Stories (`storyIds`; all Stories when absent) and
+ * only delivered photos count; Stories with no delivered photo (also in their sub-Stories) are left out. `rest`: delivered
+ * members in no delivered Story (always empty in 0.9 deliveries, kept for older callers). `restNo` is kept for 1.2 sites.
  */
-export function partLayout(s: Series, eligible: Set<number>): { parts: { part: SeriesPart; own: number[]; all: number[] }[]; rest: number[]; restNo: number } {
+export function partLayout(s: Series, eligible: Set<number>, storyIds?: Set<number>): { parts: { part: SeriesPart; own: number[]; all: number[] }[]; rest: number[]; restNo: number } {
+  const use = s.parts.filter((p) => !storyIds || storyIds.has(p.id))
   const order = new Map(s.members.map((id, i) => [id, i]))
-  const own = new Map(s.parts.map((p) => [p.id, p.members.filter((id) => eligible.has(id))]))
+  const own = new Map(use.map((p) => [p.id, p.members.filter((id) => eligible.has(id))]))
   const kids = new Map<number, number[]>()
-  for (const p of s.parts) if (p.parentId !== null) kids.set(p.parentId, [...(kids.get(p.parentId) ?? []), p.id])
+  for (const p of use) if (p.parentId !== null) kids.set(p.parentId, [...(kids.get(p.parentId) ?? []), p.id])
   const all = (id: number): number[] => {
     const out = new Set(own.get(id) ?? [])
     for (const k of kids.get(id) ?? []) for (const x of all(k)) out.add(x)
     return [...out]
   }
-  const parts = s.parts.map((part) => {
+  const parts = use.map((part) => {
     const a = all(part.id)
     const o = own.get(part.id) ?? []
-    // Own photos first in Part order, then sub-parts' photos in Series order.
+    // Own photos first in Story order, then sub-Stories' photos in Collection order.
     return { part, own: o, all: [...o, ...a.filter((x) => !o.includes(x)).sort((x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0))] }
   }).filter((x) => x.all.length > 0)
   const inPart = new Set(parts.flatMap((p) => p.own))
@@ -844,7 +1020,7 @@ function themeNoRationale(c: Content, s: Series): boolean {
 // ---------------------------------------------------------------- checks (standard 5.3)
 
 export interface Warning {
-  kind: 'alt' | 'title' | 'caption' | 'description' | 'cover' | 'representative' | 'duplicate' | 'rationale'
+  kind: 'alt' | 'title' | 'caption' | 'description' | 'cover' | 'representative' | 'duplicate' | 'rationale' | RuleNote['kind']
   text: string
   photos: number[] // photo row ids to show
   pairs?: [number, number | null, string][] // duplicates: photo, other photo (or null when the other is only on the site), why
@@ -936,7 +1112,10 @@ export function privacyAudit(lib: Library, c: Content, r: Records, files: { name
     for (const ids of Object.values(p.facets)) ids.forEach((id) => check(id, p.id))
     check(p.location, p.id)
   }
-  for (const s of r.series) [s.primary, ...s.secondary, ...s.supporting, ...s.places].forEach((id) => check(id, s.id))
+  for (const s of r.series) {
+    [s.primary, ...s.secondary, ...s.supporting, ...s.places].forEach((id) => check(id, s.id))
+    for (const p of s.parts) [p.primary, ...(p.secondary ?? []), ...(p.keywords ?? [])].forEach((id) => check(id, `${s.id} ${p.id}`))
+  }
   const privNodes = new Set([...c.nodes.values()].filter((n) => !c.isPublicNode(n.id)).map((n) => n.publicId))
   for (const n of [...r.facets.nodes, ...r.locations]) if (privNodes.has(n.id)) problems.push(`${n.id} is not Public but is in the delivery.`)
   // Positions never finer than the site allows.

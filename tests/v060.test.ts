@@ -92,6 +92,8 @@ async function fixture(name: string): Promise<Fx> {
   lib.db.prepare("UPDATE series SET privacy = 'public' WHERE id = ?").run(ser)
   const priv = lib.action('s2', (tx) => S.createSeries(tx, lib, { title: 'Family day', primaryNodeId: nodes.cocoa, photoIds: [ids[0]] })).value!
   lib.action('tick', (tx) => { W.tickSeries(tx, lib, sid, [ser], true); W.tickPhotos(tx, lib, sid, [ids[3]], true) })
+  // 0.9: only photos in a published Story publish. One Story holds the Collection's photos (and the Private one).
+  lib.action('story', (tx) => { const st = S.storyFromPhotos(tx, lib, ser, [ids[0], ids[1], ids[2], ids[3]], 'The estates'); S.setStoryPublished(tx, lib, ser, [st], true) })
   const site = W.readSites(lib).find((x) => x.id === sid)!
   return { lib, site, ids, ser, priv, nodes }
 }
@@ -108,7 +110,7 @@ describe('Choosing and records (standard 4–6)', () => {
     expect(c.blocked).toEqual([{ photoId: fx.ids[3], label: pubId(fx, 3), reason: 'The photo is Private' }])
     const r = buildRecords(fx.lib, c, new Map())
     const p0 = r.photos[0]
-    expect(p0.series).toEqual([{ id: r.series[0].id, part: 1, parts: [], order: 1 }]) // the Private Series is not named
+    expect(p0.series).toEqual([{ id: r.series[0].id, part: 2, parts: ['p2'], order: 1 }]) // the Private Collection is not named
     expect(r.series.map((s) => s.title)).toEqual(['Cocoa estates of the Northern Range'])
     expect(p0.facets.people).toEqual([])
     expect(p0.facets.subject).toEqual([C.readNodes(fx.lib).find((n) => n.id === fx.nodes.cocoa)!.publicId])
@@ -172,15 +174,22 @@ describe('Choosing and records (standard 4–6)', () => {
     fx.lib.undo()
   }, 60000)
 
-  it('Feature tags: listed in features.json and on each photo, without changing anything else', () => {
-    const fid = fx.lib.action('f', (tx) => Fe.createFeature(tx, fx.lib, 'Pepper in Moruga')).value
-    fx.lib.action('tag', (tx) => Fe.tagFeature(tx, fx.lib, fid, [fx.ids[2], fx.ids[0], fx.ids[3]], true))
+  it('Feature Stories: listed in features.json with roles, and on each photo, without changing anything else', () => {
+    const st = fx.lib.action('f', (tx) => {
+      const id = S.storyFromPhotos(tx, fx.lib, fx.ser, [fx.ids[2], fx.ids[0], fx.ids[3]], 'Pepper in Moruga')
+      S.updatePart(tx, fx.lib, fx.ser, id, { kind: 'feature' })
+      S.setPhotoRole(tx, fx.lib, fx.ser, id, [fx.ids[2]], 'key')
+      S.setStoryPublished(tx, fx.lib, fx.ser, [id], true)
+      return id
+    }).value
     const r = buildRecords(fx.lib, selectContent(fx.lib, fx.site), new Map())
-    expect(r.features).toEqual([{ slug: 'pepper-in-moruga', title: 'Pepper in Moruga', photos: [pubId(fx, 2), pubId(fx, 0)] }]) // the Private photo is left out
+    const f = r.features.find((x) => x.slug === 'pepper-in-moruga')!
+    expect(f.photos).toEqual([pubId(fx, 0), pubId(fx, 2)]) // Collection order; the Private photo is left out
+    expect(f.roles).toEqual({ [pubId(fx, 0)]: 'cover', [pubId(fx, 2)]: 'key' })
+    expect(f).toMatchObject({ series: r.series[0].id, published: true, package: false })
     expect(r.photos[0].features).toEqual(['pepper-in-moruga'])
     expect(r.photos[1].features).toEqual([])
-    expect(C.readPhotos(fx.lib, [fx.ids[0]])[0].features).toEqual([fid])
-    fx.lib.undo()
+    void st
     fx.lib.undo()
   })
 })
@@ -226,7 +235,7 @@ describe('Images, sidecars and privacy (standard 7–8)', () => {
     const { files, manifest } = deliveryFiles(p, { appVersion: '0.6.0', note: 'first' }, images)
     expect(files.at(-1)!.path).toBe('manifest.json')
     expect(files.some((f) => f.path.startsWith('images/'))).toBe(false) // R2 site: images go to the bucket
-    expect(manifest).toMatchObject({ format: 'facets-export/1', standard: '1.4', publishId: 'P-0001', previousPublishId: null, position: { decimals: 6, elevation: true }, images: { store: 'r2', base: 'https://img.example/fotografia', naming: '<size>/<id>-<hash8>.jpg', sent: 3 } })
+    expect(manifest).toMatchObject({ format: 'facets-export/1', standard: '1.5', publishId: 'P-0001', previousPublishId: null, position: { decimals: 6, elevation: true }, images: { store: 'r2', base: 'https://img.example/fotografia', naming: '<size>/<id>-<hash8>.jpg', sent: 3 } })
     const text = files.map((f) => f.text ?? '').join('\n')
     expect(text).not.toMatch(/GZ3A7/)
     expect(text).not.toContain('pics')
@@ -420,7 +429,7 @@ describe('Publishing (fake GitHub and R2)', () => {
     const pv = await pub.preview(fx.site.id)
     expect(pv.counts).toMatchObject({ photos: 3, series: 1, newPhotos: 3, changedPhotos: 0, removedPhotos: 0, imagesToMake: 3 })
     expect(pv.canPublish).toBe(true)
-    expect(pv.summary).toMatch(/^3 new photos, 1 new Series; 3 photos, 1 Series and \d+ Albums in all/)
+    expect(pv.summary).toMatch(/^3 new photos, 1 new Collection; 3 photos, 1 Collection and \d+ Albums in all/)
     const r = await pub.publish(fx.site.id, 'first')
     expect(r).toMatchObject({ publishId: 'P-0001', state: 'waiting' })
     expect(world.r2Puts).toHaveLength(9) // 3 photos × 3 sizes

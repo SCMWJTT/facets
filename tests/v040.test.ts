@@ -73,7 +73,7 @@ describe('Series parts and Secondary Facets', () => {
     expect(s.parts[0].cover).toBe(b[0])
     lib.action('c', (tx) => S.updatePart(tx, lib, sid, part, { coverPhotoId: b[2] }))
     expect(S.readSeriesFull(lib, [sid])[0].parts[0].coverPhotoId).toBe(b[2])
-    expect(() => lib.action('c', (tx) => S.updatePart(tx, lib, sid, part, { coverPhotoId: a[0] }))).toThrow(/part's photos/)
+    expect(() => lib.action('c', (tx) => S.updatePart(tx, lib, sid, part, { coverPhotoId: a[0] }))).toThrow(/Story's photos/)
     lib.undo()
     lib.undo()
     s = S.readSeriesFull(lib, [sid])[0]
@@ -130,7 +130,7 @@ describe('table edits, backups and sidecars', () => {
     expect(csv.photos).toBe(4)
     const text = fs.readFileSync(path.join(dir, 'all.csv'), 'utf8')
     expect(text.split('\r\n')).toHaveLength(5)
-    expect(text).toContain('SER-1: Backup test (Later)')
+    expect(text).toContain('COL-1: Backup test (Later)')
   })
 
   it('sidecars are written beside the JPEG, which is never changed', async () => {

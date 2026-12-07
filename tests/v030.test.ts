@@ -17,7 +17,7 @@ describe('short names', () => {
     expect(suggestShortName('Vegetable Field', [])).toBe('Vegetable')
     expect(suggestShortName('The Vegetable Field', ['Vegetable'])).toBe('Vegetable2')
     expect(suggestShortName('South East Peninsula Nature Trip', []).length).toBeLessThanOrEqual(10)
-    expect(seriesLabel({ publicId: 'SER-000012', shortName: 'Veg' })).toBe('SER-12: Veg')
+    expect(seriesLabel({ publicId: 'SER-000012', shortName: 'Veg' })).toBe('COL-12: Veg')
   })
 
   it('new Series get a short name; clashes and long names are refused; it can be changed and undone', () => {

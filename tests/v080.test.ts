@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import sharp from 'sharp'
 import Database from 'better-sqlite3'
 import { Library } from '../src/main/db/library'
+import { SCHEMA_VERSION } from '../src/main/db/schema'
 import * as C from '../src/main/services/catalog'
 import * as S from '../src/main/services/series'
 import * as W from '../src/main/services/sites'
@@ -111,7 +112,7 @@ describe('what is in a photo, key photos, Feature Parts', () => {
     expect(S.readSeriesFull(lib, [sid])[0].parts.find((x) => x.id === p2)!.slug).toBe('wetlands-of-trinidad-2')
     expect(readFeatureTags(lib).find((f) => f.slug === 'wetlands-of-trinidad')!.photos).toEqual(ids.slice(0, 3))
     const siteId = act(lib, (tx) => W.createSite(tx, lib, 'Fotografia', { config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo' } as never }))
-    act(lib, (tx) => W.tickSeries(tx, lib, siteId, [sid], true))
+    act(lib, (tx) => { W.tickSeries(tx, lib, siteId, [sid], true); S.setStoryPublished(tx, lib, sid, [part], true) })
     const r = buildRecords(lib, selectContent(lib, W.readSites(lib)[0]), new Map())
     const pr = r.series[0].parts.find((x) => x.name === 'Wetlands of Trinidad')!
     expect([pr.kind, pr.slug, pr.key]).toEqual(['feature', 'wetlands-of-trinidad', ['TOBP-00002']])
@@ -125,13 +126,17 @@ describe('what is in a photo, key photos, Feature Parts', () => {
     const birds = act(lib, (tx) => C.findOrCreatePath(tx, lib, tree(lib, 'subject'), ['Birds'])!)
     act(lib, (tx) => C.assignNode(tx, lib, ids, birds))
     const sid = act(lib, (tx) => S.createSeries(tx, lib, { title: 'Ibis', primaryNodeId: birds, photoIds: ids }))
-    act(lib, (tx) => { S.updateSeries(tx, lib, sid, { privacy: 'public', summary: 'About 12,000 birds roost here [VERIFY: count]' }); C.applyRowEdits(tx, [{ id: ids[0], field: 'caption', value: 'Ibis [VERIFY: species]' }]) })
+    act(lib, (tx) => { S.updateSeries(tx, lib, sid, { privacy: 'public' }); C.applyRowEdits(tx, [{ id: ids[0], field: 'caption', value: 'Ibis [VERIFY: species]' }]) })
     const siteId = act(lib, (tx) => W.createSite(tx, lib, 'Fotografia', { config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo' } as never }))
-    act(lib, (tx) => { W.tickSeries(tx, lib, siteId, [sid], true); W.tickPhotos(tx, lib, siteId, ids, true) })
+    act(lib, (tx) => { W.tickSeries(tx, lib, siteId, [sid], true); const st = S.storyFromPhotos(tx, lib, sid, ids, 'Roost'); S.setStoryPublished(tx, lib, sid, [st], true); S.updateSeries(tx, lib, sid, { coverPhotoId: ids[1] }); S.updatePart(tx, lib, sid, st, { coverPhotoId: ids[1] }) })
     const c = selectContent(lib, W.readSites(lib)[0])
     expect(c.blocked.find((b) => b.photoId === ids[0])!.reason).toMatch(/VERIFY/)
-    expect(c.blockedSeries[0].reason).toMatch(/VERIFY/)
     expect(c.photos.map((p) => p.id)).toEqual([ids[1]])
+    // A [VERIFY] in the Collection's text keeps the whole Collection (and so its photos) off the site.
+    act(lib, (tx) => S.updateSeries(tx, lib, sid, { summary: 'About 12,000 birds roost here [VERIFY: count]' }))
+    const c2 = selectContent(lib, W.readSites(lib)[0])
+    expect(c2.blockedSeries[0].reason).toMatch(/VERIFY/)
+    expect(c2.photos).toEqual([])
   })
 })
 
@@ -305,7 +310,7 @@ describe('library format 6', () => {
     db.close()
     const again = Library.open(file)
     libs.push(again)
-    expect(again.schemaVersion).toBe(6)
+    expect(again.schemaVersion).toBe(SCHEMA_VERSION)
     const s = S.readSeriesFull(again, [sid])[0]
     expect([s.parts[0].name, s.parts[0].kind, s.parts[0].members.length, s.brief]).toEqual(['A', 'part', 2, ''])
     expect(C.readPhotos(again, ids)[0].identity).toEqual([])

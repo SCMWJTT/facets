@@ -23,8 +23,17 @@ export async function makeJpeg(file: string, tags: Record<string, unknown>, colo
   }
 }
 
+/** Undo the format-7 (0.9.0) additions in a closed library file, so it looks like a 0.8 library. */
+export function stripFormat7(db: import('better-sqlite3').Database): void {
+  for (const t of ['story_nodes', 'story_photo_roles', 'feature_articles']) db.exec(`DROP TABLE IF EXISTS ${t}`)
+  db.exec('DROP INDEX IF EXISTS story_photo_roles_photo')
+  for (const c of ['published', 'slug_frozen']) db.exec(`ALTER TABLE series_parts DROP COLUMN ${c}`)
+  db.exec("DELETE FROM meta WHERE key = 'v7_report'")
+}
+
 /** Undo the format-6 (0.8.0) additions in a closed library file, so it looks like a 0.7 library. */
 export function stripFormat6(db: import('better-sqlite3').Database): void {
+  stripFormat7(db)
   for (const t of ['photo_editorial', 'editorial_requests', 'editorial_items', 'editorial_provenance']) db.exec(`DROP TABLE IF EXISTS ${t}`)
   db.exec('DROP INDEX IF EXISTS editorial_items_req')
   db.exec('ALTER TABLE series DROP COLUMN brief')

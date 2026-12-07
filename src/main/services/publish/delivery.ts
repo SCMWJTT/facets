@@ -5,7 +5,7 @@ import sharp from 'sharp'
 import type { Library } from '../../db/library'
 import type { CheckLine, Site } from '@shared/types'
 import {
-  FORMAT, STANDARD, buildRecords, buildWithdrawn, diffAgainst, jsonFile, nextPublishId, privacyAudit, recordHash, runChecks, selectContent,
+  FORMAT, STANDARD, buildRecords, buildRedirects, buildWithdrawn, diffAgainst, jsonFile, nextPublishId, privacyAudit, recordHash, runChecks, selectContent,
   type Audit, type Content, type Diff, type ImageInfo, type Ledger, type Records, type Warning, type WithdrawnRecord
 } from './build'
 import { publicSidecar, type Made } from './images'
@@ -43,13 +43,24 @@ export function prepare(lib: Library, site: Site, ledger: Ledger | null, images:
   for (const p of records.photos) if (sideSet.has(p.id)) sidecars.set(p.id, publicSidecar(p, records))
   const files = dataFiles(records, withdrawn).map(([name, text]) => ({ name, text }))
   for (const [id, x] of sidecars) files.push({ name: `xmp/${id}.xmp`, text: x })
+  // Feature packages travel with the delivery (1.5); their text files are audited like the data.
+  for (const f of featureFiles(content)) if (/\.(md|json|csv|svg|txt|vtt)$/i.test(f.path)) files.push({ name: f.path, text: fs.readFileSync(f.file!, 'utf8') })
   const audit = privacyAudit(lib, content, records, files)
   const publishId = nextPublishId(ledger?.latest, ...knownIds)
   return { site, content, records, diff, withdrawn, warnings, audit, ledger, publishId, previousPublishId: ledger?.latest ?? null, images, sidecars }
 }
 
+/** Files of the Feature packages of the delivered Feature Stories: features/<slug>/… (1.5). briefs.md never leaves. */
+export function featureFiles(c: Content): DeliveryFile[] {
+  const out: DeliveryFile[] = []
+  for (const a of [...c.articles.values()].sort((x, y) => x.slug.localeCompare(y.slug)))
+    for (const rel of a.files) if (rel !== 'briefs.md') out.push({ path: `features/${a.slug}/${rel}`, file: path.join(a.folder, ...rel.split('/')) })
+  return out
+}
+
 function dataFiles(r: Records, withdrawn: WithdrawnRecord[]): [string, string][] {
   return [
+    ['redirects.json', jsonFile(buildRedirects(r))],
     ['photos.json', jsonFile(r.photos)],
     ['series.json', jsonFile(r.series)],
     ['facets.json', jsonFile(r.facets)],
@@ -98,6 +109,7 @@ export function deliveryFiles(p: Prepared, opts: { appVersion: string; note: str
   const site = p.site
   const files: DeliveryFile[] = dataFiles(p.records, p.withdrawn).map(([name, text]) => ({ path: name, text }))
   for (const [id, x] of [...p.sidecars].sort(([a], [b]) => a.localeCompare(b))) files.push({ path: `xmp/${id}.xmp`, text: x })
+  files.push(...featureFiles(p.content))
   const send = new Set(p.diff.imagesToSend)
   if (site.config.imageStore === 'repository') {
     for (const ph of p.content.photos) {
@@ -124,7 +136,8 @@ export function deliveryFiles(p: Prepared, opts: { appVersion: string; note: str
       locations: p.records.locations.length,
       shoots: p.records.shoots.length,
       withdrawn: p.withdrawn.length,
-      features: p.records.features.length
+      features: p.records.features.length,
+      stories: p.records.series.reduce((t, s) => t + s.parts.length, 0)
     },
     position: { decimals: site.decimals, elevation: site.config.elevation },
     images: {
@@ -220,7 +233,7 @@ export async function checkDelivery(folder: string, readGps: ReadGps, fetchBytes
   const facets = json<{ nodes: unknown[] }>('facets.json') ?? { nodes: [] }
   const withdrawn = json<unknown[]>('withdrawn.json') ?? []
   const features = json<unknown[]>('features.json') ?? []
-  add(m.counts?.photos === photos.length && m.counts?.series === series.length, `Contents: ${photos.length} photos, ${series.length} Collection, ${facets.nodes.length} Albums, ${withdrawn.length} removals, ${features.length} Feature tags${m.counts?.photos === photos.length ? '' : ' (the manifest counts do not match)'}.`)
+  add(m.counts?.photos === photos.length && m.counts?.series === series.length, `Contents: ${photos.length} photos, ${series.length} Collections, ${facets.nodes.length} Albums, ${withdrawn.length} removals, ${features.length} Feature Stories${all.some((f) => f.startsWith('features/')) ? ' (with their articles)' : ''}${m.counts?.photos === photos.length ? '' : ' (the manifest counts do not match)'}.`)
   // Hashes as written.
   let bad = 0
   for (const p of photos) if (m.recordHashes?.[`photo:${p.id}`] !== recordHash(p)) bad++
