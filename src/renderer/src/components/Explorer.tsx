@@ -88,7 +88,7 @@ function Structures({ ctx }: { ctx: Ctx }) {
   const [sel, setSel] = useState<Set<number>>(new Set())
   const [showRetired, setShowRetired] = useState(false)
   const [web, setWeb] = useState<number | null>(null)
-  const [webData, setWebData] = useState<Map<number, { photoCount: number; seriesCount: number; hasDescription: boolean }> | null>(null)
+  const [webData, setWebData] = useState<Map<number, { photoCount: number; seriesCount: number; storyCount?: number; hasDescription: boolean }> | null>(null)
   const [onlyUnplaced, setOnlyUnplaced] = useState(false)
   const [picker, setPicker] = useState<{ mode: 'place' | 'merge'; ids: number[] } | null>(null)
   const nodeRev = useStore((s) => s.nodes)
@@ -191,7 +191,7 @@ interface Section { tree: Tree; root?: number; title?: string; hideRoot?: number
 function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRetired, web, col, grey, flat, setPicker, style }: {
   title: string; hint: string; head?: ReactNode; sections: Section[]; ctx: Ctx; counts: Counts; q: string; sel: Set<number>
   pick: (id: number, e: React.MouseEvent, order: number[]) => void; showRetired: boolean
-  web: Map<number, { photoCount: number; seriesCount: number; hasDescription: boolean }> | null; col: Col; grey?: boolean; flat?: TNode[] | null
+  web: Map<number, { photoCount: number; seriesCount: number; storyCount?: number; hasDescription: boolean }> | null; col: Col; grey?: boolean; flat?: TNode[] | null
   setPicker: (p: { mode: 'place' | 'merge'; ids: number[] } | null) => void; style: React.CSSProperties
 }) {
   const [open, setOpen] = useState<Set<number>>(new Set())
@@ -368,6 +368,7 @@ function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRe
           const n = r.n
           const pc = web ? web.get(n.id)?.photoCount ?? 0 : counts.photos.get(n.id) ?? 0
           const sc = web ? web.get(n.id)?.seriesCount ?? 0 : counts.series.get(n.id) ?? 0
+          const stc = web ? web.get(n.id)?.storyCount ?? 0 : 0
           const faint = !pc && !sc
           const noDesc = web && web.get(n.id) && !web.get(n.id)!.hasDescription
           const dom = n.domain
@@ -391,7 +392,7 @@ function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRe
               onClick={(e) => pick(n.id, e, order)}
               onDoubleClick={() => setEditing(n.id)}
               onContextMenu={(e) => menu(e, n)}
-              title={`${pathLabel(n.id, ctx.nodeById)}${n.aliases.length ? `\nAlso: ${n.aliases.join(', ')}` : ''}\n${pc} photo${pc === 1 ? '' : 's'} · ${sc} Collection${dragging ? '' : '\nDrag to move (Alt+drag merges); drop between keywords to reorder'}`}>
+              title={`${pathLabel(n.id, ctx.nodeById)}${n.aliases.length ? `\nAlso: ${n.aliases.join(', ')}` : ''}\n${pc} photo${pc === 1 ? '' : 's'} · ${sc} Collection${sc === 1 ? '' : 's'}${web ? ` · ${stc} Stor${stc === 1 ? 'y' : 'ies'}` : ''}${dragging ? '' : '\nDrag to move (Alt+drag merges); drop between keywords to reorder'}`}>
               <span className="tw" onClick={(e) => { e.stopPropagation(); toggle(n.id) }}>{r.hasKids && <Icon name={open.has(n.id) ? 'down' : 'right'} size={11} stroke={2.2} />}</span>
               {editing === n.id ? (
                 <input autoFocus defaultValue={n.label} onClick={(e) => e.stopPropagation()}
@@ -404,7 +405,7 @@ function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRe
               {dom === 'internal' && <span className="dom internal" title="Internal: provisional" />}
               {noDesc && <span className="nodesc" title="No description yet: the website shows the description as the Album introduction"><Icon name="alert" size={11} /></span>}
               {n.lat !== null && <Icon name="pin" size={11} />}
-              <span className="n" title={`${pc} photos (with sub-keywords) · ${sc} Collection`}>{pc.toLocaleString()}{sc ? <span className="sn"> · {sc} Collection</span> : null}</span>
+              <span className="n" title={`${pc} photos (with sub-keywords) · ${sc} Collection${sc === 1 ? '' : 's'}${web ? ` · ${stc} Stor${stc === 1 ? 'y' : 'ies'} on the website` : ''}`}>{pc.toLocaleString()}{sc ? <span className="sn"> · {sc} Coll.</span> : null}{stc ? <span className="sn"> · {stc} Stor{stc === 1 ? 'y' : 'ies'}</span> : null}</span>
             </div>
           )
         })}

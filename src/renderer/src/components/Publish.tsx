@@ -29,7 +29,7 @@ interface Preview {
     newSeries: string[]
     changedSeries: string[]
     blocked: { photoId: number; label: string; reason: string }[]
-    blockedSeries: { seriesId: number; publicId: string; title: string; reason: string }[]
+    blockedSeries: { seriesId: number; publicId: string; title: string; reason: string; storyId?: number }[]
     warnings: Warning[]
   }
   audit: { passed: boolean; problems: string[] }
@@ -102,7 +102,6 @@ export function PublishWorkspace() {
           {sites.map((x) => <SiteCard key={x.id} id={x.id} on={site?.id === x.id} onClick={() => setCur(x.id)} />)}
           <div className="pub-tools">
             <button className="linkbtn" onClick={() => void runCheck()}><Icon name="check" size={13} /> Check a delivery…</button>
-            <button className="linkbtn" onClick={() => useStore.getState().openDialog('features')}><Icon name="tag" size={13} /> Feature tags…</button>
             <button className="linkbtn" onClick={() => useStore.getState().openDialog('siteGuide')}><Icon name="info" size={13} /> Setting up a website</button>
           </div>
         </div>
@@ -238,7 +237,7 @@ function ThisPublish({ siteId }: { siteId: number }) {
                 {tab === 'blocked' && (
                   <div className="pub-rows">
                     {!lists!.blocked.length && !lists!.blockedSeries.length && <div className="muted">Nothing blocked.</div>}
-                    {lists!.blockedSeries.map((b) => <div key={'s' + b.seriesId}><span className="mono">{b.publicId}</span> {b.title} <span className="bad">· {b.reason}</span></div>)}
+                    {lists!.blockedSeries.map((b) => <div key={'s' + b.seriesId + '-' + (b.storyId ?? 0)}><span className="mono">{b.publicId}</span> {b.title} <span className="bad">· {b.reason}</span></div>)}
                     {lists!.blocked.map((b) => <div key={b.photoId} className="clickable" onClick={() => showInLibrary([b.photoId])}><span className="mono">{b.label}</span> <span className="bad">· {b.reason}</span></div>)}
                   </div>
                 )}
@@ -428,59 +427,6 @@ export function DeliveryCheckDialog({ close, report }: { close: () => void; repo
 
 // ---------------------------------------------------------------- Feature tags
 
-export function FeaturesDialog({ close }: { close: () => void }) {
-  const features = useStore((s) => s.features)
-  const add = async (): Promise<void> => {
-    const t = await prompt('New Feature tag', '', 'The title of the long-form piece. Its folder name in the site repository (features/<name>/) is made from it.', 'Add')
-    if (t?.trim()) await act('createFeature', t.trim())
-  }
-  return (
-    <Dialog title="Feature tags" onClose={close} foot={<><button className="btn" onClick={() => void add()}><Icon name="plus" size={13} />New Feature tag</button><button className="btn primary" onClick={close}>Done</button></>}>
-      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>A Feature tag says which photos a long-form Feature (written in the site repository) uses. Tagged photos are published as usual and still appear in Albums, Collection and the Atlas. Tag photos in Details or with right-click › Feature tags.</p>
-      {!features.length && <div className="muted">No Feature tags yet.</div>}
-      <div className="pub-rows">
-        {features.map((f) => (
-          <div key={f.id} className={'row' + (f.retired ? ' muted' : '')} style={{ alignItems: 'center', gap: 8 }}>
-            <Icon name="tag" size={13} />
-            <span className="grow"><b>{f.title}</b> <span className="mono muted">features/{f.slug}/</span> <span className="muted">· {f.count} photo{f.count === 1 ? '' : 's'}</span></span>
-            <button className="linkbtn" onClick={async () => { const t = await prompt('Rename the Feature tag', f.title, '', 'Rename'); if (t?.trim()) void act('updateFeature', f.id, { title: t.trim() }) }}>Rename</button>
-            <button className="linkbtn" onClick={async () => { const s = await prompt('Folder name in the site repository', f.slug, 'Must match features/<name>/ in the site repository.', 'Save'); if (s?.trim()) void act('updateFeature', f.id, { slug: s.trim() }) }}>Folder</button>
-            <button className="linkbtn" onClick={() => void act('updateFeature', f.id, { retired: !f.retired })}>{f.retired ? 'Bring back' : 'Retire'}</button>
-          </div>
-        ))}
-      </div>
-    </Dialog>
-  )
-}
-
-/** Details: the Feature tags of the selected photos. */
-export function PhotoFeatures({ photos }: { photos: PhotoRow[] }) {
-  const features = useStore((s) => s.features)
-  const live = useMemo(() => features.filter((f) => !f.retired), [features])
-  if (!photos.length) return null
-  const ids = photos.map((p) => p.id)
-  const tagged = live.filter((f) => photos.some((p) => p.features.includes(f.id)))
-  const menu = (e: React.MouseEvent): void => openMenu(e, [
-    { head: 'Tag for a Feature' },
-    ...live.map((f) => {
-      const all = photos.every((p) => p.features.includes(f.id))
-      return { label: f.title, icon: all ? 'check' : 'tag', onClick: () => void act('tagFeature', f.id, ids, !all) }
-    }),
-    { sep: true },
-    { label: 'New Feature tag…', icon: 'plus', onClick: async () => { const t = await prompt('New Feature tag', '', 'The title of the long-form piece.', 'Add'); if (t?.trim()) { const r = await act('createFeature', t.trim()); if (r?.ok && typeof r.data === 'number') void act('tagFeature', r.data, ids, true) } } },
-    { label: 'Manage Feature tags…', icon: 'settings', onClick: () => useStore.getState().openDialog('features') }
-  ])
-  return (
-    <div className="webrow">
-      <span className="label" style={{ margin: 0 }}>Features</span>
-      {tagged.map((f) => {
-        const n = photos.filter((p) => p.features.includes(f.id)).length
-        return <span key={f.id} className="chip feat" title={`features/${f.slug}/`}>{f.title}{photos.length > 1 && n < photos.length ? ` (${n})` : ''}<button onClick={() => void act('tagFeature', f.id, ids, false)}>×</button></span>
-      })}
-      <button className="linkbtn" onClick={menu}>{tagged.length ? '+ Tag' : 'Tag for a Feature…'}</button>
-    </div>
-  )
-}
 
 /** Status bar strip while a publish runs (the owner may leave the module). */
 export function PublishStrip() {

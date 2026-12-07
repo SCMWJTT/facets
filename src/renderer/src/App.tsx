@@ -112,6 +112,11 @@ export function App() {
   const workspace = useStore((s) => s.workspace)
   const theme = useStore((s) => s.ui.theme)
   useEffect(() => { document.documentElement.classList.toggle('light', theme === 'light') }, [theme])
+  // 0.9: once, after the library was upgraded to Collections and Stories, say what the upgrade changed.
+  useEffect(() => {
+    if (!library) return
+    void call<{ shown: boolean } | null>('upgradeReport').then((r) => { if (r && !r.shown) useStore.getState().openDialog('upgrade09') }).catch(() => {})
+  }, [library?.path]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void loadLibrary()

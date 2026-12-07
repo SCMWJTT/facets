@@ -1,10 +1,11 @@
 declare const __BUILD_DATE__: string
 // Every request from the interface arrives here. Mutating calls run as one action and return a delta.
-import { BrowserWindow, dialog, shell, app, net, safeStorage } from 'electron'
+import { BrowserWindow, clipboard, dialog, shell, app, net, safeStorage } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import type { ActionResult, AppInfo, DuplicateChoice, FieldEdit, LocationState, TNode, Tree, PasteSpec, SeriesPatch, Settings, Shoot } from '@shared/types'
-import { Library, type ActionOutcome, type OpOptions, type Tx } from './db/library'
+import { Library, readV7Report, type ActionOutcome, type OpOptions, type Tx } from './db/library'
+import * as A from './services/articles'
 import * as C from './services/catalog'
 import { runImport, readFilterManifest, rereadMetadata, type RereadField } from './services/importer'
 import * as S from './services/series'
@@ -717,6 +718,60 @@ export class Api {
   reorderSeriesPart(id: number, partId: number, ordered: number[]): ActionResult {
     return this.act('Reorder Story', (tx, lib) => S.reorderPart(tx, lib, id, partId, ordered), () => 'Story order changed')
   }
+  // Stories (0.9): own identity, publish status, roles, made from photos / a keyword / a Working group
+  setStoryPublished(id: number, partIds: number[], on: boolean): ActionResult {
+    return this.act(on ? 'Publish Story' : 'Stop publishing Story', (tx, lib) => S.setStoryPublished(tx, lib, id, partIds, on), () => (on ? `${partIds.length === 1 ? 'Story' : 'Stories'} will publish (with the Collection)` : `${partIds.length === 1 ? 'Story' : 'Stories'} will not publish`))
+  }
+  setStorySecondary(id: number, partId: number, nodeId: number, on: boolean): ActionResult {
+    return this.act(on ? 'Make Secondary Facet' : 'Remove Secondary Facet', (tx, lib) => S.setStorySecondary(tx, lib, id, partId, nodeId, on), () => 'Story Facets updated')
+  }
+  setStorySupporting(id: number, partId: number, nodeId: number, on: boolean): ActionResult {
+    return this.act(on ? 'Add supporting keyword' : 'Remove supporting keyword', (tx, lib) => S.setStorySupporting(tx, lib, id, partId, nodeId, on), () => 'Story keywords updated')
+  }
+  takeParentFacets(id: number, partId: number): ActionResult {
+    return this.act("Take the parent's Facets", (tx, lib) => S.takeParentFacets(tx, lib, id, partId), (n) => (n ? `${n} Facet${n === 1 ? '' : 's'} taken from the parent` : 'The parent has no Facets to offer'))
+  }
+  setPhotoRole(id: number, partId: number, ids: number[], role: S.PhotoRole): ActionResult {
+    return this.act(role === 'cover' ? 'Make Story cover' : role === 'key' ? 'Mark key photos' : 'Make supporting', (tx, lib) => S.setPhotoRole(tx, lib, id, partId, ids, role), (n) => (role === 'cover' ? 'Story cover set' : `${n} photo${n === 1 ? '' : 's'} now ${role}`))
+  }
+  setFeatureNote(id: number, partId: number, photoId: number, note: string): ActionResult {
+    return this.act('Feature note', (tx, lib) => S.setFeatureNote(tx, lib, id, partId, photoId, note), () => 'Feature note saved', 0)
+  }
+  storyFromPhotos(id: number, ids: number[], name: string, parentId: number | null = null): ActionResult {
+    return this.act('Make a Story', (tx, lib) => S.storyFromPhotos(tx, lib, id, ids, name, parentId), () => `Story "${name}" made from ${ids.length} photo${ids.length === 1 ? '' : 's'}`, ids.length)
+  }
+  storyFromKeyword(id: number, nodeId: number, parentId: number | null = null): ActionResult {
+    return this.act('Make a Story from a keyword', (tx, lib) => S.storyFromKeyword(tx, lib, id, nodeId, parentId), () => 'Story made; its Primary Facet is the keyword')
+  }
+  storyFromGroup(id: number, groupId: number, parentId: number | null = null): ActionResult {
+    return this.act('Make a Story from a Working group', (tx, lib) => S.storyFromGroup(tx, lib, id, groupId, parentId), () => 'Story made from the Working group')
+  }
+  editorialState(id: number) {
+    return EV.editorialState(this.need(), id)
+  }
+  /** Feature article of a Feature Story (0.9): present, words, date, problems. */
+  featureArticle(storyId: number) {
+    const a = A.readArticle(this.need(), storyId)
+    return a ? { slug: a.slug, words: a.words, importedAt: a.importedAt, requestId: a.requestId, problems: a.problems, files: a.files.length, folder: a.folder } : null
+  }
+  async replaceFeatureArticle(storyId: number) {
+    const r = await dialog.showOpenDialog(this.win()!, { title: 'Choose the Feature package folder (it holds index.md)', properties: ['openDirectory'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    const a = A.storeArticle(this.need(), storyId, r.filePaths[0])
+    return { slug: a.slug, words: a.words, problems: a.problems }
+  }
+  openFeatureArticle(storyId: number): void {
+    const a = A.readArticle(this.need(), storyId)
+    if (a) void shell.openPath(a.folder)
+  }
+  /** What the 0.9 upgrade changed, once (then it stays under Publish › Warnings). */
+  upgradeReport(markShown = false) {
+    const lib = this.need()
+    const rep = readV7Report(lib)
+    const shown = !!lib.db.prepare("SELECT 1 FROM meta WHERE key = 'v7_report_shown'").get()
+    if (markShown) lib.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('v7_report_shown', ?)").run(new Date().toISOString())
+    return rep ? { ...rep, shown } : null
+  }
   deleteSeries(id: number): ActionResult {
     return this.act('Delete Collection', (tx, lib) => S.deleteSeries(tx, lib, id), () => 'Collection deleted (Undo works until the library is closed)')
   }
@@ -727,6 +782,10 @@ export class Api {
 
   setPhotoEditorial(ids: number[], patch: { brief?: string; identity?: unknown }): ActionResult {
     return this.act('For writers', (tx, lib) => setPhotoEditorial(tx, lib, ids, patch), () => (patch.identity !== undefined ? "What's in it saved" : `Brief saved on ${ids.length} photo${ids.length === 1 ? '' : 's'}`), 0)
+  }
+  /** Open requests whose answer has arrived in their response folder (checked every few seconds by the Editorial module). */
+  editorialAnswers() {
+    return this.lib ? EV.answersReady(this.lib) : []
   }
   setKeyPhotos(id: number, partId: number, ids: number[], on: boolean): ActionResult {
     return this.act(on ? 'Mark key photos' : 'Unmark key photos', (tx, lib) => S.setKeyPhotos(tx, lib, id, partId, ids, on), (n) => `${n} photo${n === 1 ? '' : 's'} ${on ? 'marked as key' : 'no longer key'}`)
@@ -743,19 +802,19 @@ export class Api {
     return r.filePaths[0]
   }
   editorialDefaults() {
-    return { types: ER.REQUEST_TYPES, fields: ER.DEFAULT_FIELDS, all: ER.ALL_FIELDS, images: ER.DEFAULT_IMAGES, root: this.editorialRoot() }
+    return { types: ER.REQUEST_TYPES, fields: ER.DEFAULT_FIELDS, all: ER.ALL_FIELDS, images: ER.DEFAULT_IMAGES, root: this.editorialRoot(), style: this.need().getSettings().houseStyle }
   }
   planEditorialRequest(spec: ER.RequestSpec) {
     const p = ER.planRequest(this.need(), spec)
-    return { title: p.title, photos: p.photos.map((x) => x.id), excluded: p.excluded, targets: p.targets, nodes: p.nodes.map((n) => n.id), unconfirmed: p.unconfirmed, marked: p.marked }
+    return { type: p.type, title: p.title, photos: p.photos.map((x) => x.id), excluded: p.excluded, targets: p.targets, features: p.features, nodes: p.nodes.map((n) => n.id), unconfirmed: p.unconfirmed, marked: p.marked }
   }
   async createEditorialRequest(spec: ER.RequestSpec) {
     const lib = this.need()
     const st = lib.getSettings()
-    const w = await ER.writeRequest(lib, spec, this.editorialRoot(), { version: app.getVersion(), owner: { name: st.creator, creator: st.creator, copyright: st.copyright }, library: path.basename(lib.dir).replace(/\.facetslib$/i, '') },
+    const w = await ER.writeRequest(lib, spec, this.editorialRoot(), { version: app.getVersion(), owner: { name: st.creator, creator: st.creator, copyright: st.copyright }, library: path.basename(lib.dir).replace(/\.facetslib$/i, ''), style: st.houseStyle },
       (done, total) => this.send('progress', { task: 'editorial', done, total, label: `Request: ${done} of ${total} photos` }))
     this.send('progress', { task: 'editorial', done: 0, total: 0, label: '' })
-    shell.showItemInFolder(w.zip)
+    clipboard.writeText(w.instruction)
     return w
   }
   editorialRequests() {

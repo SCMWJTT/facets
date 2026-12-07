@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { call } from '../api'
 import { PublishStrip } from './Publish'
 import { useStore } from '../store'
@@ -19,6 +20,7 @@ export function StatusBar() {
       {selected > 0 && <span className="sel-count">{selected.toLocaleString()} selected<button className="sel-x" title="Select none (Ctrl+D)" onClick={() => useStore.getState().select([])}>×</button></span>}
       <TakeOutBar />
       <span className="grow" />
+      <AnswerReady />
       <PublishStrip />
       {p.importTotal > 0 && (
         <span className="task">Importing {p.importDone}/{p.importTotal}<span className="bar"><i style={{ width: `${(100 * p.importDone) / p.importTotal}%` }} /></span></span>
@@ -75,5 +77,24 @@ function Shown() {
     <span>
       <b style={{ color: 'var(--text2)', fontWeight: 500 }}>{scope}</b> · {n === total ? `${total.toLocaleString()} photos` : `${n.toLocaleString()} of ${total.toLocaleString()} photos shown`}
     </span>
+  )
+}
+
+/** 0.9: an editorial answer has arrived in a request's response folder (checked every few seconds). */
+function AnswerReady() {
+  const library = useStore((s) => s.library)
+  const [ready, setReady] = useState<string[]>([])
+  useEffect(() => {
+    if (!library) return
+    const look = (): void => { void call<{ requestId: string }[]>('editorialAnswers').then((a) => setReady(a.map((x) => x.requestId))).catch(() => {}) }
+    look()
+    const t = setInterval(look, 6000)
+    return () => clearInterval(t)
+  }, [library])
+  if (!ready.length) return null
+  return (
+    <button className="linkbtn answer-ready" title="Open the Editorial module to import it" onClick={() => useStore.getState().set({ workspace: 'editorial' })}>
+      Answer ready: {ready.slice(0, 3).join(', ')}{ready.length > 3 ? '…' : ''}
+    </button>
   )
 }

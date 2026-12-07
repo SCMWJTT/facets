@@ -131,7 +131,6 @@ export function photoMenu(): MenuItem[] {
     { label: 'Add to Collection', icon: 'series', sub: () => addToSeriesMenu(ids) },
     { label: 'Classify…', icon: 'tag', onClick: () => { st().setUi({ inspTab: 'details', inspOpen: true }); st().set({ inspFocus: 'keywords' }) } },
     { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(ids) },
-    { label: 'Feature tags', icon: 'tag', sub: () => photoFeaturesMenu(ids) },
     { label: 'Editorial request…', icon: 'quill', onClick: () => st().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) },
     { label: 'Export…', icon: 'export', onClick: () => st().openDialog('export', { ids }) },
     { label: 'Show in Explorer', icon: 'folder', onClick: () => revealFile(), disabled: n !== 1 && !s.focusId },
@@ -437,16 +436,3 @@ export function openSites(): void {
   st().openDialog('settings', { tab: 'sites' })
 }
 
-export function photoFeaturesMenu(ids: number[]): MenuItem[] {
-  const feats = st().features.filter((f) => !f.retired)
-  const photos = ids.map((id) => st().byId.get(id)).filter((p): p is NonNullable<typeof p> => !!p)
-  return [
-    { head: 'Tag for a Feature' },
-    ...feats.map((f) => {
-      const all = photos.length > 0 && photos.every((p) => p.features.includes(f.id))
-      return { label: f.title, icon: all ? 'check' : 'tag', onClick: () => void act('tagFeature', f.id, ids, !all) }
-    }),
-    ...(feats.length ? [{ sep: true } as MenuItem] : []),
-    { label: 'Manage Feature tags…', icon: 'settings', onClick: () => st().openDialog('features') }
-  ]
-}

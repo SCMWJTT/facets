@@ -10,7 +10,7 @@ import { Icon } from './Icon'
 import { confirm, Dialog, openMenuAt } from './ui'
 import * as cmd from '../commands'
 
-type RequestType = 'identify' | 'photos' | 'part' | 'series' | 'album' | 'feature'
+type RequestType = 'identify' | 'photos' | 'story' | 'collection' | 'album' | 'part' | 'series' | 'feature'
 
 interface EdRequest {
   id: number
@@ -21,7 +21,7 @@ interface EdRequest {
   title: string
   createdAt: string
   answeredAt: string | null
-  report: { writer: string; importedAt: string; items: number; ignored: string[]; tooLong: string[]; flags: { ref?: string; text: string }[]; sources: { id: string; text: string; url?: string }[]; feature: string | null; notes: string | null } | null
+  report: { writer: string; importedAt: string; items: number; ignored: string[]; tooLong: string[]; flags: { ref?: string; text: string }[]; sources: { id: string; text: string; url?: string }[]; feature: string | null; features?: string[]; notes: string | null } | null
   pending: number
   accepted: number
   rejected: number
@@ -38,8 +38,14 @@ interface EdItem {
   final: string | null
 }
 
-const INSTRUCTION = (id: string): string =>
-  `Please complete editorial request ${id} in the attached zip, following REQUEST.md (Facets Editorial Exchange Standard 1.1). Write response/response.json and give it back to me as a file.`
+/** For a Claude session that has the editorial folder added (Claude desktop app › + › Add folder), spec §6.4. */
+const INSTRUCTION = (id: string, folder: string): string =>
+  `Complete editorial request ${id} in the folder ${folder.split(/[\\/]/).pop() ?? id} of this folder, following its REQUEST.md and the standards in its standards folder. Write your answer into its response folder.`
+/** For anyone who prefers attaching the zip to a chat. */
+const ZIP_INSTRUCTION = (id: string): string =>
+  `Please complete editorial request ${id} in the attached zip, following REQUEST.md and the standards in its standards folder (Facets Editorial Exchange Standard 1.2). Write response/response.json (and any Feature package in response/feature/<slug>/) and give it back to me as a file or zip.`
+
+const TYPE_WORD: Record<string, string> = { identify: 'identify', photos: 'photos', story: 'Story', part: 'Story', feature: 'Story', collection: 'Collection', series: 'Collection', album: 'Album intros' }
 
 const FIELD_LABEL: Record<string, string> = {
   title: 'Title', caption: 'Caption', alt: 'Alt text', note: 'Note', summary: 'Summary', writeup: 'Write-up', narrative: 'Narrative',
@@ -58,6 +64,14 @@ export function EditorialWorkspace() {
   }
   useEffect(reload, [rev, canUndo]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const h = (): void => reload(); window.addEventListener('facets-editorial', h); return () => window.removeEventListener('facets-editorial', h) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Answers arriving in the response folders (spec §6.4): checked every few seconds while this module is open.
+  const [ready, setReady] = useState<Set<number>>(new Set())
+  useEffect(() => {
+    const look = (): void => { void call<{ row: number }[]>('editorialAnswers').then((a) => setReady(new Set(a.map((x) => x.row)))).catch(() => {}) }
+    look()
+    const t = setInterval(look, 4000)
+    return () => clearInterval(t)
+  }, [])
   const req = list.find((r) => r.id === cur) ?? null
   return (
     <div className="main ed">
@@ -72,14 +86,14 @@ export function EditorialWorkspace() {
           {!list.length && <div className="muted" style={{ padding: 16, lineHeight: 1.5 }}>No requests yet. Select a Story in the Collections module (or some photos) and choose <b>Editorial request…</b>, or press New request.</div>}
           {list.map((r) => (
             <div key={r.id} className={'ed-row' + (cur === r.id ? ' on' : '')} onClick={() => setCur(r.id)}>
-              <div className="row" style={{ gap: 6 }}><span className="mono">{r.requestId}</span><span className={'ed-status ' + r.status}>{r.status === 'open' ? 'waiting for the writer' : r.status === 'answered' ? `${r.pending} to review` : 'closed'}</span></div>
+              <div className="row" style={{ gap: 6 }}><span className="mono">{r.requestId}</span><span className={'ed-status ' + (ready.has(r.id) ? 'ready' : r.status)}>{r.status === 'open' ? (ready.has(r.id) ? 'Answer ready' : 'waiting for the writer') : r.status === 'answered' ? `${r.pending} to review` : 'closed'}</span></div>
               <div className="ed-title">{r.title}</div>
-              <div className="muted" style={{ fontSize: 11.5 }}>{r.type} · {new Date(r.createdAt).toLocaleDateString()}{r.accepted ? ` · ${r.accepted} accepted` : ''}</div>
+              <div className="muted" style={{ fontSize: 11.5 }}>{TYPE_WORD[r.type] ?? r.type} · {new Date(r.createdAt).toLocaleDateString()}{r.accepted ? ` · ${r.accepted} accepted` : ''}</div>
             </div>
           ))}
         </div>
       </div>
-      <div className="panel ed-main">{req ? <RequestView key={req.id} r={req} reload={reload} /> : <div className="muted" style={{ padding: 30 }}>Choose a request on the left.</div>}</div>
+      <div className="panel ed-main">{req ? <RequestView key={req.id} r={req} reload={reload} ready={ready.has(req.id)} /> : <div className="muted" style={{ padding: 30 }}>Choose a request on the left.</div>}</div>
     </div>
   )
 }
@@ -93,15 +107,15 @@ export function newRequestMenu() {
   const open = (props: Record<string, unknown>): void => s.openDialog('editorialRequest', props)
   return [
     { head: 'New editorial request for…' },
-    { label: part ? `The Story "${part.name}"` : 'A Story (choose one in the Collections module)', icon: 'series', disabled: !part, onClick: () => open({ type: part!.kind === 'feature' ? 'feature' : 'part', seriesId: ser!.id, partId: part!.id }) },
-    { label: ser ? `The whole Collection "${ser.title}"` : 'A Collection (open one in the Collections module)', icon: 'series', disabled: !ser, onClick: () => open({ type: 'series', seriesId: ser!.id }) },
+    { label: ser ? `The whole Collection "${ser.title}" (everything in one go)` : 'A Collection (open one in the Collections module)', icon: 'series', disabled: !ser, onClick: () => open({ type: 'collection', seriesId: ser!.id }) },
+    { label: part ? `The Story "${part.name}"${part.kind === 'feature' ? ' (with its article)' : ''}` : 'A Story (choose one in the Collections module)', icon: 'series', disabled: !part, onClick: () => open({ type: 'story', seriesId: ser!.id, partId: part!.id }) },
     { label: `The ${sel.length} selected photo${sel.length === 1 ? '' : 's'}`, icon: 'image', disabled: !sel.length, onClick: () => open({ type: 'photos', photoIds: sel }) },
     { label: 'Identify the selected photos', icon: 'eye', disabled: !sel.length, onClick: () => open({ type: 'identify', photoIds: sel }) },
     { label: 'Album intros (choose keywords in Hierarchies)', icon: 'tree', disabled: s.explorerNode === null, onClick: () => open({ type: 'album', nodeIds: [s.explorerNode] }) }
   ]
 }
 
-function RequestView({ r, reload }: { r: EdRequest; reload: () => void }) {
+function RequestView({ r, reload, ready }: { r: EdRequest; reload: () => void; ready: boolean }) {
   const [items, setItems] = useState<EdItem[]>([])
   const [busy, setBusy] = useState(false)
   const [show, setShow] = useState<'pending' | 'all'>('pending')
@@ -138,22 +152,27 @@ function RequestView({ r, reload }: { r: EdRequest; reload: () => void }) {
       <div className="ed-head">
         <div className="col" style={{ gap: 2, minWidth: 0 }}>
           <div className="row" style={{ gap: 8 }}><span className="mono" style={{ fontSize: 15 }}>{r.requestId}</span><b className="ed-htitle">{r.title}</b></div>
-          <div className="muted" style={{ fontSize: 12 }}>{r.type} · made {new Date(r.createdAt).toLocaleString()}{r.answeredAt ? ` · answered ${new Date(r.answeredAt).toLocaleString()}` : ''}{rep ? ` · by ${rep.writer}` : ''}</div>
+          <div className="muted" style={{ fontSize: 12 }}>{TYPE_WORD[r.type] ?? r.type} · made {new Date(r.createdAt).toLocaleString()}{r.answeredAt ? ` · answered ${new Date(r.answeredAt).toLocaleString()}` : ''}{rep ? ` · by ${rep.writer}` : ''}</div>
         </div>
         <span className="grow" />
         <button className="btn small ghost" title="Open the request folder" onClick={() => void call('openEditorialFolder', r.id)}><Icon name="folder" size={13} />Folder</button>
         <button className="btn small ghost" title="Show the zip to attach to a chat" onClick={() => void call('showEditorialZip', r.id)}><Icon name="send" size={13} />Zip</button>
-        <button className="btn small ghost" title="Copy a one-line instruction for the chat" onClick={() => { void navigator.clipboard.writeText(INSTRUCTION(r.requestId)); useStore.getState().toast('Instruction copied: paste it in the chat with the zip') }}><Icon name="copy" size={13} />Copy instruction</button>
+        <button className="btn small ghost" title="Copy the instruction for a Claude session that has your editorial folder added" onClick={() => { void navigator.clipboard.writeText(INSTRUCTION(r.requestId, r.folder)); useStore.getState().toast('Instruction copied: paste it in Claude (with your editorial folder added)') }}><Icon name="copy" size={13} />Copy instruction</button>
       </div>
       {r.status === 'open' && (
-        <div className="ed-steps">
-          <div><b>1.</b> Attach <span className="mono">{r.requestId}.zip</span> (press <b>Zip</b>) to a Claude chat and paste the instruction (<b>Copy instruction</b>).</div>
-          <div><b>2.</b> Save the <span className="mono">response.json</span> (or a zip) it gives back, into the request's <span className="mono">response</span> folder or anywhere.</div>
-          <div><b>3.</b> Import it:
-            <button className="btn small primary" disabled={busy} onClick={() => void imp(true)}><Icon name="import" size={13} />Choose the response file…</button>
-            <button className="btn small ghost" disabled={busy} onClick={() => void imp(false)}>From the response folder</button>
+        ready ? (
+          <div className="ed-steps ready">
+            <div><b>The answer is ready</b> in the request's <span className="mono">response</span> folder.
+              <button className="btn small primary" disabled={busy} onClick={() => void imp(false)}><Icon name="import" size={13} />Import</button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="ed-steps">
+            <div><b>1.</b> In the Claude desktop app, add your editorial folder once (<b>+</b> › <b>Add folder</b>), then paste the instruction (<b>Copy instruction</b>; it was copied when the request was made).</div>
+            <div><b>2.</b> Claude writes its answer into the request's <span className="mono">response</span> folder. Facets notices it and shows <b>Answer ready</b>; import is one click.</div>
+            <div className="muted">Prefer attaching? Press <b>Zip</b>, attach it to a chat with <button className="linkbtn" onClick={() => { void navigator.clipboard.writeText(ZIP_INSTRUCTION(r.requestId)); useStore.getState().toast('Instruction for the zip copied') }}>this instruction</button>, then <button className="linkbtn" disabled={busy} onClick={() => void imp(true)}>choose the file it gives back</button>.</div>
+          </div>
+        )
       )}
       {rep && (
         <div className="ed-report">
@@ -170,7 +189,7 @@ function RequestView({ r, reload }: { r: EdRequest; reload: () => void }) {
               ...(rep.feature ? [{ label: 'Open the Feature package', icon: 'book', onClick: () => void call('openEditorialFolder', r.id, `response/feature/${rep.feature!.split(/[\\/]/).pop()}`) }] : [])
             ])}><Icon name="more" size={13} /></button>
           </div>
-          {rep.feature && <div className="ed-note"><Icon name="book" size={12} /> A Feature package came back: <button className="linkbtn" onClick={() => void call('openEditorialFolder', r.id, `response/feature/${rep.feature!.split(/[\\/]/).pop()}`)}>open it</button>, check it, then copy the folder into the website's <span className="mono">features/</span> folder.</div>}
+          {(rep.features ?? []).length > 0 && <div className="ed-note"><Icon name="book" size={12} /> Feature article{rep.features!.length > 1 ? 's' : ''} stored in Facets and published with the Story: {rep.features!.join(' · ')}</div>}
           {rep.flags.length > 0 && <div className="ed-flags"><b>Notes from the writer</b>{rep.flags.map((f, i) => <div key={i}>• {f.text}</div>)}</div>}
           {rep.notes && <details className="ed-flags"><summary>NOTES.md from the writer</summary><pre>{rep.notes}</pre></details>}
           {(rep.ignored.length > 0 || rep.tooLong.length > 0) && (
@@ -310,14 +329,15 @@ function ItemRow({ it, after }: { it: EdItem; after: () => void }) {
 const SIZES = [1024, 1568, 2048]
 const FIELD_NAMES: Record<string, string> = {
   'photo.title': 'Photo titles', 'photo.caption': 'Photo captions', 'photo.alt': 'Alt text', 'photo.note': 'Photo notes', 'photo.keywords': 'Keywords', 'photo.identity': 'Identify subjects',
-  'part.summary': 'Story summary', 'part.writeup': 'Story write-up', 'series.title': 'Collection title', 'series.summary': 'Collection summary', 'series.narrative': 'Collection narrative',
-  'node.description': 'Album intro', feature: 'Feature article'
+  'story.summary': 'Story summaries', 'story.writeup': 'Story write-ups', 'collection.title': 'Collection title', 'collection.summary': 'Collection summary', 'collection.narrative': 'Collection narrative',
+  'node.description': 'Album intros', feature: 'Feature articles'
 }
 const QUALITIES = [60, 70, 80]
 
 export function EditorialRequestDialog({ close, props }: { close: () => void; props: Record<string, unknown> }) {
   const [defs, setDefs] = useState<{ types: Record<string, string>; fields: Record<string, string[]>; all: string[]; images: { longEdge: number; quality: number }; root: string } | null>(null)
-  const [type, setType] = useState<RequestType>((props.type as RequestType) ?? 'photos')
+  const legacy: Record<string, RequestType> = { part: 'story', feature: 'story', series: 'collection' }
+  const [type, setType] = useState<RequestType>(legacy[props.type as string] ?? (props.type as RequestType) ?? 'photos')
   const [fields, setFields] = useState<string[]>([])
   const [brief, setBrief] = useState('')
   const [longEdge, setLongEdge] = useState(1568)
@@ -326,21 +346,21 @@ export function EditorialRequestDialog({ close, props }: { close: () => void; pr
   const [sheets, setSheets] = useState(false)
   const [vocab, setVocab] = useState<'related' | 'all'>('related')
   const [length, setLength] = useState('1200-3000')
-  const [plan, setPlan] = useState<{ title: string; photos: number[]; excluded: { label: string; reason: string }[]; unconfirmed: number; marked: number } | null>(null)
+  const [plan, setPlan] = useState<{ title: string; photos: number[]; excluded: { label: string; reason: string }[]; unconfirmed: number; marked: number; targets: number[]; features: number[]; nodes: number[] } | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const progress = useStore((s) => s.progress)
   useEffect(() => { void call<typeof defs>('editorialDefaults').then((d) => { setDefs(d); setLongEdge(d!.images.longEdge); setQuality(d!.images.quality) }) }, [])
   useEffect(() => { if (defs) setFields(defs.fields[type] ?? []) }, [type, defs])
   const spec = { type, photoIds: props.photoIds as number[] | undefined, seriesId: props.seriesId as number | undefined, partId: props.partId as number | undefined, nodeIds: props.nodeIds as number[] | undefined, fields, brief, longEdge, quality, marked, sheets, vocab, length }
-  useEffect(() => { setErr(''); void call<typeof plan>('planEditorialRequest', spec).then(setPlan).catch((e) => { setPlan(null); setErr((e as Error).message) }) }, [type]) // eslint-disable-line react-hooks/exhaustive-deps
-  const kinds: RequestType[] = props.photoIds ? ['photos', 'identify'] : props.nodeIds ? ['album'] : props.partId ? ['part', 'feature'] : ['series']
+  useEffect(() => { setErr(''); void call<typeof plan>('planEditorialRequest', spec).then(setPlan).catch((e) => { setPlan(null); setErr((e as Error).message) }) }, [type, fields.join()]) // eslint-disable-line react-hooks/exhaustive-deps
+  const kinds: RequestType[] = props.photoIds ? ['photos', 'identify'] : props.nodeIds ? ['album'] : props.partId ? ['story'] : ['collection']
+  const writes = type === 'story' || type === 'collection'
   const create = async (): Promise<void> => {
     setBusy(true)
     try {
       const w = await call<{ requestId: string; photos: number; bytes: number; excluded: unknown[] }>('createEditorialRequest', spec)
-      void navigator.clipboard.writeText(INSTRUCTION(w.requestId)).catch(() => {})
-      useStore.getState().toast(`${w.requestId} made: ${w.photos} photo${w.photos === 1 ? '' : 's'}, ${(w.bytes / 1048576).toFixed(1)} MB. Attach the zip to a chat; the instruction is copied.`)
+      useStore.getState().toast(`${w.requestId} made: ${w.photos} photo${w.photos === 1 ? '' : 's'}, ${(w.bytes / 1048576).toFixed(1)} MB. The instruction is copied: paste it in Claude (with your editorial folder added).`)
       window.dispatchEvent(new Event('facets-editorial'))
       useStore.getState().set({ workspace: 'editorial' })
       close()
@@ -365,7 +385,7 @@ export function EditorialRequestDialog({ close, props }: { close: () => void; pr
         <div>
           <div className="label">Fields to fill</div>
           <div className="ed-fieldgrid">
-            {(defs?.all ?? []).filter((f) => type === 'feature' || f !== 'feature').map((f) => (
+            {(defs?.all ?? []).filter((f) => (writes || (f !== 'feature' && !f.startsWith('story.') && !f.startsWith('collection.'))) && (type === 'collection' || !f.startsWith('collection.'))).map((f) => (
               <label key={f} className="check"><input type="checkbox" checked={fields.includes(f)} onChange={(e) => setFields(e.target.checked ? [...fields, f] : fields.filter((x) => x !== f))} />{FIELD_NAMES[f] ?? f}</label>
             ))}
           </div>
@@ -394,8 +414,16 @@ export function EditorialRequestDialog({ close, props }: { close: () => void; pr
         <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
           <label className="check"><input type="checkbox" checked={marked} onChange={(e) => setMarked(e.target.checked)} />Marked copies and close-ups of marked areas{plan ? ` (${plan.marked} photo${plan.marked === 1 ? '' : 's'} have marks)` : ''}</label>
           <label className="check"><input type="checkbox" checked={sheets} onChange={(e) => setSheets(e.target.checked)} />Contact sheets</label>
-          {type === 'feature' && <label className="check">Length (words) <input className="field" style={{ width: 110 }} value={length} onChange={(e) => setLength(e.target.value)} /></label>}
+          {writes && fields.includes('feature') && (plan?.features.length ?? 0) > 0 && <label className="check">Feature article length (words) <input className="field" style={{ width: 110 }} value={length} onChange={(e) => setLength(e.target.value)} /></label>}
         </div>
+        {plan && writes && (
+          <div className="ed-note"><Icon name="info" size={12} /> Asks for {[
+            `${plan.photos.length} photo${plan.photos.length === 1 ? '' : 's'}`,
+            `${plan.targets.length} Stor${plan.targets.length === 1 ? 'y' : 'ies'}`,
+            fields.includes('feature') ? `${plan.features.length} Feature article${plan.features.length === 1 ? '' : 's'}` : '',
+            type === 'collection' && fields.includes('node.description') ? `${plan.nodes.length} Album intro${plan.nodes.length === 1 ? '' : 's'} (Facets of the Collection and its Stories with no intro yet)` : ''
+          ].filter(Boolean).join(', ')}. Untick what you do not want. The house style (Settings › Editorial) and the standards go with it.</div>
+        )}
         {plan && plan.unconfirmed > 0 && type !== 'identify' && type !== 'album' && (
           <div className="ed-note warn"><Icon name="alert" size={12} /> {plan.unconfirmed} of {plan.photos.length} photos have no confirmed identity. Writers will describe them neutrally. Set "What's in it" in Details, or ask for an Identify request first.</div>
         )}

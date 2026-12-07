@@ -74,7 +74,6 @@ function fileMenu(): MenuItem[] {
     { sep: true },
     { label: 'Publish to a website…', icon: 'send', onClick: () => st().set({ workspace: 'publish' }) },
     { label: 'Check a delivery…', icon: 'check', onClick: () => void runCheck() },
-    { label: 'Feature tags…', icon: 'tag', onClick: () => st().openDialog('features') },
     later('Export AI Package…', 8),
     later('Import AI Patch…', 8),
     { sep: true },

@@ -14,7 +14,7 @@ import * as cmd from '../commands'
 import * as D2 from './Dialogs2'
 import { PastePreviewDialog } from './EditTable'
 import { SitesPage, SiteGuideDialog } from './Websites'
-import { FeaturesDialog, DeliveryCheckDialog } from './Publish'
+import { DeliveryCheckDialog } from './Publish'
 
 export function Dialogs() {
   const d = useStore((s) => s.dialog)
@@ -36,9 +36,9 @@ export function Dialogs() {
     case 'legend': return <IconLegendDialog close={close} />
     case 'thumbs': return <ThumbsDialog close={close} />
     case 'siteGuide': return <SiteGuideDialog close={close} />
-    case 'features': return <FeaturesDialog close={close} />
     case 'deliveryCheck': return <DeliveryCheckDialog close={close} report={d.props!.report as never} />
     case 'glossary': return <GlossaryDialog close={close} />
+    case 'upgrade09': return <Upgrade09Dialog close={close} />
     case 'workflow': return <WorkflowDialog close={close} />
     case 'paste': return <PasteDialog close={close} />
     case 'shortcuts': return <ShortcutsDialog close={close} />
@@ -343,7 +343,7 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
     const r = await act('saveSettings', s)
     if (r?.ok) close()
   }
-  const tabs = [['appearance', 'Appearance'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['sites', 'Sites'], ['library', 'Library'], ['keys', 'Shortcuts']]
+  const tabs = [['appearance', 'Appearance'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['editorial', 'Editorial'], ['sites', 'Sites'], ['library', 'Library'], ['keys', 'Shortcuts']]
   return (
     <Dialog title="Settings" wide className="settings" onClose={close}
       foot={<><span className="left muted" style={{ fontSize: 12 }}>Facets {version} · {tab === 'sites' ? 'Site fields save as you leave them (the site key is fixed after the first publish); keys save with their own button' : 'Appearance applies at once on this computer; the other tabs are stored in the library when you press Save'}</span><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" onClick={() => void save()}>Save</button></>}>
@@ -372,6 +372,30 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
           </div>
         </>
       )}
+      {tab === 'editorial' && (() => {
+        const hs = s.houseStyle ?? { language: 'en-GB', tone: '', avoid: '', lengths: '', example: '' }
+        const upHs = (p: Partial<typeof hs>): void => up({ houseStyle: { ...hs, ...p } })
+        return (
+          <>
+            <div className="hsec">
+              <div className="hname">Editorial folder</div>
+              <div style={{ fontSize: 12.5 }}>Requests are written here, one folder each. Keep it <b>outside any website repository</b> (for example <span className="mono">H:\DEV\_CODEII\Photo\editorial</span>). In the Claude desktop app, add this folder once (<b>+</b> › <b>Add folder</b>); then the instruction Facets copies is all Claude needs, and its answer is noticed by Facets on its own.</div>
+              <div className="row" style={{ gap: 8, marginTop: 6 }}>
+                <input className="field mono grow" value={s.editorialFolder} placeholder="(Documents\Facets Editorial)" onChange={(e) => up({ editorialFolder: e.target.value })} />
+                <button className="btn small ghost" onClick={async () => { const r = await call<string | null>('chooseEditorialRoot'); if (r) up({ editorialFolder: r }) }}>Choose…</button>
+              </div>
+            </div>
+            <div className="hsec">
+              <div className="hname">House style <span className="meta">sent with every request</span></div>
+              <div className="row"><div style={{ width: 160 }}><div className="label">Language and spelling</div><input className="field mono" value={hs.language} onChange={(e) => upHs({ language: e.target.value })} /></div>
+                <div className="grow"><div className="label">Tone</div><input className="field" value={hs.tone} onChange={(e) => upHs({ tone: e.target.value })} /></div></div>
+              <div><div className="label">Words to avoid (commas between)</div><input className="field" value={hs.avoid} onChange={(e) => upHs({ avoid: e.target.value })} /></div>
+              <div><div className="label">Preferred lengths (empty = the standard's)</div><input className="field" value={hs.lengths} placeholder="e.g. captions under 160 characters; Story write-ups about 300 words" onChange={(e) => upHs({ lengths: e.target.value })} /></div>
+              <div><div className="label">An example paragraph in your voice (optional)</div><textarea className="field" rows={4} value={hs.example} onChange={(e) => upHs({ example: e.target.value })} /></div>
+            </div>
+          </>
+        )
+      })()}
       {tab === 'defaults' && (
         <>
           <div className="muted" style={{ fontSize: 12 }}>Filled in on new photos when the embedded metadata has none.</div>
@@ -696,6 +720,30 @@ function WorkflowDialog({ close }: { close: () => void }) {
       <ol style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
         {steps.map(([t, d]) => <li key={t}><b>{t}.</b> <span className="muted">{d}</span></li>)}
       </ol>
+    </Dialog>
+  )
+}
+
+/** Shown once after the upgrade to 0.9 (library format 7): what changed in the owner's words. */
+function Upgrade09Dialog({ close }: { close: () => void }) {
+  type Rep = { storiesMade: { collection: string; story: string; photos: number }[]; coversChanged: { collection: string; title: string }[]; storyCovers: number; features: { slug: string; title: string; collection: string | null; listed: string[]; note: string }[] }
+  const [r, setR] = useState<Rep | null>(null)
+  useEffect(() => { void call<Rep | null>('upgradeReport', true).then(setR) }, [])
+  return (
+    <Dialog title="Facets 0.9: Collections and Stories" onClose={close} wide foot={<button className="btn primary" onClick={close}>OK</button>}>
+      <div className="col" style={{ gap: 10, fontSize: 13, lineHeight: 1.5 }}>
+        <div>Your library has been upgraded (a backup was made first). <b>{'Series are now Collections and Parts are now Stories'}</b>, each with its own Facets and its own publish switch. Only photos in a <b>published Story</b> go to a website; "Not in a Story" is a holding area.</div>
+        {r && (
+          <>
+            {r.storiesMade.length > 0 && <div><b>Stories made so the next publish shows the same photos:</b>{r.storiesMade.map((x, i) => <div key={i}>• {x.story} ({x.photos} photo{x.photos === 1 ? '' : 's'})</div>)}</div>}
+            {r.coversChanged.length > 0 && <div><b>Collection covers changed</b> to a photo in one of their Stories: {r.coversChanged.map((x) => x.title).join(', ')}</div>}
+            {r.storyCovers > 0 && <div>{r.storyCovers} Stor{r.storyCovers === 1 ? 'y' : 'ies'} got their first photo as cover.</div>}
+            {r.features.length > 0 && <div><b>Feature tags became Feature Stories:</b>{r.features.map((f, i) => <div key={i}>• {f.title}: {f.note}{f.listed.length ? `; ${f.listed.length} photo${f.listed.length === 1 ? ' is' : 's are'} in other Collections (${f.listed.slice(0, 8).join(', ')}${f.listed.length > 8 ? '…' : ''}). Add ${f.listed.length === 1 ? 'it' : 'them'} to its Feature Story.` : ''}</div>)}</div>}
+            {!r.storiesMade.length && !r.coversChanged.length && !r.features.length && <div className="muted">Nothing else needed changing.</div>}
+          </>
+        )}
+        <div className="muted">This list also stays under Publish › Warnings.</div>
+      </div>
     </Dialog>
   )
 }

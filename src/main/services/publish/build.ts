@@ -665,7 +665,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       const parent = part.parentId !== null ? s.parts.find((x) => x.id === part.parentId) : undefined
       const primary = part.primaryNodeId !== null && pubStoryNode(part.primaryNodeId) ? c.nodes.get(part.primaryNodeId)!.publicId : null
       const sec = part.secondary.filter(pubStoryNode)
-      const kw = part.supporting.filter(pubStoryNode)
+      const kw = part.supporting.filter((id) => pubStoryNode(id) && !part.secondary.includes(id) && id !== part.primaryNodeId)
       const roles: Record<string, 'cover' | 'key' | 'supporting'> = {}
       if (part.kind === 'feature') for (const id of all) roles[pid(id)!] = id === rep ? 'cover' : part.keyPhotos.includes(id) ? 'key' : 'supporting'
       parts.push({
@@ -682,7 +682,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
         previousSlugs: (prevStorySlugs.get(part.id) ?? []).filter((x) => x !== part.slug),
         path: slugPath(part),
         secondary: sec.map((id) => c.nodes.get(id)!.publicId),
-        keywords: kw.map((id) => c.nodes.get(id)!.publicId),
+        keywords: [...sec, ...kw].map((id) => c.nodes.get(id)!.publicId),
         published: true,
         cover: pid(rep)!,
         key: part.keyPhotos.filter((id) => all.includes(id)).map((id) => pid(id)!),

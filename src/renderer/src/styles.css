@@ -1311,3 +1311,15 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .marks-img .mark.on { border-width: 3px; }
 .marks-img .mark.drawing { border-style: dashed; }
 .marks-img .mark span { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border-radius: 10px; background: #ffd400; color: #000; font: 700 11px/20px Arial; text-align: center; }
+
+/* 0.9 Build 1: Story marks, editorial state */
+.st-facet { display: grid; place-items: center; width: 14px; flex: none; }
+.st-nofacet { font-size: 10px; font-weight: 700; opacity: .7; }
+.ed-state { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--bg-3, #333); color: var(--muted); }
+.ed-state.needs { color: #f5a524; }
+.ed-state.requested { color: #4f8ff7; }
+.ed-state.review { color: #e93d82; }
+.ed-state.done { color: #30a46c; }
+.ed-status.ready { color: #30a46c; font-weight: 600; }
+.ed-steps.ready { border-color: #30a46c; }
+.answer-ready { color: #30a46c !important; font-weight: 600; margin-right: 10px; }

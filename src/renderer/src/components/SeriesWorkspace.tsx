@@ -95,9 +95,11 @@ function SeriesList({ current }: { current: number | null }) {
     { label: 'Open', icon: 'series', onClick: () => choose(s.id) },
     { label: 'Rename…', icon: 'pencil', onClick: async () => { const t = await prompt('Rename the Collection', s.title, 'The title must be unique among your Collections.', 'Rename'); if (t && t.trim() && t.trim() !== s.title) void act('updateSeries', s.id, { title: t }) } },
     { label: 'Duplicate structure', icon: 'copy', onClick: async () => { const r = await act('duplicateSeriesStructure', s.id); if (r?.data) choose(r.data as number) } },
-    { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'series', seriesId: s.id }) },
-    { label: 'Delete…', icon: 'trash', onClick: () => void deleteSeries(s) },
+    { label: 'Make a Story from', icon: 'plus', sub: () => makeStoryMenu(s, null) },
+    { label: 'Editorial request (everything)…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'collection', seriesId: s.id }) },
     { label: 'Retire…', onClick: () => void retireSeries(s) },
+    { sep: true },
+    { label: 'Delete…', icon: 'trash', onClick: () => void deleteSeries(s) },
     ...cmd.seriesSitesMenu(s.id)
   ]
   return (
@@ -222,10 +224,11 @@ function Structure({ s }: { s: Series }) {
       { head: partPath(s, p.id) },
       { label: 'New sub-Story', icon: 'plus', disabled: p.depth >= PART_MAX_DEPTH, onClick: () => void newPart(s, p.id) },
       { label: 'Rename', icon: 'pencil', key: 'F2', onClick: () => set({ partRename: p.id }) },
-      { label: 'Set cover from selection', icon: 'image', disabled: sel.length !== 1, onClick: () => void act('updateSeriesPart', s.id, p.id, { coverPhotoId: sel[0] }) },
+      { label: p.published ? 'Do not publish this Story' : 'Publish this Story', icon: 'globe', onClick: () => void act('setStoryPublished', s.id, [p.id], !p.published) },
+      ...(p.depth < PART_MAX_DEPTH ? [{ label: 'Make a sub-Story from', icon: 'plus', sub: () => makeStoryMenu(s, p.id) }] : []),
       { label: 'Select its photos', icon: 'check', onClick: () => useStore.getState().select(partPhotos(s, p.id, true)) },
-      { label: p.kind === 'feature' ? 'Make it an ordinary Story' : 'Make it a Feature (long article)', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
-      { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: p.kind === 'feature' ? 'feature' : 'part', seriesId: s.id, partId: p.id }) },
+      { label: p.kind === 'feature' ? 'Make it an ordinary Story' : 'Make it a Feature Story (long article)', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
+      { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'story', seriesId: s.id, partId: p.id }) },
       { sep: true },
       { label: 'Delete Story…', icon: 'trash', onClick: () => void deletePart(s, p) }
     ]
@@ -274,7 +277,8 @@ function Structure({ s }: { s: Series }) {
             {rename === p.id
               ? <RenameBox value={p.name} onDone={(v) => { set({ partRename: null }); if (v !== null && v.trim() && v.trim() !== p.name) void act('updateSeriesPart', s.id, p.id, { name: v }) }} />
               : <span className="st-name">{p.name}</span>}
-            {p.kind === 'feature' && <span className="st-feature" title={`Feature: ${p.slug}`}>Feature</span>}
+            <StoryMarks p={p} />
+            {p.kind === 'feature' && <span className="st-feature" title={`Feature Story: ${p.slug}`}>Feature</span>}
             {p.keyPhotos.length > 0 && <span className="st-has" title={`${p.keyPhotos.length} key photo${p.keyPhotos.length === 1 ? '' : 's'}`}><Icon name="star" size={10} /></span>}
             {p.summary && <span className="st-has" title="Has a summary"><Icon name="pencil" size={10} /></span>}
             <span className="st-n" title={p.members.length !== p.count ? `${p.members.length} of its own, ${p.count} with sub-Stories` : undefined}>{p.count}</span>
@@ -412,30 +416,85 @@ function SeriesTile({ p, s, part, list, fromKey, dropMark, onOver, onReorder }: 
   )
 }
 
-/** Right-click on photos in the Series module (spec 5): only what makes sense here. */
+/** "Make a Story from…" (spec §4): the selected photos, a keyword its photos carry, or a Working group. `parentId` null = top level. */
+export function makeStoryMenu(s: Series, parentId: number | null): MenuItem[] {
+  const st = useStore.getState()
+  const sel = [...st.selected].filter((id) => s.members.includes(id))
+  const fromPhotos = async (): Promise<void> => {
+    const name = await prompt('New Story from these photos', '', `${sel.length} selected photo${sel.length === 1 ? '' : 's'} of this Collection go into it.`, 'Make Story')
+    if (!name?.trim()) return
+    const r = await act('storyFromPhotos', s.id, sel, name.trim(), parentId)
+    if (r?.data) st.set({ partFocus: r.data as number })
+  }
+  return [
+    { label: `These ${sel.length} photo${sel.length === 1 ? '' : 's'}…`, icon: 'image', disabled: !sel.length, onClick: () => void fromPhotos() },
+    {
+      label: 'A keyword', icon: 'tag', sub: () => {
+        // Facet keywords its photos carry, most used first (counted on the photos themselves).
+        const facet = new Set(st.trees.filter((t) => t.kind === 'facet').map((t) => t.id))
+        const nodes = new Map(st.nodes.map((n) => [n.id, n]))
+        const count = new Map<number, number>()
+        for (const id of s.members) for (const nid of st.byId.get(id)?.nodes ?? []) { const n = nodes.get(nid); if (n && facet.has(n.treeId) && !n.retired && n.label.toLowerCase() !== 'unsorted') count.set(nid, (count.get(nid) ?? 0) + 1) }
+        const list = [...count].sort((a, b) => b[1] - a[1]).slice(0, 24)
+        if (!list.length) return [{ head: 'No Facet keywords on these photos yet' }]
+        return [{ head: 'Its Primary Facet will be the keyword' }, ...list.map(([nid, n]) => ({ label: `${nodes.get(nid)!.label} (${n})`, onClick: async () => { const r = await act('storyFromKeyword', s.id, nid, parentId); if (r?.data) st.set({ partFocus: r.data as number }) } }))]
+      }
+    },
+    {
+      label: 'A Working group', icon: 'group', disabled: !st.groups.length, sub: () => st.groups.map((g) => {
+        const n = g.ids.filter((id) => s.members.includes(id)).length
+        return { label: `${g.code}${g.name ? ` ${g.name}` : ''} (${n} in this Collection)`, disabled: !n, onClick: async () => { const r = await act('storyFromGroup', s.id, g.id, parentId); if (r?.data) st.set({ partFocus: r.data as number }) } }
+      })
+    }
+  ]
+}
+
+/** Right-click on photos in the Collections module: what makes sense here (at most eight items). */
 function gridMenu(s: Series, part: SeriesPart | undefined): MenuItem[] {
   const ids = [...useStore.getState().selected].filter((id) => s.members.includes(id))
   const from = part?.id ?? null
   const n = ids.length
+  const key = part ? ids.every((id) => part.keyPhotos.includes(id)) : false
+  const noteOf = async (): Promise<void> => {
+    if (!part) return
+    const v = await prompt('Feature note', part.featureNotes[ids[0]] ?? '', `A note on this photo for the Feature Story "${part.name}" only. It is sent to writers; it is not shown anywhere else.`, 'Save')
+    if (v !== null) void act('setFeatureNote', s.id, part.id, ids[0], v)
+  }
   return [
     { head: n === 1 ? '1 photo' : `${n} photos` },
     { label: 'Move to Story', icon: 'right', sub: () => [{ head: part ? `Out of "${part.name}", into…` : 'Out of their other Stories, into…' }, ...partTreeMenu(s, (pid) => void act('movePhotosToPart', s.id, ids, from, pid), from)] },
     { label: 'Copy to Story', icon: 'copy', sub: () => [{ head: 'Also into… (they stay where they are)' }, ...partTreeMenu(s, (pid) => void act('copyPhotosToPart', s.id, ids, pid), from)] },
     ...(part ? [{ label: 'Take out of this Story', icon: 'x', onClick: () => void act('takeOutOfPart', s.id, part.id, ids) }] : []),
+    ...(part ? [{
+      label: 'Role in this Story', icon: 'star', sub: () => [
+        { head: `In "${part.name}" only` },
+        { label: 'Cover', icon: 'image', disabled: n !== 1, onClick: () => void act('setPhotoRole', s.id, part.id, ids, 'cover') },
+        { label: key ? 'Key (already)' : 'Key', icon: 'star', disabled: key, onClick: () => void act('setPhotoRole', s.id, part.id, ids, 'key') },
+        { label: 'Supporting', disabled: !ids.some((id) => part.keyPhotos.includes(id)), onClick: () => void act('setPhotoRole', s.id, part.id, ids, 'supporting') },
+        ...(part.kind === 'feature' ? [{ label: 'Feature note…', icon: 'pencil', disabled: n !== 1, onClick: () => void noteOf() }] : [])
+      ]
+    }] : []),
+    { label: 'Make a Story from these…', icon: 'plus', disabled: !n, sub: () => makeStoryMenu(s, part && part.depth < PART_MAX_DEPTH ? part.id : null).slice(0, 1) },
+    { label: 'Make the Collection cover', icon: 'image', disabled: n !== 1, onClick: () => void act('updateSeries', s.id, { coverPhotoId: ids[0] }) },
+    { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) },
+    { sep: true },
     { label: 'Remove from Collection…', icon: 'trash', onClick: async () => {
       if (await confirm(`Remove ${n === 1 ? 'this photo' : `${n} photos`} from the Collection?`, 'They leave the Collection and every Story in it. The photos themselves are not affected. You can undo this.', 'Remove', true)) void act('removeFromSeries', s.id, ids)
-    } },
-    ...(part ? [{
-      label: ids.every((id) => part.keyPhotos.includes(id)) ? 'Not a key photo' : 'Mark as key photo', icon: 'star',
-      onClick: () => void act('setKeyPhotos', s.id, part.id, ids, !ids.every((id) => part.keyPhotos.includes(id)))
-    }] : []),
-    { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) },
-    {
-      label: 'Make cover', icon: 'image', disabled: n !== 1,
-      sub: () => [
-        ...(part ? [{ label: `Of this Story ("${part.name}")`, onClick: () => void act('updateSeriesPart', s.id, part.id, { coverPhotoId: ids[0] }) }] : []),
-        { label: 'Of the Collection', onClick: () => void act('updateSeries', s.id, { coverPhotoId: ids[0] }) }
-      ]
-    }
+    } }
   ]
+}
+
+/** A Story row's marks (0.9): its Primary Facet in that Facet's colour (hover: all its Facets) and whether it publishes. */
+function StoryMarks({ p }: { p: SeriesPart }) {
+  const ctx = useCtx()
+  const n = p.primaryNodeId !== null ? ctx.nodeById.get(p.primaryNodeId) : undefined
+  const t = n ? ctx.trees.find((x) => x.id === n.treeId) : undefined
+  const names = (ids: number[]): string => ids.map((id) => ctx.nodeById.get(id)?.label).filter(Boolean).join(', ')
+  const tip = n ? `Primary: ${pathLabel(n.id, ctx.nodeById)}${p.secondary.length ? `\nSecondary: ${names(p.secondary)}` : ''}${p.supporting.length > p.secondary.length ? `\nKeywords: ${names(p.supporting.filter((x) => !p.secondary.includes(x)))}` : ''}` : 'No Primary Facet yet'
+  return (
+    <>
+      <span className="st-facet" title={tip} style={{ color: t ? facetColor(t.key) : 'var(--muted)' }}>{t ? <Icon name={treeIcon(t.key, t.icon)} size={11} /> : <span className="st-nofacet">?</span>}</span>
+      {p.published && <span className="st-has" title="Published (with its Collection)"><Icon name="globe" size={10} /></span>}
+    </>
+  )
 }

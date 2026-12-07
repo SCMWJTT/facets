@@ -310,8 +310,9 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
         <span className="muted" style={{ fontSize: 12 }}>{part.count} photo{part.count === 1 ? '' : 's'}{sub.length ? ` · ${sub.length} sub-${sub.length === 1 ? 'Story' : 'Stories'}` : ''}</span>
       </div>
       <Commit label="Name" value={part.name} onCommit={(v) => { if (v.trim()) void act('updateSeriesPart', s.id, part.id, { name: v }) }} />
+      <StoryPublish s={s} part={part} />
       <div className="hsec">
-        <div className="hname">Cover <span className="meta">shown for this Story on the website and the Atlas</span></div>
+        <div className="hname">Cover <span className="meta">required to publish; shown for this Story on the website and the Atlas</span></div>
         <div className="row" style={{ gap: 10, alignItems: 'center' }}>
           <div className="part-cover">{u ? <img src={u} alt="" /> : <div className="ph" />}</div>
           <div className="col" style={{ gap: 4 }}>
@@ -327,31 +328,19 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
       <Commit label="Write-up (paragraphs; *italic*, **bold**, # headings, links)" value={part.writeup} multiline rows={10}
         onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { writeup: v })} />
       <Commit label="Date label (optional, e.g. March 2016)" value={part.dateLabel} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { dateLabel: v })} />
-      <div className="hsec">
-        <div className="hname">Primary Facet <span className="meta">optional; links this Story to an Album</span><span className="grow" />
-          <button className="btn small ghost" onClick={(e) => pickPrimary(e.currentTarget)}><Icon name="plus" size={13} />{prim ? 'Change' : 'Choose'}</button>
-        </div>
-        {prim ? (
-          <div className="chips">
-            <span className="chip" title={pathLabel(prim.id, ctx.nodeById)}>{prim.label}
-              <button className="x" title="Remove" onClick={() => void act('updateSeriesPart', s.id, part.id, { primaryNodeId: null })}><Icon name="x" size={10} stroke={2.2} /></button>
-            </span>
-            <button className="linkbtn" onClick={() => cmd.showInHierarchies(prim.id)}>Show in Hierarchies</button>
-          </div>
-        ) : <div className="muted" style={{ fontSize: 12 }}>None. A Story can have its own keyword, e.g. "Hummingbirds" in a Collection about Birds.</div>}
-      </div>
+      <StoryFacets s={s} part={part} pickPrimary={pickPrimary} prim={prim} />
       <Commit label="Notes (private, never published)" value={part.notes} multiline rows={2} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { notes: v })} />
       <div className="hsec for-writers">
         <div className="hname">For writers <span className="meta">private: sent in editorial requests</span><span className="grow" />
-          <button className="btn small" onClick={() => useStore.getState().openDialog('editorialRequest', { type: part.kind === 'feature' ? 'feature' : 'part', seriesId: s.id, partId: part.id })}><Icon name="quill" size={13} />Editorial request…</button>
+          <button className="btn small" onClick={() => useStore.getState().openDialog('editorialRequest', { type: 'story', seriesId: s.id, partId: part.id })}><Icon name="quill" size={13} />Editorial request…</button>
         </div>
         <Commit label="Brief (the story, facts, what to stress)" value={part.brief} multiline rows={3} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { brief: v })} />
-        <div className="muted" style={{ fontSize: 12 }}>{part.keyPhotos.length ? `${part.keyPhotos.length} key photo${part.keyPhotos.length === 1 ? '' : 's'}` : 'No key photos'}: right-click photos in the grid › Mark as key photo.</div>
+        <div className="muted" style={{ fontSize: 12 }}>{part.keyPhotos.length ? `${part.keyPhotos.length} key photo${part.keyPhotos.length === 1 ? '' : 's'}` : 'No key photos'}: right-click photos in the grid › Role in this Story.</div>
       </div>
       <div className="hsec">
-        <div className="hname">Feature <span className="meta">a long article with its own page, built from this Story's photos</span></div>
-        <label className="check"><input type="checkbox" checked={part.kind === 'feature'} onChange={(e) => void act('updateSeriesPart', s.id, part.id, { kind: e.target.checked ? 'feature' : 'part' })} />This Story is a Feature</label>
-        {part.kind === 'feature' && <Commit label="Web name (slug: lower-case words with hyphens; keep it once published)" value={part.slug} mono onCommit={(v) => { if (v.trim()) void act('updateSeriesPart', s.id, part.id, { slug: v }) }} />}
+        <div className="hname">Feature Story <span className="meta">a long article with its own page; its photos can come from other Collections (they are added to this one)</span></div>
+        <label className="check"><input type="checkbox" checked={part.kind === 'feature'} onChange={(e) => void act('updateSeriesPart', s.id, part.id, { kind: e.target.checked ? 'feature' : 'part' })} />This Story is a Feature Story</label>
+        {part.kind === 'feature' && <FeatureArticle s={s} part={part} />}
       </div>
       <PublishHistory s={s} asPart />
       <div className="row" style={{ gap: 6 }}>
@@ -589,5 +578,113 @@ export function PhotoSeriesTab({ photos, seriesId }: { photos: PhotoRow[]; serie
         </>
       )}
     </>
+  )
+}
+
+/** A Story's web name, publish switch and editorial state (0.9). */
+function StoryPublish({ s, part }: { s: Series; part: SeriesPart }) {
+  const [state, setState] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    call<{ stories: Record<number, string> }>('editorialState', s.id).then((r) => { if (live) setState(r.stories[part.id] ?? null) }).catch(() => {})
+    return () => { live = false }
+  }, [s, part])
+  const parentUnpublished = part.parentId !== null && !s.parts.find((p) => p.id === part.parentId)?.published
+  const colLive = s.sites.length > 0 || s.sitesLive.length > 0
+  const words: Record<string, string> = { needs: 'needs text', requested: 'text requested', review: 'text to review', done: 'text done' }
+  return (
+    <div className="hsec">
+      <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+        <label className="check" title={colLive ? 'Only photos in a published Story are sent to the website' : 'Tick the Collection for a website first (Collection tab › Websites)'}>
+          <input type="checkbox" checked={part.published} disabled={!colLive && !part.published} onChange={(e) => void act('setStoryPublished', s.id, [part.id], e.target.checked)} />Publish this Story
+        </label>
+        {state && <span className={'ed-state ' + state}>{words[state]}</span>}
+        <span className="grow" />
+      </div>
+      {!colLive && <div className="muted" style={{ fontSize: 12 }}>The Collection is not ticked for a website yet, so its Stories cannot publish.</div>}
+      {part.published && parentUnpublished && <div className="warnline"><Icon name="alert" size={12} /> The Story above this one is not published, so this one will not publish either.</div>}
+      <div className="muted mono" style={{ fontSize: 11, marginTop: 4 }}>web name: {part.slug}{part.slugFrozen ? ' (frozen: it has been on the site)' : ' (follows the name until first published)'}</div>
+    </div>
+  )
+}
+
+/** A Story's own Facets (0.9): Primary (any Facet), up to two Secondary, supporting keywords; the parent's are offered. */
+function StoryFacets({ s, part, pickPrimary, prim }: { s: Series; part: SeriesPart; pickPrimary: (el: HTMLElement) => void; prim: { id: number; label: string } | undefined }) {
+  const ctx = useCtx()
+  const trees = visibleTrees(ctx).filter((t) => t.kind === 'facet')
+  const add = (el: HTMLElement): void =>
+    openMenuAt(el, [
+      { head: 'Add a keyword from…' },
+      ...trees.map((t) => ({
+        label: t.name,
+        icon: treeIcon(t.key, t.icon),
+        onClick: () =>
+          openPicker(el, t, (nid) => void act('setStorySupporting', s.id, part.id, nid, true), async (labels) => {
+            const r = await act('createPath', t.id, labels, [])
+            const nid = r?.data as number | undefined
+            if (nid) void act('setStorySupporting', s.id, part.id, nid, true)
+          })
+      }))
+    ])
+  const parent = part.parentId !== null ? s.parts.find((p) => p.id === part.parentId) : undefined
+  const parentHas = parent ? parent.primaryNodeId !== null || parent.supporting.length > 0 : s.primaryNodeId !== null || s.supporting.length > 0
+  const empty = part.primaryNodeId === null && part.supporting.length === 0
+  const pt = prim ? ctx.trees.find((t) => t.id === ctx.nodeById.get(prim.id)?.treeId) : undefined
+  return (
+    <div className="hsec">
+      <div className="hname">Facets of this Story <span className="meta">its own, from any Facet; nothing is taken from {parent ? 'the Story above' : 'the Collection'}</span><span className="grow" />
+        <button className="btn small ghost" onClick={(e) => pickPrimary(e.currentTarget)}><Icon name="plus" size={13} />{prim ? 'Change Primary' : 'Choose Primary'}</button>
+        <button className="btn small ghost" onClick={(e) => add(e.currentTarget)}><Icon name="plus" size={13} />Add</button>
+      </div>
+      {prim ? (
+        <div className="chips">
+          <span className="chip" title={pathLabel(prim.id, ctx.nodeById) + ' — Primary Facet'}>
+            {pt && <span style={{ color: facetColor(pt.key), display: 'grid' }}><Icon name={treeIcon(pt.key, pt.icon)} size={11} /></span>}
+            <span className="sec-tag">1st</span>{prim.label}
+            <button className="x" title="Remove" onClick={() => void act('updateSeriesPart', s.id, part.id, { primaryNodeId: null })}><Icon name="x" size={10} stroke={2.2} /></button>
+          </span>
+          {[...part.supporting].sort((a, b) => Number(part.secondary.includes(b)) - Number(part.secondary.includes(a))).map((nid) => {
+            const n = ctx.nodeById.get(nid)
+            const t = n ? ctx.trees.find((x) => x.id === n.treeId) : undefined
+            const sec = part.secondary.includes(nid)
+            return (
+              <span key={nid} className={'chip' + (sec ? ' secondary' : '')} title={pathLabel(nid, ctx.nodeById) + (sec ? ' — Secondary Facet' : ' — supporting keyword')}>
+                {t && <span style={{ color: facetColor(t.key), display: 'grid' }}><Icon name={treeIcon(t.key, t.icon)} size={11} /></span>}
+                {sec && <span className="sec-tag">2nd</span>}
+                {n?.label ?? '?'}
+                <button className="x" title={sec ? 'Make it an ordinary supporting keyword' : 'Make it a Secondary Facet (up to two)'}
+                  onClick={async () => { if (sec) { await act('setStorySecondary', s.id, part.id, nid, false); void act('setStorySupporting', s.id, part.id, nid, true) } else void act('setStorySecondary', s.id, part.id, nid, true) }}>
+                  <Icon name="star" size={10} fill={sec} stroke={sec ? 0 : 2} />
+                </button>
+                <button className="x" title="Remove" onClick={() => void act('setStorySupporting', s.id, part.id, nid, false)}><Icon name="x" size={10} stroke={2.2} /></button>
+              </span>
+            )
+          })}
+          <button className="linkbtn" onClick={() => cmd.showInHierarchies(prim.id)}>Show in Hierarchies</button>
+        </div>
+      ) : <div className="warnline"><Icon name="alert" size={12} /> No Primary Facet: the Story can publish, but it appears in no Album.</div>}
+      {!prim && part.supporting.length > 0 && <div className="muted" style={{ fontSize: 12 }}>{part.supporting.length} other keyword{part.supporting.length === 1 ? '' : 's'}; choose a Primary first.</div>}
+      {empty && parentHas && <button className="linkbtn" title="Copy them once; later changes above do not reach this Story" onClick={() => void act('takeParentFacets', s.id, part.id)}>Offer {parent ? "the parent Story's" : "the Collection's"} Facets</button>}
+    </div>
+  )
+}
+
+/** The Feature article stored in the library for a Feature Story (0.9, spec §5.4). */
+function FeatureArticle({ s, part }: { s: Series; part: SeriesPart }) {
+  const [a, setA] = useState<{ words: number; importedAt: string; requestId: string | null; problems: string[]; files: number } | null | undefined>(undefined)
+  const load = (): void => { call<typeof a>('featureArticle', part.id).then(setA).catch(() => setA(null)) }
+  useEffect(load, [part.id, part.slug])
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      <Commit label="Web name (slug: lower-case words with hyphens; frozen once published)" value={part.slug} mono onCommit={(v) => { if (v.trim()) void act('updateSeriesPart', s.id, part.id, { slug: v }) }} />
+      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <span style={{ fontSize: 12.5 }}>{a === undefined ? '…' : a ? <>Article present: <b>{a.words.toLocaleString()} words</b>, {new Date(a.importedAt).toLocaleDateString()}{a.requestId ? ` (from ${a.requestId})` : ''}</> : <span className="muted">No article yet: ask for one with an editorial request.</span>}</span>
+        <span className="grow" />
+        {a && <button className="btn small ghost" onClick={() => void call('openFeatureArticle', part.id)}><Icon name="folder" size={13} />Open folder</button>}
+        <button className="btn small ghost" title="Choose a Feature package folder (it holds index.md); the previous version is kept" onClick={async () => { try { const r = await call<{ words: number; problems: string[] } | null>('replaceFeatureArticle', part.id); if (r) useStore.getState().toast(`Article stored: ${r.words} words${r.problems.length ? `; ${r.problems.length} problem(s)` : ''}`, r.problems.length ? 'warn' : 'ok'); load() } catch (e) { useStore.getState().toast((e as Error).message, 'error') } }}>Replace from a folder…</button>
+      </div>
+      {a && a.problems.length > 0 && <div className="warnline"><Icon name="alert" size={12} /> Blocked at publish until fixed: {a.problems.join('; ')}</div>}
+      <div className="muted" style={{ fontSize: 12 }}>{part.keyPhotos.length} key photo{part.keyPhotos.length === 1 ? '' : 's'}; the Cover is the Story cover. Roles and Feature notes belong to this Story only (right-click photos in the grid).</div>
+    </div>
   )
 }
