@@ -31,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultTimeZone: '-04:00',
   suggestDistanceM: 2000,
   editorialFolder: '',
+  houseStyle: { language: 'en-GB', tone: 'Plain and knowledgeable, like a local writing for visitors', avoid: 'stunning, breathtaking, nestled, vibrant', lengths: '', example: '' },
   tiles: {
     street: {
       url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -81,11 +82,154 @@ export function migratePartsV5(db: Database.Database): void {
   }
 }
 
+/** What the format 7 upgrade changed, kept in meta `v7_report` and shown once (and under Publish › Warnings). */
+export interface V7Report {
+  at: string
+  storiesMade: { collection: string; story: string; photos: number }[]
+  coversChanged: { collection: string; title: string }[]
+  storyCovers: number
+  features: { slug: string; title: string; collection: string | null; story: string | null; listed: string[]; note: string }[]
+}
+
+/** Lower-case words joined by hyphens (same rule as @shared/naming slugify, kept here so the migration stands alone). */
+function slugV7(t: string): string {
+  return t.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
+}
+
+/**
+ * Format 7 (0.9.0): Series become Collections and Parts become Stories with their own identity. Runs once inside the
+ * upgrade transaction; adds rows and fills new columns only. (Facets_0.9_Spec.md §3.4, §5.3.)
+ * - A Collection is "published" when it is ticked for, or live on, any website. Its Stories start published; others not.
+ * - A published Collection with photos in no Story gets one Story named after it holding those photos, published.
+ * - Ordinary Stories get a slug from their name (unique among siblings); Feature slugs are kept.
+ * - Key photos become role "key". A published Story without a cover gets its first photo. A Collection whose cover is
+ *   in none of its published Stories gets the first photo of its first published Story (reported).
+ * - Feature tags: merged into the Feature Story of the same slug, or a new unpublished Feature Story in the Collection
+ *   holding most of the tag's photos. Photos found only in other Collections are listed for the owner. Tags stay.
+ */
+export function migrateV7(db: Database.Database): V7Report {
+  const rep: V7Report = { at: nowIso(), storiesMade: [], coversChanged: [], storyCovers: 0, features: [] }
+  const series = db.prepare('SELECT id, public_id, title, cover_photo_id FROM series WHERE deleted = 0').all() as { id: number; public_id: string; title: string; cover_photo_id: number | null }[]
+  const publishedSet = new Set((db.prepare("SELECT DISTINCT series_id AS s FROM series_sites WHERE ticked = 1 OR state = 'published'").all() as { s: number }[]).map((r) => r.s))
+  const partsOf = db.prepare('SELECT id, parent_id, sort_order, part_no, label, kind, slug, cover_photo_id FROM series_parts WHERE series_id = ? AND deleted = 0 ORDER BY sort_order, part_no')
+  const membersOf = db.prepare('SELECT photo_id FROM series_members WHERE series_id = ? ORDER BY position, id')
+  const ownOf = db.prepare('SELECT photo_id FROM series_part_members WHERE part_id = ? ORDER BY sort_order, id')
+  const setSlug = db.prepare('UPDATE series_parts SET slug = ? WHERE id = ?')
+  const setPub = db.prepare('UPDATE series_parts SET published = ? WHERE id = ?')
+  const setCover = db.prepare('UPDATE series_parts SET cover_photo_id = ? WHERE id = ?')
+  const insPart = db.prepare("INSERT INTO series_parts (series_id, part_no, label, cover_photo_id, notes, parent_id, sort_order, kind, slug, published) VALUES (?, ?, ?, ?, '', NULL, ?, ?, ?, ?)")
+  const insMember = db.prepare('INSERT OR IGNORE INTO series_part_members (part_id, photo_id, sort_order) VALUES (?, ?, ?)')
+  const nextNo = (sid: number): number => Math.max(1, (db.prepare('SELECT COALESCE(MAX(part_no), 1) AS n FROM series_parts WHERE series_id = ?').get(sid) as { n: number }).n) + 1
+  const featureSlugs = new Set((db.prepare("SELECT slug FROM series_parts WHERE kind = 'feature' AND deleted = 0").all() as { slug: string }[]).map((r) => r.slug))
+  type P = { id: number; parent_id: number | null; sort_order: number; part_no: number; label: string; kind: string; slug: string; cover_photo_id: number | null }
+
+  // Key photos become role "key" (all Stories).
+  db.exec("INSERT OR IGNORE INTO story_photo_roles (story_id, photo_id, role, feature_note) SELECT pm.part_id, pm.photo_id, 'key', '' FROM series_part_members pm JOIN series_parts sp ON sp.id = pm.part_id WHERE pm.is_key = 1 AND sp.deleted = 0")
+
+  for (const s of series) {
+    const published = publishedSet.has(s.id)
+    let parts = partsOf.all(s.id) as P[]
+    // Slugs: ordinary Stories from their name, unique among siblings.
+    const used = new Map<number | null, Set<string>>()
+    for (const p of parts) {
+      const sib = used.get(p.parent_id) ?? new Set<string>()
+      used.set(p.parent_id, sib)
+      if (p.kind === 'feature' && p.slug) { sib.add(p.slug); continue }
+      const base = slugV7(p.label) || `story-${p.part_no}`
+      let slug = base
+      for (let i = 2; sib.has(slug); i++) slug = `${base}-${i}`
+      sib.add(slug)
+      setSlug.run(slug, p.id)
+    }
+    for (const p of parts) setPub.run(published ? 1 : 0, p.id)
+    if (!published) continue
+    // Photos in no Story of a published Collection: one Story made for them.
+    const inPart = new Set<number>()
+    for (const p of parts) for (const r of ownOf.all(p.id) as { photo_id: number }[]) inPart.add(r.photo_id)
+    const loose = (membersOf.all(s.id) as { photo_id: number }[]).map((r) => r.photo_id).filter((id) => !inPart.has(id))
+    if (loose.length) {
+      const top = used.get(null) ?? new Set<string>()
+      const base = slugV7(s.title) || 'photos'
+      let slug = base
+      for (let i = 2; top.has(slug); i++) slug = `${base}-${i}`
+      top.add(slug)
+      const order = Math.max(0, ...parts.filter((p) => p.parent_id === null).map((p) => p.sort_order)) + 1
+      const cover = s.cover_photo_id !== null && loose.includes(s.cover_photo_id) ? s.cover_photo_id : loose[0]
+      const pid = Number(insPart.run(s.id, nextNo(s.id), s.title, cover, order, 'part', slug, 1).lastInsertRowid)
+      loose.forEach((ph, i) => insMember.run(pid, ph, i + 1))
+      rep.storiesMade.push({ collection: s.public_id, story: s.title, photos: loose.length })
+      parts = partsOf.all(s.id) as P[]
+    }
+    // Story covers: a published Story needs one from its own photos (or its sub-Stories').
+    const kids = new Map<number, number[]>()
+    for (const p of parts) if (p.parent_id !== null) kids.set(p.parent_id, [...(kids.get(p.parent_id) ?? []), p.id])
+    const branch = (id: number): number[] => {
+      const out = (ownOf.all(id) as { photo_id: number }[]).map((r) => r.photo_id)
+      for (const k of kids.get(id) ?? []) for (const x of branch(k)) if (!out.includes(x)) out.push(x)
+      return out
+    }
+    // Depth-first order of the tree (first published Story = first in that order with photos).
+    const ordered: P[] = []
+    const walk = (parent: number | null): void => { for (const p of parts.filter((x) => x.parent_id === parent).sort((a, b) => a.sort_order - b.sort_order || a.part_no - b.part_no)) { ordered.push(p); walk(p.id) } }
+    walk(null)
+    const all = new Set<number>()
+    let firstPhoto: number | null = null
+    for (const p of ordered) {
+      const b = branch(p.id)
+      b.forEach((x) => all.add(x))
+      if (b.length && firstPhoto === null) firstPhoto = b[0]
+      if (b.length && (p.cover_photo_id === null || !b.includes(p.cover_photo_id))) { setCover.run(b[0], p.id); rep.storyCovers++ }
+    }
+    if (firstPhoto !== null && (s.cover_photo_id === null || !all.has(s.cover_photo_id))) {
+      db.prepare('UPDATE series SET cover_photo_id = ? WHERE id = ?').run(firstPhoto, s.id)
+      rep.coversChanged.push({ collection: s.public_id, title: s.title })
+    }
+  }
+
+  // Old Feature tags (spec §5.3).
+  const tags = db.prepare('SELECT id, slug, title FROM features WHERE retired = 0 ORDER BY slug').all() as { id: number; slug: string; title: string }[]
+  const tagPhotos = db.prepare('SELECT photo_id FROM photo_features WHERE feature_id = ? ORDER BY sort_order, id')
+  const pubOf = db.prepare('SELECT COALESCE(public_id, raw_key) AS n FROM photos WHERE id = ?')
+  const seriesOfPhotos = (ids: number[]): { id: number; public_id: string; n: number }[] =>
+    ids.length
+      ? (db.prepare(`SELECT s.id, s.public_id, COUNT(*) AS n FROM series_members m JOIN series s ON s.id = m.series_id AND s.deleted = 0 WHERE m.photo_id IN (${ids.join(',')}) GROUP BY s.id ORDER BY n DESC, s.public_id`).all() as { id: number; public_id: string; n: number }[])
+      : []
+  for (const t of tags) {
+    const photos = (tagPhotos.all(t.id) as { photo_id: number }[]).map((r) => r.photo_id)
+    const existing = db.prepare("SELECT sp.id, sp.series_id, s.public_id FROM series_parts sp JOIN series s ON s.id = sp.series_id AND s.deleted = 0 WHERE sp.kind = 'feature' AND sp.slug = ? AND sp.deleted = 0").get(t.slug) as { id: number; series_id: number; public_id: string } | undefined
+    let target: { story: number; sid: number; pub: string } | null = existing ? { story: existing.id, sid: existing.series_id, pub: existing.public_id } : null
+    let note = existing ? 'Merged into the Feature Story of the same name' : ''
+    if (!target) {
+      const best = seriesOfPhotos(photos)[0]
+      if (!best) { rep.features.push({ slug: t.slug, title: t.title, collection: null, story: null, listed: photos.map((id) => (pubOf.get(id) as { n: string } | undefined)?.n ?? String(id)), note: 'None of its photos is in a Collection; add them to one, then make the Feature Story' }); continue }
+      let slug = t.slug
+      for (let i = 2; featureSlugs.has(slug); i++) slug = `${t.slug}-${i}`
+      featureSlugs.add(slug)
+      const order = (db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS n FROM series_parts WHERE series_id = ? AND parent_id IS NULL AND deleted = 0').get(best.id) as { n: number }).n + 1
+      const id = Number(insPart.run(best.id, nextNo(best.id), t.title, null, order, 'feature', slug, 0).lastInsertRowid)
+      target = { story: id, sid: best.id, pub: best.public_id }
+      note = 'Made as an unpublished Feature Story'
+    }
+    const inCol = new Set((membersOf.all(target.sid) as { photo_id: number }[]).map((r) => r.photo_id))
+    let pos = (db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS n FROM series_part_members WHERE part_id = ?').get(target.story) as { n: number }).n
+    const listed: string[] = []
+    for (const ph of photos) {
+      if (inCol.has(ph)) insMember.run(target.story, ph, ++pos)
+      else listed.push((pubOf.get(ph) as { n: string } | undefined)?.n ?? String(ph))
+    }
+    const cov = db.prepare('SELECT cover_photo_id AS c FROM series_parts WHERE id = ?').get(target.story) as { c: number | null }
+    if (cov.c === null) { const first = db.prepare('SELECT photo_id FROM series_part_members WHERE part_id = ? ORDER BY sort_order, id LIMIT 1').get(target.story) as { photo_id: number } | undefined; if (first) setCover.run(first.photo_id, target.story) }
+    rep.features.push({ slug: t.slug, title: t.title, collection: target.pub, story: t.title, listed, note })
+  }
+  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('v7_report', ?)").run(JSON.stringify(rep))
+  return rep
+}
+
 const json = (v: unknown): string | null => (v === undefined ? null : JSON.stringify(v))
 const unjson = (s: string | null): unknown => (s === null ? null : JSON.parse(s))
 
 /** Tables whose rows carry a photo_id column (used to find which photo a change concerns). */
-const PHOTO_LINK_TABLES = new Set(['photo_nodes', 'set_members', 'photo_sites', 'photo_features', 'series_members', 'series_featured', 'series_part_members', 'working_group_members', 'photo_editorial', 'progress'])
+const PHOTO_LINK_TABLES = new Set(['photo_nodes', 'set_members', 'photo_sites', 'photo_features', 'series_members', 'series_featured', 'series_part_members', 'working_group_members', 'photo_editorial', 'progress', 'story_photo_roles'])
 
 export class LockedError extends Error {}
 
@@ -94,7 +238,7 @@ export class LockedError extends Error {}
  * All writes to catalogue data go through this class.
  */
 /** Link tables whose changes do not count as editing the photo itself (its "modified" time stays put). */
-const NOT_CONTENT = new Set(['photo_sites', 'working_group_members', 'photo_editorial'])
+const NOT_CONTENT = new Set(['photo_sites', 'working_group_members', 'photo_editorial', 'story_photo_roles'])
 
 export class Tx {
   touchedPhotos = new Set<number>()
@@ -321,6 +465,8 @@ export class Library {
       for (const r of rows) if (!r.short_name) { const n = suggestShortName(r.title, taken); taken.push(n); up.run(n, r.id) }
       // Format 5: existing Series parts become top-level Parts (0.7.0).
       if (current >= 3 && current < 5) migratePartsV5(this.db)
+      // Format 7: Collections and Stories (0.9.0).
+      if (current > 0 && current < 7) migrateV7(this.db)
     })
     run()
     this.log(`Library format upgraded from ${current} to ${SCHEMA_VERSION}`)
@@ -337,6 +483,7 @@ export class Library {
     const list = ids.join(',')
     this.db.transaction(() => {
       this.db.exec(`DELETE FROM series_part_members WHERE part_id IN (SELECT id FROM series_parts WHERE series_id IN (${list}))`)
+      for (const t of ['story_nodes', 'story_photo_roles']) this.db.exec(`DELETE FROM ${t} WHERE story_id IN (SELECT id FROM series_parts WHERE series_id IN (${list}))`)
       for (const t of ['series_members', 'series_parts', 'series_featured', 'series_nodes', 'series_places']) this.db.exec(`DELETE FROM ${t} WHERE series_id IN (${list})`)
       this.db.exec(`UPDATE series_registry SET state = 'deleted', retired_at = COALESCE(retired_at, '${nowIso()}') WHERE series_row_id IN (${list})`)
     })()

@@ -26,6 +26,8 @@ interface PartRow {
   brief: string
   kind: string
   slug: string
+  published: number
+  slug_frozen: number
 }
 
 /** Arrange Part rows as a tree: depth first, siblings by sort order (then number). */
@@ -76,7 +78,13 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
     `SELECT pm.part_id AS s, pm.photo_id AS v FROM series_part_members pm JOIN photos p ON p.id = pm.photo_id AND p.retired = 0
      ORDER BY pm.part_id, pm.sort_order, pm.id`
   )
-  const keyMembers = group('SELECT part_id AS s, photo_id AS v FROM series_part_members WHERE is_key = 1 ORDER BY sort_order, id')
+  // 0.9: roles per Story (key photos) and Feature notes, never on the photo itself.
+  const keyMembers = group("SELECT r.story_id AS s, r.photo_id AS v FROM story_photo_roles r LEFT JOIN series_part_members pm ON pm.part_id = r.story_id AND pm.photo_id = r.photo_id WHERE r.role = 'key' ORDER BY r.story_id, COALESCE(pm.sort_order, 0), r.id")
+  const notes = new Map<number, Record<number, string>>()
+  for (const r of lib.db.prepare("SELECT story_id, photo_id, feature_note FROM story_photo_roles WHERE feature_note <> ''").all() as { story_id: number; photo_id: number; feature_note: string }[])
+    notes.set(r.story_id, { ...(notes.get(r.story_id) ?? {}), [r.photo_id]: r.feature_note })
+  const storySecondary = group("SELECT story_id AS s, node_id AS v FROM story_nodes WHERE role = 'secondary' ORDER BY id")
+  const storySupporting = group('SELECT story_id AS s, node_id AS v FROM story_nodes ORDER BY id')
   const secondary = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role = 'secondary' ORDER BY id")
   const featured = group('SELECT series_id AS s, photo_id AS v FROM series_featured ORDER BY series_id, position')
   const supporting = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role IN ('supporting', 'secondary') ORDER BY id")
@@ -118,7 +126,12 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
         brief: row.brief ?? '',
         kind: (row.kind === 'feature' ? 'feature' : 'part') as 'part' | 'feature',
         slug: row.slug ?? '',
-        keyPhotos: (keyMembers.get(row.id) ?? []).filter((p) => inSeries.has(p)),
+        keyPhotos: (keyMembers.get(row.id) ?? []).filter((p) => photos.includes(p)),
+        published: b(row.published),
+        slugFrozen: b(row.slug_frozen),
+        secondary: storySecondary.get(row.id) ?? [],
+        supporting: storySupporting.get(row.id) ?? [],
+        featureNotes: Object.fromEntries(Object.entries(notes.get(row.id) ?? {}).filter(([k]) => photos.includes(Number(k)))),
         coverPhotoId: chosen,
         cover: chosen ?? photos[0] ?? null,
         members: own.get(row.id) ?? [],
@@ -505,22 +518,33 @@ export function nextPartNo(lib: Library, sid: number): number {
   return Math.max(a, 1) + 1
 }
 
-const DEPTH_MSG = `Parts go at most ${PART_MAX_DEPTH} levels deep (Part › Sub-part › Sub-sub-part).`
+const DEPTH_MSG = `Stories go at most ${PART_MAX_DEPTH} levels deep (Collection › Story › Story › Story).`
 
-/** Make a new Part, at the top of its level. `parentId` null = top level. Refuses a fourth level. [test] */
-export function createPart(tx: Tx, lib: Library, sid: number, parentId: number | null, name = 'New part'): number {
+/** A Story's web name: lower-case words from its name, unique among its siblings ("-2", "-3"… when taken). */
+export function freeStorySlug(lib: Library, sid: number, parentId: number | null, want: string, exceptPart: number | null = null): string {
+  const base = slugify(want) || 'story'
+  const taken = new Set((lib.db.prepare('SELECT slug FROM series_parts WHERE series_id = ? AND parent_id IS ? AND deleted = 0 AND id IS NOT ?').all(sid, parentId, exceptPart) as { slug: string }[]).map((r) => r.slug))
+  if (!taken.has(base)) return base
+  for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`
+}
+
+/** Make a new Story, at the top of its level. `parentId` null = top level. Refuses a fourth level. Nothing is copied from the parent. [test] */
+export function createPart(tx: Tx, lib: Library, sid: number, parentId: number | null, name = 'New story'): number {
   liveSeries(lib, sid)
   if (parentId !== null) partRow(lib, sid, parentId)
   if (partDepth(lib, parentId) + 1 > PART_MAX_DEPTH) throw new Error(DEPTH_MSG)
   const sibs = siblings(lib, sid, parentId)
+  const label = name.trim() || 'New story'
   const id = tx.insert('series_parts', {
     series_id: sid,
     part_no: nextPartNo(lib, sid),
-    label: name.trim() || 'New part',
+    label,
     cover_photo_id: null,
     notes: '',
     parent_id: parentId,
-    sort_order: 1
+    sort_order: 1,
+    slug: freeStorySlug(lib, sid, parentId, label),
+    published: 0
   })
   sibs.forEach((p, i) => tx.set('series_parts', p, 'sort_order', i + 2))
   tx.touchedTables.add('series')
@@ -530,7 +554,7 @@ export function createPart(tx: Tx, lib: Library, sid: number, parentId: number |
 export interface PartPatch {
   name?: string
   brief?: string
-  kind?: 'part' | 'feature'
+  kind?: 'part' | 'feature' | 'story'
   slug?: string
   summary?: string
   writeup?: string
@@ -540,34 +564,45 @@ export interface PartPatch {
   primaryNodeId?: number | null
 }
 
-/** Change a Part's name, texts, cover or Primary Facet. */
+/**
+ * Change a Story's name, texts, cover, slug or Primary Facet. The slug follows the name until the Story is first
+ * live (then it is frozen and a manual change is kept for redirects). The Primary Facet may be any keyword in any
+ * Facet (0.9: the 0.7 rule tying it to the Collection's Primary is gone). [test]
+ */
 export function updatePart(tx: Tx, lib: Library, sid: number, partId: number, patch: PartPatch): void {
-  partRow(lib, sid, partId)
+  const row = partRow(lib, sid, partId)
+  const cur = lib.db.prepare('SELECT kind, slug, label, slug_frozen FROM series_parts WHERE id = ?').get(partId) as { kind: string; slug: string; label: string; slug_frozen: number }
+  const kind = patch.kind === undefined ? (cur.kind === 'feature' ? 'feature' : 'part') : patch.kind === 'feature' ? 'feature' : 'part'
+  let slug = cur.slug
   if (patch.name !== undefined) {
     const n = patch.name.trim()
-    if (!n) throw new Error('A part needs a name.')
+    if (!n) throw new Error('A Story needs a name.')
     tx.set('series_parts', partId, 'label', n)
+    // The slug follows the name while it is still the automatic one and the Story has never been live.
+    if (!cur.slug_frozen && patch.slug === undefined && (!cur.slug || cur.slug === slugify(cur.label) || /-\d+$/.test(cur.slug) && cur.slug.replace(/-\d+$/, '') === slugify(cur.label)))
+      slug = slugify(n)
+  }
+  if (patch.slug !== undefined) slug = slugify(patch.slug)
+  if (patch.slug !== undefined || patch.name !== undefined || patch.kind !== undefined) {
+    if (!slug) slug = slugify(patch.name ?? cur.label) || 'story'
+    slug = kind === 'feature' ? freeFeatureSlug(lib, slug, partId) : freeStorySlug(lib, sid, row.parent_id, slug, partId)
+    if (slug !== cur.slug && cur.slug_frozen && cur.slug)
+      tx.insert('name_history', { kind: 'story_slug', row_id: partId, old_name: cur.slug, new_name: slug, at: nowIso() })
+    tx.set('series_parts', partId, 'kind', kind)
+    tx.set('series_parts', partId, 'slug', slug)
   }
   if (patch.summary !== undefined) tx.set('series_parts', partId, 'summary', patch.summary.trim())
   if (patch.writeup !== undefined) tx.set('series_parts', partId, 'writeup', patch.writeup)
   if (patch.dateLabel !== undefined) tx.set('series_parts', partId, 'date_label', patch.dateLabel.trim())
   if (patch.notes !== undefined) tx.set('series_parts', partId, 'notes', patch.notes)
   if (patch.brief !== undefined) tx.set('series_parts', partId, 'brief', patch.brief)
-  if (patch.kind !== undefined || patch.slug !== undefined) {
-    const cur = lib.db.prepare('SELECT kind, slug, label FROM series_parts WHERE id = ?').get(partId) as { kind: string; slug: string; label: string }
-    const kind = patch.kind ?? (cur.kind as 'part' | 'feature')
-    let slug = patch.slug !== undefined ? slugify(patch.slug) : cur.slug
-    if (kind === 'feature') {
-      if (!slug) slug = slugify(patch.name ?? cur.label)
-      slug = freeFeatureSlug(lib, slug, partId)
-    }
-    tx.set('series_parts', partId, 'kind', kind)
-    tx.set('series_parts', partId, 'slug', kind === 'feature' ? slug : cur.slug)
-  }
   if (patch.primaryNodeId !== undefined) {
     if (patch.primaryNodeId !== null) {
       const f = facetKeyOfNode(lib, patch.primaryNodeId)
-      if (!f || f.kind !== 'facet') throw new Error('A part\'s Primary Facet must come from one of the Facets.')
+      if (!f || f.kind !== 'facet') throw new Error("A Story's Primary Facet must come from one of the Facets.")
+      // The Primary cannot also be a Secondary of the same Story.
+      const r = lib.db.prepare('SELECT id FROM story_nodes WHERE story_id = ? AND node_id = ?').get(partId, patch.primaryNodeId) as { id: number } | undefined
+      if (r) tx.delete('story_nodes', r.id)
     }
     tx.set('series_parts', partId, 'primary_node_id', patch.primaryNodeId)
   }
@@ -577,11 +612,91 @@ export function updatePart(tx: Tx, lib: Library, sid: number, partId: number, pa
       const ok = lib.db
         .prepare(`SELECT 1 FROM series_part_members WHERE photo_id = ? AND part_id IN (${inside.join(',')})`)
         .get(patch.coverPhotoId)
-      if (!ok) throw new Error('The cover must be one of the part\'s photos.')
+      if (!ok) throw new Error("The cover must be one of the Story's photos (or its sub-Stories').")
     }
     tx.set('series_parts', partId, 'cover_photo_id', patch.coverPhotoId)
   }
   tx.touchedTables.add('series')
+}
+
+/** A Story's supporting keyword (any Facet), on or off. */
+export function setStorySupporting(tx: Tx, lib: Library, sid: number, partId: number, nodeId: number, on: boolean): void {
+  partRow(lib, sid, partId)
+  const row = lib.db.prepare('SELECT id FROM story_nodes WHERE story_id = ? AND node_id = ?').get(partId, nodeId) as { id: number } | undefined
+  if (on && !row) tx.insert('story_nodes', { story_id: partId, node_id: nodeId, role: 'supporting', domain: nodeDomain(lib, nodeId) })
+  else if (!on && row) tx.delete('story_nodes', row.id)
+  tx.touchedTables.add('series')
+}
+
+/** A Story's Secondary Facet (at most two, any Facet, not its Primary). [test] */
+export function setStorySecondary(tx: Tx, lib: Library, sid: number, partId: number, nodeId: number, on: boolean): void {
+  partRow(lib, sid, partId)
+  const row = lib.db.prepare('SELECT id, role FROM story_nodes WHERE story_id = ? AND node_id = ?').get(partId, nodeId) as { id: number; role: string } | undefined
+  if (on) {
+    const f = facetKeyOfNode(lib, nodeId)
+    if (!f || f.kind !== 'facet') throw new Error('A Secondary Facet must come from one of the Facets.')
+    const prim = (lib.db.prepare('SELECT primary_node_id AS p FROM series_parts WHERE id = ?').get(partId) as { p: number | null }).p
+    if (prim === nodeId) throw new Error('That keyword is already the Primary Facet of this Story.')
+    const n = (lib.db.prepare("SELECT COUNT(*) AS n FROM story_nodes WHERE story_id = ? AND role = 'secondary' AND node_id != ?").get(partId, nodeId) as { n: number }).n
+    if (n >= 2) throw new Error('A Story can have at most two Secondary Facets.')
+    if (row) tx.set('story_nodes', row.id, 'role', 'secondary')
+    else tx.insert('story_nodes', { story_id: partId, node_id: nodeId, role: 'secondary', domain: nodeDomain(lib, nodeId) })
+  } else if (row) tx.delete('story_nodes', row.id)
+  tx.touchedTables.add('series')
+}
+
+/**
+ * "Offer the parent's Facets" (spec §4, Overhaul 1 §6.3): copy the parent's Primary, Secondary and supporting
+ * keywords into the Story, only when the owner asks. The parent is the parent Story, or the Collection at the top.
+ * Returns how many were taken. [test]
+ */
+export function takeParentFacets(tx: Tx, lib: Library, sid: number, partId: number): number {
+  const row = partRow(lib, sid, partId)
+  let primary: number | null
+  let secondary: number[]
+  let supporting: number[]
+  if (row.parent_id !== null) {
+    primary = (lib.db.prepare('SELECT primary_node_id AS p FROM series_parts WHERE id = ?').get(row.parent_id) as { p: number | null }).p
+    secondary = (lib.db.prepare("SELECT node_id FROM story_nodes WHERE story_id = ? AND role = 'secondary' ORDER BY id").all(row.parent_id) as { node_id: number }[]).map((r) => r.node_id)
+    supporting = (lib.db.prepare("SELECT node_id FROM story_nodes WHERE story_id = ? AND role = 'supporting' ORDER BY id").all(row.parent_id) as { node_id: number }[]).map((r) => r.node_id)
+  } else {
+    primary = (lib.db.prepare('SELECT primary_node_id AS p FROM series WHERE id = ?').get(sid) as { p: number | null }).p
+    secondary = (lib.db.prepare("SELECT node_id FROM series_nodes WHERE series_id = ? AND role = 'secondary' ORDER BY id").all(sid) as { node_id: number }[]).map((r) => r.node_id)
+    supporting = (lib.db.prepare("SELECT node_id FROM series_nodes WHERE series_id = ? AND role = 'supporting' ORDER BY id").all(sid) as { node_id: number }[]).map((r) => r.node_id)
+  }
+  let n = 0
+  if (primary !== null) { updatePart(tx, lib, sid, partId, { primaryNodeId: primary }); n++ }
+  for (const id of secondary) { try { setStorySecondary(tx, lib, sid, partId, id, true); n++ } catch { /* already two */ } }
+  for (const id of supporting) if (id !== primary && !secondary.includes(id)) { setStorySupporting(tx, lib, sid, partId, id, true); n++ }
+  return n
+}
+
+/** True when the Collection is ticked for, or live on, at least one website (it is "published"). */
+export function collectionPublished(lib: Library, sid: number): boolean {
+  return !!lib.db.prepare("SELECT 1 FROM series_sites WHERE series_id = ? AND (ticked = 1 OR state = 'published')").get(sid)
+}
+
+/**
+ * Publish a Story, or not. Needs its Collection published (ticked for a website) [test]. A Story being published gets
+ * its first photo as cover when it has none (a published Story must have a cover, spec D1).
+ */
+export function setStoryPublished(tx: Tx, lib: Library, sid: number, partIds: number[], on: boolean): number {
+  let n = 0
+  for (const partId of partIds) {
+    partRow(lib, sid, partId)
+    if (on && !collectionPublished(lib, sid)) throw new Error('Publish the Collection first: tick it for a website (Collection tab › Websites). A Story is shown on the site inside its Collection.')
+    if (tx.set('series_parts', partId, 'published', on ? 1 : 0)) n++
+    if (on) {
+      const cov = (lib.db.prepare('SELECT cover_photo_id AS c FROM series_parts WHERE id = ?').get(partId) as { c: number | null }).c
+      if (cov === null) {
+        const inside = [partId, ...descendants(lib, partId)]
+        const first = lib.db.prepare(`SELECT photo_id FROM series_part_members WHERE part_id IN (${inside.join(',')}) ORDER BY part_id = ${partId} DESC, sort_order, id LIMIT 1`).get() as { photo_id: number } | undefined
+        if (first) tx.set('series_parts', partId, 'cover_photo_id', first.photo_id)
+      }
+    }
+  }
+  tx.touchedTables.add('series')
+  return n
 }
 
 /**
@@ -639,6 +754,11 @@ export function addToPart(tx: Tx, lib: Library, sid: number, partId: number, ids
   )
   const fresh = [...new Set(ids)].filter((id) => !have.has(id)).sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
   for (const id of fresh) tx.insert('series_part_members', { part_id: partId, photo_id: id, sort_order: ++pos })
+  // A Story always has a cover from its own photos once it has any (spec D1).
+  if (fresh.length) {
+    const cov = (lib.db.prepare('SELECT cover_photo_id AS c FROM series_parts WHERE id = ?').get(partId) as { c: number | null }).c
+    if (cov === null) tx.set('series_parts', partId, 'cover_photo_id', fresh[0])
+  }
   tx.touchedTables.add('series')
   return fresh.length
 }
@@ -654,15 +774,93 @@ export function freeFeatureSlug(lib: Library, want: string, exceptPart: number |
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`
 }
 
-/** Mark photos as key (important) in a Part, or not (0.8.0). Like a cover, but several can be key. [test] */
+/** Mark photos as key (important) in a Story, or not. Stored per Story (0.9: role "key"). [test] */
 export function setKeyPhotos(tx: Tx, lib: Library, sid: number, partId: number, ids: number[], on: boolean): number {
+  return setPhotoRole(tx, lib, sid, partId, ids, on ? 'key' : 'supporting')
+}
+
+export type PhotoRole = 'cover' | 'key' | 'supporting'
+
+/**
+ * Give photos a role in one Story (spec D7): Cover (one photo: the Story's cover), Key, or Supporting (the default).
+ * Roles belong to that Story only: they show and count nowhere else. Photos must be in the Story or its sub-Stories. [test]
+ */
+export function setPhotoRole(tx: Tx, lib: Library, sid: number, partId: number, ids: number[], role: PhotoRole): number {
   partRow(lib, sid, partId)
-  const want = new Set(ids)
+  const inside = new Set((lib.db.prepare(`SELECT photo_id FROM series_part_members WHERE part_id IN (${[partId, ...descendants(lib, partId)].join(',')})`).all() as { photo_id: number }[]).map((r) => r.photo_id))
+  const want = ids.filter((id) => inside.has(id))
+  if (role === 'cover') {
+    if (!want.length) throw new Error("The cover must be one of the Story's photos.")
+    tx.set('series_parts', partId, 'cover_photo_id', want[0])
+    tx.touchedTables.add('series')
+    return 1
+  }
   let n = 0
-  for (const r of lib.db.prepare('SELECT id, photo_id FROM series_part_members WHERE part_id = ?').all(partId) as { id: number; photo_id: number }[])
-    if (want.has(r.photo_id) && tx.set('series_part_members', r.id, 'is_key', on ? 1 : 0)) n++
+  const get = lib.db.prepare('SELECT id, role, feature_note FROM story_photo_roles WHERE story_id = ? AND photo_id = ?')
+  for (const pid of want) {
+    const r = get.get(partId, pid) as { id: number; role: string; feature_note: string } | undefined
+    if (role === 'key') {
+      if (!r) { tx.insert('story_photo_roles', { story_id: partId, photo_id: pid, role: 'key', feature_note: '' }); n++ }
+      else if (tx.set('story_photo_roles', r.id, 'role', 'key')) n++
+    } else if (r && r.role !== 'supporting') {
+      if (r.feature_note) tx.set('story_photo_roles', r.id, 'role', 'supporting')
+      else tx.delete('story_photo_roles', r.id)
+      n++
+    }
+  }
   tx.touchedTables.add('series')
   return n
+}
+
+/** A note on a photo for one Feature Story (spec D7). Kept with the Story, never on the photo. */
+export function setFeatureNote(tx: Tx, lib: Library, sid: number, partId: number, photoId: number, note: string): void {
+  partRow(lib, sid, partId)
+  const r = lib.db.prepare('SELECT id, role FROM story_photo_roles WHERE story_id = ? AND photo_id = ?').get(partId, photoId) as { id: number; role: string } | undefined
+  const t = note.trim()
+  if (r) {
+    if (!t && r.role === 'supporting') tx.delete('story_photo_roles', r.id)
+    else tx.set('story_photo_roles', r.id, 'feature_note', t)
+  } else if (t) tx.insert('story_photo_roles', { story_id: partId, photo_id: photoId, role: 'supporting', feature_note: t })
+  tx.touchedTables.add('series')
+}
+
+/** "Make a Story from these photos" (spec §4): a new top-level (or sub-) Story holding the photos. */
+export function storyFromPhotos(tx: Tx, lib: Library, sid: number, ids: number[], name: string, parentId: number | null = null): number {
+  const id = createPart(tx, lib, sid, parentId, name)
+  addToPart(tx, lib, sid, id, ids)
+  return id
+}
+
+/** Photos of a Collection carrying a keyword (or one below it). */
+export function collectionPhotosWithNode(lib: Library, sid: number, nodeId: number): number[] {
+  return (
+    lib.db
+      .prepare(
+        `SELECT DISTINCT m.photo_id, m.position FROM series_members m JOIN photo_nodes pn ON pn.photo_id = m.photo_id
+         WHERE m.series_id = ? AND pn.node_id IN (SELECT descendant FROM node_closure WHERE ancestor = ? UNION SELECT ?) ORDER BY m.position`
+      )
+      .all(sid, nodeId, nodeId) as { photo_id: number }[]
+  ).map((r) => r.photo_id)
+}
+
+/** "Make a Story from a keyword" (spec §4): its photos in this Collection, with the keyword as Primary Facet. [test] */
+export function storyFromKeyword(tx: Tx, lib: Library, sid: number, nodeId: number, parentId: number | null = null): number {
+  const n = lib.db.prepare('SELECT label FROM nodes WHERE id = ?').get(nodeId) as { label: string } | undefined
+  if (!n) throw new Error('That keyword no longer exists.')
+  const ids = collectionPhotosWithNode(lib, sid, nodeId)
+  if (!ids.length) throw new Error(`No photo in this Collection has "${n.label}".`)
+  const id = storyFromPhotos(tx, lib, sid, ids, n.label, parentId)
+  updatePart(tx, lib, sid, id, { primaryNodeId: nodeId })
+  return id
+}
+
+/** "Make a Story from a Working group" (spec §4): the group's photos that are already in the Collection. */
+export function storyFromGroup(tx: Tx, lib: Library, sid: number, groupId: number, parentId: number | null = null): number {
+  const g = lib.db.prepare('SELECT code, name FROM working_groups WHERE id = ?').get(groupId) as { code: string; name: string } | undefined
+  if (!g) throw new Error('That Working group no longer exists.')
+  const ids = (lib.db.prepare('SELECT g.photo_id FROM working_group_members g JOIN series_members m ON m.photo_id = g.photo_id AND m.series_id = ? WHERE g.group_id = ? ORDER BY m.position').all(sid, groupId) as { photo_id: number }[]).map((r) => r.photo_id)
+  if (!ids.length) throw new Error(`None of the photos in ${g.code} are in this Collection yet.`)
+  return storyFromPhotos(tx, lib, sid, ids, g.name || g.code, parentId)
 }
 
 /** Take photos out of one Part. They stay in the Series and in any other Part. [test] */

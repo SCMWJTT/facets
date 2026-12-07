@@ -191,7 +191,12 @@ export interface SeriesPart {
   brief: string // 0.8.0: private notes for writers
   kind: 'part' | 'feature' // 0.8.0: a Feature Part holds a long article (Feature Standard)
   slug: string // 0.8.0: a Feature Part's web name (the Feature tag)
-  keyPhotos: number[] // 0.8.0: photos marked as key (important) in this Part
+  keyPhotos: number[] // 0.8.0: photos marked as key (important) in this Part; 0.9: role "key" (story_photo_roles)
+  published: boolean // 0.9: the Story's own publish status (publishes only inside a published Collection)
+  slugFrozen: boolean // 0.9: the slug follows the name until the Story is first live on a site
+  secondary: number[] // 0.9: up to two Secondary Facets of the Story (any Facet)
+  supporting: number[] // 0.9: the Story's supporting keywords (includes the Secondary ones, as for Collections)
+  featureNotes: Record<number, string> // 0.9: per-Story notes on photos (Feature Stories), never on the photo itself
   coverPhotoId: number | null // the chosen cover, if still in the Part (or its sub-parts)
   cover: number | null // the cover shown: the chosen one, else the first photo (own, then sub-parts)
   members: number[] // its own photos (not its sub-parts'), in Part order
@@ -319,6 +324,15 @@ export interface DuplicateGroup {
 }
 export type DuplicateChoice = 'variant' | 'replace'
 
+/** House style for writers (0.9, Settings › Editorial). */
+export interface HouseStyle {
+  language: string // spelling, e.g. en-GB
+  tone: string
+  avoid: string // words to avoid, comma separated
+  lengths: string // preferred lengths, free text
+  example: string // an example paragraph in the owner's voice
+}
+
 export interface Settings {
   creator: string
   copyright: string
@@ -332,6 +346,7 @@ export interface Settings {
   defaultTimeZone: string
   suggestDistanceM: number
   editorialFolder: string // 0.8.0: where editorial requests are written ('' = Documents\\Facets Editorial)
+  houseStyle: HouseStyle // 0.9: sent with every editorial request as `style` (Editorial Exchange 1.2)
   tiles: {
     street: { url: string; attribution: string }
     satellite: { url: string; attribution: string }

@@ -612,6 +612,40 @@ export const MIGRATIONS: string[] = [
     at TEXT NOT NULL,
     UNIQUE (obj_kind, obj_id, field)
   );
+  `,
+  // ---- 7 (0.9.0): Collections and Stories (Facets_0.9_Spec.md). Words only change in the interface: a Series row is a
+  //   Collection, a series_parts row is a Story. Stories gain their own publish status, frozen slug, Secondary Facets and
+  //   supporting keywords; photo roles per Story (key / supporting; the cover stays series_parts.cover_photo_id) with a
+  //   Feature note; Feature articles stored in the library. Adds only; Library.migrate runs migrateV7 once.
+  `
+  ALTER TABLE series_parts ADD COLUMN published INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE series_parts ADD COLUMN slug_frozen INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE story_nodes (
+    id INTEGER PRIMARY KEY,
+    story_id INTEGER NOT NULL,                   -- series_parts.id
+    node_id INTEGER NOT NULL,
+    role TEXT NOT NULL DEFAULT 'supporting',     -- secondary | supporting
+    domain TEXT NOT NULL DEFAULT 'public',
+    UNIQUE (story_id, node_id)
+  );
+  CREATE TABLE story_photo_roles (
+    id INTEGER PRIMARY KEY,
+    story_id INTEGER NOT NULL,                   -- series_parts.id
+    photo_id INTEGER NOT NULL,
+    role TEXT NOT NULL DEFAULT 'supporting',     -- key | supporting (the Cover role is series_parts.cover_photo_id)
+    feature_note TEXT NOT NULL DEFAULT '',
+    UNIQUE (story_id, photo_id)
+  );
+  CREATE INDEX story_photo_roles_photo ON story_photo_roles(photo_id);
+  CREATE TABLE feature_articles (
+    id INTEGER PRIMARY KEY,
+    story_id INTEGER NOT NULL UNIQUE,            -- series_parts.id of the Feature Story
+    slug TEXT NOT NULL,
+    imported_at TEXT NOT NULL,
+    request_id TEXT,
+    words INTEGER NOT NULL DEFAULT 0,
+    problems TEXT NOT NULL DEFAULT '[]'          -- JSON list of plain-language problems found by the import checks
+  );
   `
 ]
 
