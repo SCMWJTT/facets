@@ -5,41 +5,51 @@ import fs from 'fs'
 import path from 'path'
 import sharp from 'sharp'
 import type { Library } from '../../db/library'
-import type { PhotoRow, Series, TNode, Tree } from '@shared/types'
+import type { HouseStyle, PhotoRow, Series, TNode, Tree } from '@shared/types'
 import { readNodes, readPhotos, readTrees } from '../catalog'
 import { readSeriesFull } from '../series'
 import { zipFolder } from './zip'
 
-export type RequestType = 'identify' | 'photos' | 'part' | 'series' | 'album' | 'feature'
+// Standards travel with every request (spec §6.3), taken from the docs folder at build time so they match the app.
+import editorialStandard from '../../../../docs/Editorial_Exchange_Standard.md?raw'
+import featureStandard from '../../../../docs/Feature_Standard.md?raw'
+
+export const STANDARD_VERSION = '1.2'
+
+export type RequestType = 'identify' | 'photos' | 'collection' | 'story' | 'album'
+/** 0.8 names, still accepted (standard 1.2 §3). */
+export type AnyRequestType = RequestType | 'series' | 'part' | 'feature'
+const LEGACY_TYPES: Record<string, RequestType> = { series: 'collection', part: 'story', feature: 'story' }
+export const normaliseType = (t: string): RequestType => (LEGACY_TYPES[t] ?? t) as RequestType
 
 export const REQUEST_TYPES: Record<RequestType, string> = {
   identify: 'Identify (what is in each photo; no text)',
   photos: 'Photos (titles, captions, alt text, keywords)',
-  part: 'Story (summary, write-up and its photos)',
-  series: 'Collection (summary, narrative, every Story and photo)',
-  album: 'Album intros (keyword descriptions)',
-  feature: 'Feature (a long article, as a Feature package)'
+  story: 'Story (summary, write-up and its photos; the article for a Feature Story)',
+  collection: 'Collection (everything: its text, every Story, Feature articles, Album intros and photos)',
+  album: 'Album intros (keyword descriptions)'
 }
 
-/** Fields a request can ask for (standard 5.1). */
+/** Fields a request can ask for (standard 1.2 §5.1). */
 export const ALL_FIELDS = [
   'photo.title', 'photo.caption', 'photo.alt', 'photo.note', 'photo.keywords', 'photo.identity',
-  'part.summary', 'part.writeup', 'series.title', 'series.summary', 'series.narrative', 'node.description', 'feature'
+  'story.summary', 'story.writeup', 'collection.title', 'collection.summary', 'collection.narrative', 'node.description', 'feature'
 ] as const
 export type Field = (typeof ALL_FIELDS)[number]
+const LEGACY_FIELDS: Record<string, Field> = { 'part.summary': 'story.summary', 'part.writeup': 'story.writeup', 'series.title': 'collection.title', 'series.summary': 'collection.summary', 'series.narrative': 'collection.narrative' }
+export const normaliseField = (f: string): string => LEGACY_FIELDS[f] ?? f
 
 const PHOTO_TEXT: Field[] = ['photo.title', 'photo.caption', 'photo.alt', 'photo.keywords']
 export const DEFAULT_FIELDS: Record<RequestType, Field[]> = {
   identify: ['photo.identity'],
   photos: PHOTO_TEXT,
-  part: ['part.summary', 'part.writeup', ...PHOTO_TEXT],
-  series: ['series.summary', 'series.narrative', 'part.summary', 'part.writeup', ...PHOTO_TEXT],
-  album: ['node.description'],
-  feature: ['feature', 'part.summary']
+  story: ['story.summary', 'story.writeup', 'feature', ...PHOTO_TEXT],
+  collection: ['collection.title', 'collection.summary', 'collection.narrative', 'story.summary', 'story.writeup', 'feature', 'node.description', ...PHOTO_TEXT],
+  album: ['node.description']
 }
 
 export interface RequestSpec {
-  type: RequestType
+  type: AnyRequestType
   photoIds?: number[]
   seriesId?: number | null
   partId?: number | null
@@ -62,11 +72,14 @@ export interface RequestSpec {
 export const DEFAULT_IMAGES = { longEdge: 1568, quality: 70 }
 
 export interface Plan {
+  type: RequestType
+  fields: string[]
   title: string
   photos: PhotoRow[]
   excluded: { id: number; label: string; reason: string }[]
   series: Series | null
-  targets: number[] // Part ids to write
+  targets: number[] // Story ids to write
+  features: number[] // Feature Story ids whose article is asked for
   nodes: TNode[]
   unconfirmed: number // photos without a confirmed identity
   marked: number // photos with a marked area
@@ -81,49 +94,71 @@ function branch(s: Series, partId: number): number[] {
   return out
 }
 
-/** Work out what a request covers, without writing anything. [test] */
+/**
+ * Album intros a Collection request asks for (spec §6.2): the Facet keywords that are Primary or Secondary on the
+ * Collection or its Stories and have no intro yet (not Private, not Subject › Unsorted).
+ */
+export function introNodes(lib: Library, s: Series): TNode[] {
+  const want = new Set<number>([s.primaryNodeId, ...s.secondary, ...s.parts.flatMap((p) => [p.primaryNodeId, ...p.secondary])].filter((x): x is number => x !== null))
+  const nodes = readNodes(lib)
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const priv = (id: number): boolean => { let n = byId.get(id); while (n) { if (n.domain === 'private') return true; n = n.parentId !== null ? byId.get(n.parentId) : undefined } return false }
+  return [...want].map((id) => byId.get(id)).filter((n): n is TNode => !!n && !n.retired && !n.description.trim() && !priv(n.id) && n.label.toLowerCase() !== 'unsorted')
+}
+
+/** Work out what a request covers, without writing anything. Old type and field names are accepted. [test] */
 export function planRequest(lib: Library, spec: RequestSpec): Plan {
-  const bad = (spec.fields ?? []).filter((f) => !(ALL_FIELDS as readonly string[]).includes(f))
+  const type = normaliseType(spec.type)
+  if (!(type in REQUEST_TYPES)) throw new Error(`Unknown request type "${spec.type}".`)
+  const fields = [...new Set((spec.fields ?? []).map(normaliseField))]
+  const bad = fields.filter((f) => !(ALL_FIELDS as readonly string[]).includes(f))
   if (bad.length) throw new Error(`Unknown field${bad.length === 1 ? '' : 's'}: ${bad.join(', ')}. Fields are ${ALL_FIELDS.join(', ')}.`)
   const all = new Map(readPhotos(lib).map((p) => [p.id, p]))
   let ids: number[] = []
   let series: Series | null = null
   let targets: number[] = []
+  let features: number[] = []
   let nodes: TNode[] = []
   let title = ''
-  if (spec.type === 'identify' || spec.type === 'photos') {
+  if (type === 'identify' || type === 'photos') {
     ids = spec.photoIds ?? []
     title = `${ids.length} photo${ids.length === 1 ? '' : 's'}`
-  } else if (spec.type === 'part' || spec.type === 'feature' || spec.type === 'series') {
+  } else if (type === 'story' || type === 'collection') {
     series = readSeriesFull(lib, spec.seriesId ? [spec.seriesId] : []).at(0) ?? null
     if (!series) throw new Error('Choose a Collection first.')
-    if (spec.type === 'series') {
+    if (type === 'collection') {
       ids = series.members
       targets = series.parts.map((p) => p.id)
       title = series.title
+      if (fields.includes('node.description')) nodes = introNodes(lib, series)
     } else {
       const part = series.parts.find((p) => p.id === spec.partId)
       if (!part) throw new Error('Choose a Story first.')
-      if (spec.type === 'feature' && part.kind !== 'feature') throw new Error(`"${part.name}" is not a Feature Story. Mark it as a Feature first (Story editor).`)
+      if (spec.type === 'feature' && part.kind !== 'feature') throw new Error(`"${part.name}" is not a Feature Story. Mark it as a Feature first (Collection tab).`)
       targets = branch(series, part.id)
       const inBranch = new Set(targets.flatMap((id) => series!.parts.find((x) => x.id === id)?.members ?? []))
       ids = series.members.filter((m) => inBranch.has(m))
       title = `${series.title} › ${part.name}`
     }
-  } else if (spec.type === 'album') {
+    if (fields.includes('feature')) features = targets.filter((id) => series!.parts.find((x) => x.id === id)?.kind === 'feature')
+  } else if (type === 'album') {
     const byId = new Map(readNodes(lib).map((n) => [n.id, n]))
     nodes = (spec.nodeIds ?? []).map((id) => byId.get(id)).filter((n): n is TNode => !!n)
     if (!nodes.length) throw new Error('Choose one or more keywords first.')
+    title = nodes.map((n) => n.label).join(', ')
+  }
+  // Album intros come with up to 12 of the best-rated photos of each keyword.
+  if (nodes.length) {
     const desc = lib.db.prepare('SELECT descendant FROM node_closure WHERE ancestor = ?')
-    const pick = new Set<number>()
+    const pick = new Set<number>(ids)
     for (const n of nodes) {
       const under = new Set((desc.all(n.id) as { descendant: number }[]).map((r) => r.descendant))
       under.add(n.id)
-      const best = [...all.values()].filter((p) => p.nodes.some((x) => under.has(x))).sort((a, b) => b.rating - a.rating || (a.captured ?? '').localeCompare(b.captured ?? '')).slice(0, 12)
+      const pool = type === 'album' ? [...all.values()] : ids.map((id) => all.get(id)).filter((p): p is PhotoRow => !!p)
+      const best = pool.filter((p) => p.nodes.some((x) => under.has(x))).sort((a, b) => b.rating - a.rating || (a.captured ?? '').localeCompare(b.captured ?? '')).slice(0, 12)
       for (const p of best) pick.add(p.id)
     }
     ids = [...pick]
-    title = nodes.map((n) => n.label).join(', ')
   }
   const photos: PhotoRow[] = []
   const excluded: Plan['excluded'] = []
@@ -137,11 +172,14 @@ export function planRequest(lib: Library, spec: RequestSpec): Plan {
     else photos.push(p)
   }
   return {
+    type,
+    fields,
     title,
     photos,
     excluded,
     series,
     targets,
+    features,
     nodes,
     unconfirmed: photos.filter((p) => !p.identity.some((x) => x.status === 'confirmed')).length,
     marked: photos.filter((p) => p.identity.some((x) => x.box)).length
@@ -238,6 +276,7 @@ export interface Written {
   photos: number
   excluded: Plan['excluded']
   bytes: number
+  instruction: string
 }
 
 const round = (v: number | null, d: number): number | null => (v === null ? null : Math.round(v * 10 ** d) / 10 ** d)
@@ -250,11 +289,11 @@ export async function writeRequest(
   lib: Library,
   spec: RequestSpec,
   root: string,
-  app: { version: string; owner: { name: string; creator: string; copyright: string }; library: string },
+  app: { version: string; owner: { name: string; creator: string; copyright: string }; library: string; style?: HouseStyle },
   progress: (done: number, total: number) => void = () => {}
 ): Promise<Written> {
   const plan = planRequest(lib, spec)
-  if (!plan.photos.length && spec.type !== 'album') throw new Error('None of these photos can be sent (Private, Internal or missing files).')
+  if (!plan.photos.length && plan.type !== 'album') throw new Error('None of these photos can be sent (Private, Internal or missing files).')
   const longEdge = Math.max(512, Math.min(4096, Math.round(spec.longEdge || DEFAULT_IMAGES.longEdge)))
   const quality = Math.max(40, Math.min(95, Math.round(spec.quality || DEFAULT_IMAGES.quality)))
   const requestId = nextRequestId(lib)
@@ -280,7 +319,8 @@ export async function writeRequest(
   }
   const pub = (id: number | null): string | null => (id !== null && nodeById.get(id) && !isPrivate(id) ? nodeById.get(id)!.publicId : null)
   const allSeries = readSeriesFull(lib)
-  const featureSlugs = new Map((lib.db.prepare('SELECT id, slug FROM features').all() as { id: number; slug: string }[]).map((r) => [r.id, r.slug]))
+  const ser = plan.series
+  const storyRef = (id: number): string => `p${ser!.parts.find((x) => x.id === id)?.no}`
 
   // Images.
   const photosOut: Record<string, unknown>[] = []
@@ -314,7 +354,7 @@ export async function writeRequest(
     const placeTree = trees.find((t) => t.key === 'place')
     const locTree = trees.find((t) => t.kind === 'location')
     const locNode = p.nodes.find((id) => nodeById.get(id)?.treeId === locTree?.id)
-    const partLabel = plan.series ? plan.series.parts.filter((x) => x.members.includes(p.id)).map((x) => x.name).join(', ') : ''
+    const partLabel = ser ? ser.parts.filter((x) => x.members.includes(p.id)).map((x) => x.name).join(', ') : ''
     sheetItems.push({ ref, label: partLabel || p.title, data: img.data })
     photosOut.push({
       ref,
@@ -333,54 +373,70 @@ export async function writeRequest(
       keywords: p.nodes.filter((id) => !p.privateNodes.includes(id) && !isPrivate(id) && nodeById.get(id)?.treeId !== locTree?.id).map((id) => nodeById.get(id)!.publicId),
       current: { title: p.title, caption: p.caption, alt: p.alt, note: p.note },
       brief: p.brief,
-      series: inSeries.map((s) => ({
+      // 1.2: the Collections and Stories the photo is in, with its role and Feature note in each Story (roles belong to the Story).
+      collections: inSeries.map((s) => ({
         id: s.publicId,
-        parts: s.parts.filter((x) => x.members.includes(p.id)).map((x) => `p${x.no}`),
-        key: s.parts.filter((x) => x.keyPhotos.includes(p.id)).map((x) => `p${x.no}`)
-      })),
-      features: p.features.map((f) => featureSlugs.get(f)).filter(Boolean)
+        stories: s.parts.filter((x) => x.members.includes(p.id)).map((x) => `p${x.no}`),
+        key: s.parts.filter((x) => x.keyPhotos.includes(p.id)).map((x) => `p${x.no}`),
+        roles: Object.fromEntries(s.parts.filter((x) => x.kind === 'feature' && (x.members.includes(p.id) || x.keyPhotos.includes(p.id))).map((x) => [`p${x.no}`, x.cover === p.id ? 'cover' : x.keyPhotos.includes(p.id) ? 'key' : 'supporting'])),
+        featureNotes: Object.fromEntries(s.parts.filter((x) => x.featureNotes[p.id]).map((x) => [`p${x.no}`, x.featureNotes[p.id]]))
+      }))
     })
     progress(++done, plan.photos.length)
   }
   const sheetFiles = spec.sheets && sheetItems.length > 1 ? (fs.mkdirSync(path.join(folder, 'sheets'), { recursive: true }), await sheets(sheetItems, path.join(folder, 'sheets'))) : []
 
-  // Series and Parts (the whole tree, targets marked).
+  // The Collection and its Stories (the whole tree, targets marked). Each Story carries its own Facets (1.2).
   const refById = new Map(plan.photos.map((p) => [p.id, refOf(p)]))
-  const seriesOut = plan.series
-    ? [{
-        id: plan.series.publicId,
-        label: `COL-${Number(plan.series.publicId.replace(/\D/g, ''))}: ${plan.series.shortName}`,
-        title: plan.series.title,
-        summary: plan.series.summary,
-        narrative: plan.series.narrative,
-        brief: plan.series.brief,
-        primary: pub(plan.series.primaryNodeId),
-        parts: plan.series.parts.map((x) => ({
+  const pubs = (ids: number[]): string[] => ids.map((x) => pub(x)).filter((x): x is string => !!x)
+  const collectionOut = ser
+    ? {
+        id: ser.publicId,
+        label: `COL-${Number(ser.publicId.replace(/\D/g, ''))}: ${ser.shortName}`,
+        title: ser.title,
+        summary: ser.summary,
+        narrative: ser.narrative,
+        brief: ser.brief,
+        primary: pub(ser.primaryNodeId),
+        secondary: pubs(ser.secondary),
+        keywords: pubs(ser.supporting.filter((x) => !ser.secondary.includes(x))),
+        ...(plan.type === 'collection' ? { target: true } : {}),
+        stories: ser.parts.map((x) => ({
           id: `p${x.no}`,
-          parent: x.parentId !== null ? `p${plan.series!.parts.find((y) => y.id === x.parentId)?.no}` : null,
+          parent: x.parentId !== null ? storyRef(x.parentId) : null,
           depth: x.depth,
           order: x.order,
           name: x.name,
-          kind: x.kind,
-          ...(x.kind === 'feature' ? { slug: x.slug } : {}),
+          kind: x.kind === 'feature' ? 'feature' : 'story',
+          slug: x.slug,
+          published: x.published,
+          primary: pub(x.primaryNodeId),
+          secondary: pubs(x.secondary),
+          keywords: pubs(x.supporting.filter((y) => !x.secondary.includes(y))),
           summary: x.summary,
           writeup: x.writeup,
           brief: x.brief,
           members: x.members.map((m) => refById.get(m)).filter(Boolean),
           key: x.keyPhotos.map((m) => refById.get(m)).filter(Boolean),
           cover: x.cover !== null ? refById.get(x.cover) ?? null : null,
+          ...(x.kind === 'feature'
+            ? {
+                roles: Object.fromEntries(storyPhotos(ser, x.id).map((m) => [refById.get(m), m === x.cover ? 'cover' : x.keyPhotos.includes(m) ? 'key' : 'supporting']).filter(([r]) => r)),
+                featureNotes: Object.fromEntries(Object.entries(x.featureNotes).map(([m, n]) => [refById.get(Number(m)), n]).filter(([r]) => r))
+              }
+            : {}),
           ...(plan.targets.includes(x.id) ? { target: true } : {})
         })),
-        notInPart: plan.series.members.filter((m, i) => !(plan.series!.memberParts[i] ?? []).length).map((m) => refById.get(m)).filter(Boolean)
-      }]
-    : []
+        notInStory: ser.members.filter((m, i) => !(ser.memberParts[i] ?? []).length).map((m) => refById.get(m)).filter(Boolean)
+      }
+    : null
 
   // Vocabulary: Facet keywords (Public and Internal only).
   const facetTrees = trees.filter((t) => t.kind === 'facet' && !t.archived)
   const facetIds = new Set(facetTrees.map((t) => t.id))
   const used = new Set<number>([
     ...plan.photos.flatMap((p) => p.nodes),
-    ...(plan.series ? [plan.series.primaryNodeId, ...plan.series.supporting, ...plan.series.parts.map((x) => x.primaryNodeId)] : []),
+    ...(ser ? [ser.primaryNodeId, ...ser.supporting, ...ser.parts.flatMap((x) => [x.primaryNodeId, ...x.supporting])] : []),
     ...plan.nodes.map((n) => n.id)
   ].filter((x): x is number => x !== null))
   const topOf = (id: number): number => { let n = nodeById.get(id)!; while (n.parentId !== null && nodeById.get(n.parentId)) n = nodeById.get(n.parentId)!; return n.id }
@@ -394,27 +450,50 @@ export async function writeRequest(
     scope: spec.vocab === 'all' ? 'all Facet keywords (Public and Internal)' : 'the branches these photos and Collections use, plus the top two levels of every Facet'
   }
 
-  const featurePart = spec.type === 'feature' && plan.series ? plan.series.parts.find((x) => x.id === spec.partId) : undefined
+  // Feature articles asked for: one entry per Feature Story.
+  const featuresOut = ser
+    ? plan.features.map((id) => {
+        const x = ser.parts.find((y) => y.id === id)!
+        const photos = storyPhotos(ser, id)
+        return {
+          slug: x.slug,
+          title: x.name,
+          collection: ser.publicId,
+          story: `p${x.no}`,
+          brief: [x.brief, spec.brief].filter(Boolean).join('\n\n'),
+          length: spec.length || '1200-3000',
+          illustrations: spec.illustrations ?? [],
+          media: [],
+          photos: photos.map((m) => refById.get(m)).filter(Boolean),
+          key: x.keyPhotos.map((m) => refById.get(m)).filter(Boolean),
+          cover: x.cover !== null ? refById.get(x.cover) ?? null : null,
+          nodes: [x.primaryNodeId, ...x.secondary].map((y) => pub(y)).filter(Boolean),
+          article: !!lib.db.prepare('SELECT 1 FROM feature_articles WHERE story_id = ?').get(id)
+        }
+      })
+    : []
+  const hs = app.style ?? { language: 'en-GB', tone: '', avoid: '', lengths: '', example: '' }
   const now = new Date()
   const request = {
     format: 'facets-editorial-request/1',
-    standard: '1.1',
+    standard: STANDARD_VERSION,
     requestId,
-    type: spec.type,
+    type: plan.type,
     title: plan.title,
     createdAt: now.toISOString(),
     app: { name: 'Facets', version: app.version },
     library: app.library,
     owner: app.owner,
-    fields: spec.fields,
+    fields: plan.fields,
     images: { longEdge, quality, marked: spec.marked, sheets: sheetFiles },
-    style: { language: spec.language || 'en-GB', house: 'default', notes: spec.style ?? '' },
+    style: { language: spec.language || hs.language || 'en-GB', tone: hs.tone, avoid: hs.avoid, lengths: hs.lengths, example: hs.example, notes: spec.style ?? '' },
     brief: spec.brief,
-    series: seriesOut,
+    collection: collectionOut,
     photos: photosOut,
     vocabulary,
     nodes: plan.nodes.map((n) => ({
       id: n.publicId,
+      tree: treeById.get(n.treeId)?.key ?? '',
       path: pathOf(n.id),
       label: n.label,
       aliases: n.aliases,
@@ -422,35 +501,41 @@ export async function writeRequest(
       brief: n.brief,
       photos: plan.photos.filter((p) => p.nodes.some((x) => x === n.id || pathOf(x).startsWith(pathOf(n.id)))).slice(0, 12).map(refOf)
     })),
-    feature: featurePart && plan.series
-      ? {
-          slug: featurePart.slug,
-          title: featurePart.name,
-          brief: [featurePart.brief, spec.brief].filter(Boolean).join('\n\n'),
-          length: spec.length || '1200-3000',
-          illustrations: spec.illustrations ?? [],
-          media: [],
-          photos: plan.photos.map(refOf),
-          key: featurePart.keyPhotos.map((m) => refById.get(m)).filter(Boolean),
-          series: [plan.series.publicId],
-          part: `p${featurePart.no}`,
-          nodes: [featurePart.primaryNodeId, plan.series.primaryNodeId].map((x) => pub(x)).filter(Boolean)
-        }
-      : null,
+    features: featuresOut,
+    feature: featuresOut[0] ?? null,
     excluded: plan.excluded.map((x) => ({ photo: x.label, reason: x.reason }))
   }
   fs.writeFileSync(path.join(folder, 'request.json'), JSON.stringify(request, null, 2))
-  fs.writeFileSync(path.join(folder, 'REQUEST.md'), requestMd(request as unknown as RequestJson, plan))
-  fs.writeFileSync(path.join(folder, 'response', 'PUT-THE-RESPONSE-HERE.txt'), 'The writer puts response.json here (or `photos.csv` and `parts.csv`). For a Feature: response/feature/<slug>/.\n')
+  fs.writeFileSync(path.join(folder, 'REQUEST.md'), requestMd(request as unknown as RequestJson, plan, path.basename(folder)))
+  // The standards travel with the request (spec §6.3).
+  fs.mkdirSync(path.join(folder, 'standards'), { recursive: true })
+  fs.writeFileSync(path.join(folder, 'standards', 'Editorial_Exchange_Standard.md'), editorialStandard)
+  fs.writeFileSync(path.join(folder, 'standards', 'Feature_Standard.md'), featureStandard)
+  fs.writeFileSync(path.join(folder, 'response', 'PUT-THE-RESPONSE-HERE.txt'), 'The writer puts response.json here (or photos.csv and stories.csv). Feature articles go in response/feature/<slug>/.\n')
   const zip = `${folder}.zip`
   zipFolder(folder, zip, (rel) => rel.startsWith('response/'))
   const row = Number(
     lib.db
       .prepare('INSERT INTO editorial_requests (request_id, type, status, folder, title, spec, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(requestId, spec.type, 'open', folder, plan.title, JSON.stringify({ ...spec, longEdge, quality, photoIds: plan.photos.map((p) => p.id) }), now.toISOString()).lastInsertRowid
+      .run(requestId, plan.type, 'open', folder, plan.title, JSON.stringify({ ...spec, type: plan.type, fields: plan.fields, longEdge, quality, photoIds: plan.photos.map((p) => p.id), nodeIds: plan.nodes.map((n) => n.id), targets: plan.targets, features: plan.features }), now.toISOString()).lastInsertRowid
   )
-  lib.log(`Editorial request ${requestId} (${spec.type}, ${plan.photos.length} photos) written to ${folder}`)
-  return { requestId, row, folder, zip, photos: plan.photos.length, excluded: plan.excluded, bytes }
+  lib.log(`Editorial request ${requestId} (${plan.type}, ${plan.photos.length} photos) written to ${folder}`)
+  return { requestId, row, folder, zip, photos: plan.photos.length, excluded: plan.excluded, bytes, instruction: instructionFor(requestId, path.basename(folder)) }
+}
+
+/** A Story's photos with its sub-Stories' (each once), own first. */
+function storyPhotos(s: Series, id: number): number[] {
+  const out: number[] = []
+  for (const pid of branch(s, id)) for (const m of s.parts.find((x) => x.id === pid)?.members ?? []) if (!out.includes(m)) out.push(m)
+  return out
+}
+
+/**
+ * The instruction to paste into a Claude session that has the editorial folder added (spec §6.4). The zip is still
+ * made for anyone who prefers attaching.
+ */
+export function instructionFor(requestId: string, folderName: string): string {
+  return `Complete editorial request ${requestId} in the folder ${folderName} of this folder, following its REQUEST.md and the standards in its standards folder. Write your answer into its response folder.`
 }
 
 interface RequestJson {
@@ -460,31 +545,38 @@ interface RequestJson {
   fields: string[]
   brief: string
   images: { longEdge: number; quality: number; marked: boolean; sheets: string[] }
-  photos: { ref: string; marked?: string; identity: { mark: number; name: string; status: string; box?: number[] }[]; brief: string; series: { parts: string[]; key: string[] }[] }[]
-  series: { title: string; brief: string; parts: { id: string; name: string; depth: number; kind: string; target?: boolean; brief: string; members: string[] }[] }[]
+  style: { language: string; tone: string; avoid: string; lengths: string; example: string; notes: string }
+  photos: { ref: string; marked?: string; identity: { mark: number; name: string; status: string; box?: number[] }[]; brief: string; collections: { stories: string[]; key: string[] }[] }[]
+  collection: { title: string; brief: string; target?: boolean; stories: { id: string; name: string; depth: number; kind: string; target?: boolean; brief: string; members: string[]; primary: string | null }[] } | null
   nodes: { path: string }[]
-  feature: { slug: string; title: string; length: string } | null
+  features: { slug: string; title: string; length: string; story: string; article: boolean }[]
 }
 
 /** REQUEST.md: the brief in plain words, readable by any writer (standard 4.3). */
-function requestMd(r: RequestJson, plan: Plan): string {
+function requestMd(r: RequestJson, plan: Plan, folderName: string): string {
   const L: string[] = []
   L.push(`# Editorial request ${r.requestId}: ${r.title}`, '')
   L.push(`**Type:** ${r.type} (${REQUEST_TYPES[r.type]}). **Fields to fill:** ${r.fields.map((f) => `\`${f}\``).join(', ')}.`, '')
-  L.push('Follow the **Facets Editorial Exchange Standard 1.1**. Everything you need is in `request.json`; this page sums it up.', '')
-  if (r.brief.trim()) L.push('## The owner\'s brief', '', r.brief.trim(), '')
-  const s = r.series[0]
-  if (s) {
-    L.push('## The Collection and its Stories', '', `**${s.title}**${s.brief ? `: ${s.brief}` : ''}`, '')
-    for (const p of s.parts) L.push(`${'  '.repeat(p.depth - 1)}- ${p.target ? '**' : ''}${p.name}${p.target ? '** (write this)' : ''}${p.kind === 'feature' ? ' [Feature]' : ''} (${p.members.length} photo${p.members.length === 1 ? '' : 's'})${p.brief ? `: ${p.brief}` : ''}`)
+  L.push(`Follow the **Facets Editorial Exchange Standard ${STANDARD_VERSION}** (in \`standards/\` beside this file) and, for Feature articles, the **Facets Feature Standard** (same folder). Everything you need is in \`request.json\`; this page sums it up.`, '')
+  L.push(`**Where to answer:** write everything into the \`response\` folder of this request folder (\`${folderName}/response/\`). Facets notices the answer by itself.`, '')
+  if (r.brief.trim()) L.push("## The owner's brief", '', r.brief.trim(), '')
+  const c = r.collection
+  if (c) {
+    L.push('## The Collection and its Stories', '', `**${c.title}**${c.target ? ' (write its title, summary and narrative)' : ''}${c.brief ? `: ${c.brief}` : ''}`, '')
+    L.push('Each Story is classified on its own (its own Primary Facet in `request.json`); write it on its own terms, not as a slice of the Collection.', '')
+    for (const p of c.stories) L.push(`${'  '.repeat(p.depth - 1)}- ${p.target ? '**' : ''}${p.name}${p.target ? '** (write this)' : ''}${p.kind === 'feature' ? ' [Feature Story]' : ''} (${p.members.length} photo${p.members.length === 1 ? '' : 's'})${p.brief ? `: ${p.brief}` : ''}`)
     L.push('')
   }
   if (r.nodes.length) L.push('## Album intros to write', '', ...r.nodes.map((n) => `- ${n.path}`), '')
-  if (r.feature) L.push('## The Feature', '', `Slug \`${r.feature.slug}\`, title "${r.feature.title}", length ${r.feature.length} words. Answer with a Feature package in \`response/feature/${r.feature.slug}/\` following the **Facets Feature Standard**. Key photos are listed in \`request.json\` › \`feature.key\`.`, '')
+  if (r.features.length) {
+    L.push('## Feature articles', '')
+    for (const f of r.features) L.push(`- **${f.title}** (Story \`${f.story}\`, slug \`${f.slug}\`, ${f.length} words): answer with a Feature package in \`response/feature/${f.slug}/\`. Embed only photos of that Feature Story; build around its Cover and Key photos (\`roles\` in \`request.json\`).${f.article ? ' An earlier article exists in Facets: write a complete new package.' : ''}`)
+    L.push('')
+  }
   L.push('## What is in each photo', '', 'The owner decided these. Name a subject in published text **only when it is confirmed**; otherwise describe it neutrally and put your suggestion in `identity`.', '')
   L.push('| Photo (ref) | Mark | Subject | Status | Key in |', '|---|---|---|---|---|')
   for (const p of r.photos) {
-    const key = p.series.flatMap((x) => x.key).join(', ')
+    const key = p.collections.flatMap((x) => x.key).join(', ')
     if (!p.identity.length) L.push(`| ${p.ref} | | (not identified) | unknown | ${key} |`)
     for (const x of p.identity) L.push(`| ${p.ref} | ${x.box ? x.mark : ''} | ${x.name || '(no name)'} | ${x.status} | ${key} |`)
   }
@@ -493,18 +585,26 @@ function requestMd(r: RequestJson, plan: Plan): string {
   if (briefs.length) L.push('### Notes on single photos', '', ...briefs.map((p) => `- **${p.ref}**: ${p.brief.trim()}`), '')
   L.push('## The images', '',
     `- \`images/<ref>.jpg\`: each photo, ${r.images.longEdge} px on the long side, JPEG quality ${r.images.quality}. The file name **is** the ref: use it in your answer.`,
-    ...(plan.marked && r.images.marked ? ['- `images/marked/<ref>.jpg`: the same photo with the owner\'s marked areas outlined in yellow and numbered (the "Mark" column above).', '- `images/detail/<ref>-<mark>.jpg`: a close-up of each marked area from the full-size photo. Use these to see small subjects.'] : []),
+    ...(plan.marked && r.images.marked ? ["- `images/marked/<ref>.jpg`: the same photo with the owner's marked areas outlined in yellow and numbered (the \"Mark\" column above).", '- `images/detail/<ref>-<mark>.jpg`: a close-up of each marked area from the full-size photo. Use these to see small subjects.'] : []),
     ...(r.images.sheets.length ? ['- `sheets/`: contact sheets for an overview only.'] : []),
     '')
+  const st = r.style
+  L.push('## House style', '',
+    `- Language and spelling: ${st.language}.`,
+    ...(st.tone ? [`- Tone: ${st.tone}.`] : []),
+    ...(st.avoid ? [`- Words to avoid: ${st.avoid}.`] : []),
+    ...(st.lengths ? [`- Preferred lengths: ${st.lengths}.`] : ['- Lengths: titles up to 60 characters, captions up to 220, alt text up to 125, summaries up to 240, Story write-ups 200–400 words with `##` headings, Collection narratives 300–800 words.']),
+    ...(st.notes ? [`- For this request: ${st.notes}`] : []),
+    '- Markdown-light only, no HTML.',
+    ...(st.example ? ['', 'An example of the owner\'s voice:', '', ...st.example.split(/\r?\n/).map((x) => `> ${x}`)] : []),
+    '')
   L.push('## How to answer', '',
-    '1. Write `response/response.json` in the format `facets-editorial-response/1` (standard section 7). Key every photo by its `ref`, every Story by `series` + `Story`, every Album by `id`.',
+    '1. Write `response/response.json` in the format `facets-editorial-response/1` (standard section 7). Key every photo by its `ref`, every Story by `collection` + `story` (its `id`, e.g. `p3`), the Collection by its `id`, every Album by `id`.',
     '2. Fill only the fields listed above. Leave out a field to make no proposal.',
     '3. Keywords: reuse `vocabulary` nodes first (`use`); propose new ones (`propose`) with a `tree`, a `parent` node id and a `reason`, at the most specific level that is certain.',
     '4. Facts not from the owner and not visible: give a source in `sources`, or mark `[VERIFY: what to check]`.',
     '5. Put doubts in `flags`. Never guess a ref.',
-    '6. If you cannot write JSON, use the two CSV files of standard 7.4.',
-    '',
-    'House style: plain language, no marketing words; titles up to 60 characters, captions up to 220, alt text up to 125, Story summaries up to 240, Story write-ups 200–400 words with `##` headings; Markdown-light only, no HTML.',
+    '6. If you cannot write JSON, use the CSV files of standard 7.4.',
     '')
   if (plan.excluded.length) L.push('## Left out', '', ...plan.excluded.map((x) => `- ${x.label}: ${x.reason}`), '')
   return L.join('\n')

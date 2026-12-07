@@ -155,7 +155,7 @@ describe('the editorial exchange', () => {
 
   it('a request folder: small images at the chosen size, marked copies, close-ups, request.json, REQUEST.md, a zip', async () => {
     const { lib, dir, ids, sid, part } = await setup('v080request')
-    const spec: ER.RequestSpec = { type: 'part', seriesId: sid, partId: part, fields: ER.DEFAULT_FIELDS.part, brief: 'The pelican story.', longEdge: 800, quality: 60, vocab: 'related', marked: true, sheets: true }
+    const spec: ER.RequestSpec = { type: 'part', seriesId: sid, partId: part, fields: ER.DEFAULT_FIELDS.story, brief: 'The pelican story.', longEdge: 800, quality: 60, vocab: 'related', marked: true, sheets: true }
     const plan = ER.planRequest(lib, spec)
     expect([plan.photos.length, plan.unconfirmed, plan.marked]).toEqual([3, 2, 1])
     const w = await ER.writeRequest(lib, spec, path.join(dir, 'Editorial'), { version: '0.8.0', owner: { name: 'W', creator: 'W', copyright: '©' }, library: 'Test' })
@@ -170,13 +170,17 @@ describe('the editorial exchange', () => {
     expect(fs.existsSync(f('images/marked/20120712-E1.jpg'))).toBe(false)
     expect(fs.existsSync(f('sheets/sheet-01.jpg'))).toBe(true)
     const rq = JSON.parse(fs.readFileSync(f('request.json'), 'utf8'))
-    expect([rq.format, rq.standard, rq.type, rq.images.longEdge, rq.images.quality]).toEqual(['facets-editorial-request/1', '1.1', 'part', 800, 60])
+    expect([rq.format, rq.standard, rq.type, rq.images.longEdge, rq.images.quality]).toEqual(['facets-editorial-request/1', '1.2', 'story', 800, 60]) // 0.8's "part" is read as "story"
+    // 1.2: the standards travel with the request.
+    expect(fs.readFileSync(f('standards/Editorial_Exchange_Standard.md'), 'utf8')).toContain('Editorial Exchange Standard')
+    expect(fs.existsSync(f('standards/Feature_Standard.md'))).toBe(true)
+    expect(w.instruction).toBe('Complete editorial request ER-0001 in the folder ER-0001 of this folder, following its REQUEST.md and the standards in its standards folder. Write your answer into its response folder.')
     const p0 = rq.photos.find((p: { ref: string }) => p.ref === ref)
     expect(p0.identity[0]).toMatchObject({ mark: 1, name: 'Brown Pelican', status: 'confirmed', box: [0.25, 0.25, 0.4, 0.4] })
     expect(p0.identity[1]).toMatchObject({ mark: 2, name: 'gull', status: 'probable' })
     expect(p0.brief).toBe('Diving, frame 3 of 5')
-    expect(p0.series[0].key).toEqual([`p${S.readSeriesFull(lib, [sid])[0].parts[0].no}`])
-    expect(rq.series[0].parts[0]).toMatchObject({ name: 'Pelicans', target: true, brief: 'Off Crown Point, near the airport.', key: [ref] })
+    expect(p0.collections[0].key).toEqual([`p${S.readSeriesFull(lib, [sid])[0].parts[0].no}`])
+    expect(rq.collection.stories[0]).toMatchObject({ name: 'Pelicans', target: true, brief: 'Off Crown Point, near the airport.', key: [ref] })
     expect(rq.vocabulary.nodes.some((n: { label: string }) => n.label === 'Brown Pelican')).toBe(true)
     const md = fs.readFileSync(f('REQUEST.md'), 'utf8')
     expect(md).toContain('The pelican story.')
@@ -192,7 +196,7 @@ describe('the editorial exchange', () => {
 
   it('a response is checked, reviewed and applied; owner text needs its own accept; undo import restores it', async () => {
     const { lib, dir, ids, sid, part, pel } = await setup('v080response')
-    const spec: ER.RequestSpec = { type: 'part', seriesId: sid, partId: part, fields: [...ER.DEFAULT_FIELDS.part, 'photo.identity'], brief: '', longEdge: 600, quality: 70, vocab: 'all', marked: false, sheets: false }
+    const spec: ER.RequestSpec = { type: 'part', seriesId: sid, partId: part, fields: [...ER.DEFAULT_FIELDS.story, 'photo.identity'], brief: '', longEdge: 600, quality: 70, vocab: 'all', marked: false, sheets: false }
     const w = await ER.writeRequest(lib, spec, path.join(dir, 'Editorial'), { version: '0.8.0', owner: { name: 'W', creator: 'W', copyright: '©' }, library: 'Test' })
     const pno = `p${S.readSeriesFull(lib, [sid])[0].parts[0].no}`
     const pelPub = C.readNodes(lib).find((n) => n.id === pel)!.publicId
@@ -250,7 +254,7 @@ describe('the editorial exchange', () => {
 
   it('the CSV fallback and a zipped response are read the same way', async () => {
     const { lib, dir, sid, part } = await setup('v080csv')
-    const spec: ER.RequestSpec = { type: 'part', seriesId: sid, partId: part, fields: ER.DEFAULT_FIELDS.part, brief: '', longEdge: 600, quality: 70, vocab: 'related', marked: false, sheets: false }
+    const spec: ER.RequestSpec = { type: 'part', seriesId: sid, partId: part, fields: ER.DEFAULT_FIELDS.story, brief: '', longEdge: 600, quality: 70, vocab: 'related', marked: false, sheets: false }
     const w = await ER.writeRequest(lib, spec, path.join(dir, 'Editorial'), { version: '0.8.0', owner: { name: 'W', creator: 'W', copyright: '©' }, library: 'Test' })
     const pno = `p${S.readSeriesFull(lib, [sid])[0].parts[0].no}`
     const tmp = path.join(dir, 'reply', 'response')

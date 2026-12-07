@@ -9,7 +9,8 @@ import type { Identity, PhotoRow, Series } from '@shared/types'
 import { applyRowEdits, assignNode, findOrCreatePath, readNodes, readPhotos, readTrees, removeNode, updateNode } from '../catalog'
 import { readSeriesFull, updatePart, updateSeries } from '../series'
 import { readIdentity, setPhotoEditorial } from './notes'
-import { refOf } from './request'
+import { normaliseField, normaliseType, refOf } from './request'
+import { storeArticle } from '../articles'
 import { unzip } from './zip'
 
 export interface EdRequest {
@@ -37,6 +38,7 @@ export interface Report {
   flags: { ref?: string; text: string }[]
   sources: { id: string; text: string; url?: string }[]
   feature: string | null // folder of a Feature package, when one came back
+  features?: string[] // 0.9: Feature articles stored in the library from this response
   notes: string | null
 }
 
@@ -55,11 +57,13 @@ export interface EdItem {
 
 /** House-style limits (standard 6): longer text is listed, not refused. */
 export const LIMITS: Record<string, number> = {
-  'photo.title': 60, 'photo.caption': 220, 'photo.alt': 125, 'part.summary': 240, 'series.summary': 240, 'series.title': 120
+  'photo.title': 60, 'photo.caption': 220, 'photo.alt': 125, 'story.summary': 240, 'collection.summary': 240, 'collection.title': 120
 }
 const WORD_LIMITS: Record<string, [number, number]> = {
-  'photo.note': [0, 150], 'part.writeup': [200, 400], 'series.narrative': [300, 800], 'node.description': [50, 150]
+  'photo.note': [0, 150], 'story.writeup': [200, 400], 'collection.narrative': [300, 800], 'node.description': [50, 150]
 }
+/** The field name of an item kind as the standard says it (1.2): part → story, series → collection. */
+const levelOf = (kind: string): string => (kind === 'part' ? 'story' : kind === 'series' ? 'collection' : kind)
 
 export function readRequests(lib: Library): EdRequest[] {
   const rows = lib.db.prepare('SELECT * FROM editorial_requests ORDER BY id DESC').all() as Record<string, unknown>[]
@@ -102,8 +106,12 @@ export function readItems(lib: Library, row: number): EdItem[] {
 interface RespPhoto { ref: string; title?: string; caption?: string; alt?: string; note?: string; keywords?: { use?: { node: string }[]; propose?: { label: string; tree?: string; parent?: string | null; aliases?: string[]; reason?: string }[] }; identity?: { name: string; confidence?: string; reason?: string; for?: string; mark?: number }[]; flags?: string[] }
 interface Resp {
   format?: string
+  standard?: string
   requestId?: string
   writer?: { name?: string; kind?: string; model?: string }
+  /** 1.2 names: `collection` (one object) and `stories`; 1.1 names `series` and `parts` are still read. */
+  collection?: { id: string; title?: string; summary?: string; narrative?: string; sources?: string[] } | null
+  stories?: { collection: string; story: string; summary?: string; writeup?: string; sources?: string[] }[]
   series?: { id: string; title?: string; summary?: string; narrative?: string; sources?: string[] }[]
   parts?: { series: string; part: string; summary?: string; writeup?: string; sources?: string[] }[]
   photos?: RespPhoto[]
@@ -159,7 +167,11 @@ export function csvToResponse(photosCsv: string | null, partsCsv: string | null)
     if (r.flags) out.flags!.push(...list(r.flags).map((text) => ({ ref: r.ref, text })))
     out.photos!.push(p)
   }
-  for (const r of partsCsv ? parseCsv(partsCsv) : []) if (r.series && r.part) out.parts!.push({ series: r.series, part: r.part, summary: r.summary || undefined, writeup: r.writeup || undefined, sources: list(r.sources ?? '') })
+  for (const r of partsCsv ? parseCsv(partsCsv) : []) {
+    const ser = r.collection || r.series
+    const part = r.story || r.part
+    if (ser && part) out.parts!.push({ series: ser, part, summary: r.summary || undefined, writeup: r.writeup || undefined, sources: list(r.sources ?? '') })
+  }
   return out
 }
 
@@ -197,7 +209,7 @@ export function loadResponse(folder: string, chosen?: string | null): { resp: Re
     }
   }
   const pc = read('photos.csv')
-  const pt = read('parts.csv')
+  const pt = read('stories.csv') ?? read('parts.csv')
   if (pc || pt) return { resp: csvToResponse(pc, pt), dir, notes }
   throw new Error(`No response found. Put response.json (or photos.csv and stories.csv) in ${dir}, or choose the file or zip.`)
 }
@@ -211,13 +223,19 @@ const words = (t: string): number => t.trim().split(/\s+/).filter(Boolean).lengt
  * Import a response for a request: check it, list what does not match, and add every proposal as pending for
  * review. Earlier pending proposals of the same request are replaced. Returns the report. [test]
  */
-export function importResponse(lib: Library, row: number, resp: Resp, extra: { dir?: string; notes?: string | null } = {}): Report {
+export function importResponse(lib: Library, row: number, resp0: Resp, extra: { dir?: string; notes?: string | null } = {}): Report {
+  // 1.2 names, folded into the 1.1 ones that the rest of the import reads.
+  const resp: Resp = {
+    ...resp0,
+    series: [...(resp0.series ?? []), ...(resp0.collection ? [resp0.collection] : [])],
+    parts: [...(resp0.parts ?? []), ...(resp0.stories ?? []).map((x) => ({ series: x.collection, part: x.story, summary: x.summary, writeup: x.writeup, sources: x.sources }))]
+  }
   const req = lib.db.prepare('SELECT * FROM editorial_requests WHERE id = ?').get(row) as Record<string, unknown> | undefined
   if (!req) throw new Error('That request no longer exists.')
   if (resp.format && !/^facets-editorial-response\/1/.test(resp.format)) throw new Error(`This is not an editorial response (format "${resp.format}").`)
   if (resp.requestId && resp.requestId !== req.request_id) throw new Error(`This response answers ${resp.requestId}, not ${req.request_id}.`)
-  const spec = JSON.parse(req.spec as string) as { fields: string[]; photoIds: number[]; seriesId?: number; nodeIds?: number[] }
-  const fields = new Set(spec.fields)
+  const spec = JSON.parse(req.spec as string) as { fields: string[]; photoIds: number[]; seriesId?: number; nodeIds?: number[]; features?: number[] }
+  const fields = new Set(spec.fields.map(normaliseField))
   const photos = readPhotos(lib, spec.photoIds)
   const byRef = new Map<string, PhotoRow>()
   for (const p of photos) { byRef.set(refOf(p), p); byRef.set(p.rawKey, p); if (p.publicId) byRef.set(p.publicId, p) }
@@ -231,7 +249,7 @@ export function importResponse(lib: Library, row: number, resp: Resp, extra: { d
   const text = (kind: EdItem['objKind'], id: number, field: string, value: unknown, previous: string, where: string): void => {
     if (value === undefined || value === null) return
     const v = String(value)
-    const key = `${kind === 'node' ? 'node' : kind}.${field}`
+    const key = `${levelOf(kind)}.${field}`
     if (!fields.has(key)) { ignored.push(`${where}: ${field} was not asked for`); return }
     if (HTML.test(v)) { ignored.push(`${where}: ${field} holds HTML`); return }
     if (LIMITS[key] && v.length > LIMITS[key]) tooLong.push(`${where}: ${field} has ${v.length} characters (house style ${LIMITS[key]})`)
@@ -302,11 +320,21 @@ export function importResponse(lib: Library, row: number, resp: Resp, extra: { d
     if (p) items.push({ kind: 'photo', id: p.id, field: 'flag', proposed: f.text, previous: null })
     else flags.push(f)
   }
-  // A Feature package?
+  // Feature packages (1.2): every response/feature/<slug>/ that matches a Feature Story of the request is stored in the
+  // library (the previous version kept) and linked to it (spec §5.4).
   let feature: string | null = null
+  const stored: string[] = []
   if (extra.dir && fs.existsSync(path.join(extra.dir, 'feature'))) {
-    const slugs = fs.readdirSync(path.join(extra.dir, 'feature'), { withFileTypes: true }).filter((d) => d.isDirectory())
-    if (slugs.length) feature = path.join(extra.dir, 'feature', slugs[0].name)
+    const dirs = fs.readdirSync(path.join(extra.dir, 'feature'), { withFileTypes: true }).filter((d) => d.isDirectory())
+    if (dirs.length) feature = path.join(extra.dir, 'feature', dirs[0].name)
+    const ser0 = spec.seriesId ? allSeries.find((s) => s.id === spec.seriesId) : undefined
+    for (const d of dirs) {
+      const st = ser0?.parts.find((x) => x.kind === 'feature' && x.slug === d.name)
+      if (!st) { ignored.push(`Feature package ${d.name}: no Feature Story with that slug in this request`); continue }
+      if (!fields.has('feature')) { ignored.push(`Feature package ${d.name}: an article was not asked for`); continue }
+      const a = storeArticle(lib, st.id, path.join(extra.dir, 'feature', d.name), req.request_id as string)
+      stored.push(`${st.name}: ${a.words} words${a.problems.length ? `; problems: ${a.problems.join('; ')}` : ''}`)
+    }
   }
   // Order: Series › Part (tree order) › photo (request order), then Albums.
   const ser = spec.seriesId ? allSeries.find((s) => s.id === spec.seriesId) : undefined
@@ -324,6 +352,7 @@ export function importResponse(lib: Library, row: number, resp: Resp, extra: { d
     flags,
     sources: resp.sources ?? [],
     feature,
+    features: stored,
     notes: extra.notes ?? null
   }
   lib.db.transaction(() => {
@@ -508,3 +537,52 @@ export function readProvenance(lib: Library, kind: string, ids: number[]): { id:
 
 export type { Resp as EditorialResponse }
 export const seriesOf = (lib: Library, id: number): Series | undefined => readSeriesFull(lib, [id])[0]
+
+// ---------------------------------------------------------------- answers waiting, editorial state (0.9)
+
+/**
+ * Open requests whose response folder now holds an answer that can be read (spec §6.4): response.json that parses,
+ * photos.csv / stories.csv / parts.csv, or a zip. Facets checks this every few seconds; import is then one click. [test]
+ */
+export function answersReady(lib: Library): { row: number; requestId: string; file: string }[] {
+  const out: { row: number; requestId: string; file: string }[] = []
+  for (const r of lib.db.prepare("SELECT id, request_id, folder FROM editorial_requests WHERE status = 'open'").all() as { id: number; request_id: string; folder: string }[]) {
+    const dir = path.join(r.folder, 'response')
+    if (!fs.existsSync(dir)) continue
+    const json = path.join(dir, 'response.json')
+    if (fs.existsSync(json)) {
+      try { const v = JSON.parse(fs.readFileSync(json, 'utf8').replace(/^﻿/, '')) as Resp; if (!v.requestId || v.requestId === r.request_id) { out.push({ row: r.id, requestId: r.request_id, file: json }); continue } } catch { /* still being written */ }
+    }
+    const other = fs.readdirSync(dir).find((n) => /^(photos|stories|parts)\.csv$/i.test(n) || /\.zip$/i.test(n))
+    if (other) out.push({ row: r.id, requestId: r.request_id, file: path.join(dir, other) })
+  }
+  return out
+}
+
+export type EditorialState = 'needs' | 'requested' | 'review' | 'done'
+
+/**
+ * Editorial state of a Collection and each of its Stories (spec §6.7), derived, never stored. [test]
+ * - review: proposals for it are waiting; - requested: an open request covers it; - needs: summary or write-up
+ * (Collection: summary or narrative) empty; - done: otherwise.
+ */
+export function editorialState(lib: Library, sid: number): { collection: EditorialState; stories: Record<number, EditorialState> } {
+  const s = readSeriesFull(lib, [sid])[0]
+  if (!s) throw new Error('That Collection no longer exists.')
+  const requested = new Set<string>()
+  for (const r of lib.db.prepare("SELECT spec FROM editorial_requests WHERE status IN ('open', 'answered')").all() as { spec: string }[]) {
+    const sp = JSON.parse(r.spec) as { type: string; seriesId?: number; partId?: number; targets?: number[] }
+    if (sp.seriesId !== sid) continue
+    const t = normaliseType(sp.type)
+    if (t === 'collection' || t === 'story' && sp.partId === undefined) { requested.add('c'); s.parts.forEach((p) => requested.add(`p${p.id}`)) }
+    for (const id of sp.targets ?? (sp.partId ? [sp.partId] : [])) requested.add(`p${id}`)
+  }
+  const pending = new Set<string>()
+  for (const r of lib.db.prepare("SELECT obj_kind, obj_id FROM editorial_items WHERE status = 'pending' AND field != 'flag' AND obj_kind IN ('series', 'part')").all() as { obj_kind: string; obj_id: number }[])
+    pending.add(r.obj_kind === 'series' ? `s${r.obj_id}` : `p${r.obj_id}`)
+  const state = (key: string, reqKey: string, empty: boolean): EditorialState => (pending.has(key) ? 'review' : requested.has(reqKey) ? 'requested' : empty ? 'needs' : 'done')
+  return {
+    collection: state(`s${sid}`, 'c', !s.summary.trim() || !s.narrative.trim()),
+    stories: Object.fromEntries(s.parts.map((p) => [p.id, state(`p${p.id}`, `p${p.id}`, !p.summary.trim() || !p.writeup.trim())]))
+  }
+}
