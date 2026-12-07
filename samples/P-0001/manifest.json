@@ -1,6 +1,6 @@
 {
   "format": "facets-export/1",
-  "standard": "1.4",
+  "standard": "1.5",
   "publishId": "P-0001",
   "previousPublishId": null,
   "site": {
@@ -10,18 +10,19 @@
   },
   "app": {
     "name": "Facets",
-    "version": "0.8.0"
+    "version": "0.9.0-a"
   },
-  "createdAt": "2026-12-04T09:00:00-04:00",
+  "createdAt": "2026-12-07T09:00:00-04:00",
   "complete": true,
   "counts": {
     "photos": 5,
-    "series": 1,
+    "series": 2,
     "nodes": 5,
     "locations": 3,
     "shoots": 1,
     "withdrawn": 0,
-    "features": 1
+    "features": 1,
+    "stories": 4
   },
   "position": {
     "decimals": 6,
@@ -47,16 +48,17 @@
     "NRES-00005": "sha256:78dd556dac69edcf027297320afa08f82bf0c1acde249f0277b008248186f2b9"
   },
   "recordHashes": {
-    "photo:NRES-00001": "sha256:e7e8feffbb2a7dbd92c0c0f79133c4228b960630519f3333a3095f4bfb309290",
-    "photo:NRES-00002": "sha256:e1a5805ac6ae17b845f30fdb4bb6eeef97f848c0f8486c48c1cbb4fbf7611bb5",
+    "photo:NRES-00001": "sha256:e7640fd0a79e9400e06f55738e87344037e0673d2d1ccfdf100b1dfb228bc45a",
+    "photo:NRES-00002": "sha256:e0dc2163adb507c1512df40efadde8fff9dcb2d45883fdef5d5bd44b4a06590e",
     "photo:NRES-00003": "sha256:bf3add6a7d54c64446f6688c9c6a4f04c42ec63beb3714bdd47d5d627cd5c5fe",
     "photo:NRES-00004": "sha256:db4f027edb658f82267362af7f1f4830991cedf25979fbe06de6d990157fd77c",
-    "photo:NRES-00005": "sha256:b5ed7f62b65c90b930232b95acd1ef91e01785554cb7ed7aade7ad464ba60e0d",
-    "series:SER-000001": "sha256:ccdf2649d96385ca701aca7d4f6c4dcdc64c88426818cf7f17f3880cfff10758"
+    "photo:NRES-00005": "sha256:6f2ef2f8a094b427ce34f5646187581ca9b53109079ce41e932db85eb1629807",
+    "series:SER-000001": "sha256:56e38f4476654201e4da25702b3943059adc7e6cce9258edf2d06e28c5fd034b",
+    "series:SER-000002": "sha256:bda3efe3c10db82d4e181da8eae31432db5e3960aa4bf7da3e00a3b4aaafe0ba"
   },
   "privacyAudit": {
     "passed": true,
-    "checkedAt": "2026-12-04T09:00:00-04:00"
+    "checkedAt": "2026-12-07T09:00:00-04:00"
   },
   "note": "Sample delivery made by the Facets tests"
 }

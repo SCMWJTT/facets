@@ -1,16 +1,16 @@
 # Facets Feature Standard
 
-**Version 1.1, 6 December 2026.** Version 1.1 makes a Feature a **Part of a Series** in Facets (section 7), with **key photos**. © Cynmark Systems Limited.
+**Version 1.2, 7 December 2026.** Version 1.1 made a Feature a Part of a Series, with key photos. **Version 1.2 (Facets 0.9) uses the new words: a Feature is a Feature Story of a Collection. Its photos have roles (Cover, Key, Supporting) in that Story only; the package comes back in the editorial response and Facets stores it and publishes it with the Story (section 7); authors never copy it into a site by hand; every embedded photo must be a member of the Feature Story.** © Cynmark Systems Limited.
 
-This file belongs in two repositories, `SCMWJTT/photo` and `SCMWJTT/facets`, with the same text in both. It defines a **Feature**: the long, heavily written and illustrated article type of the Web Content Standard (section 9). It extends section 9 and does not replace it. Section 9's front matter and embed tags stay valid. Where the two differ, this file is the newer and fuller statement, and the Web Content Standard will point to it at its next version.
+This file belongs in two repositories, `SCMWJTT/photo` and `SCMWJTT/facets`, with the same text in both. It defines a **Feature**: the long, heavily written and illustrated article type of the Web Content Standard (1.5, section 9, which points here). Section 9's front matter and embed tags stay valid; this file is the fuller statement.
 
-A Feature can be written by the owner, by a person, or by an AI writer answering a `feature` request under the **Editorial Exchange Standard**. In every case the result is the same **Feature package**.
+A Feature can be written by the owner, by a person, or by an AI writer answering a `story` or `collection` request under the **Editorial Exchange Standard** (1.2). In every case the result is the same **Feature package**.
 
 ---
 
 ## 1. Principles
 
-1. **A Feature is files.** Text, illustrations, data and media references sit in one folder. The site builds the page from that folder. Facets never edits a Feature.
+1. **A Feature is files.** Text, illustrations, data and media references sit in one folder. Facets stores the folder with its Feature Story and delivers it; the site builds the page from it. Facets never edits a Feature's text (it only turns photo refs into Photo IDs, section 7).
 2. **Photographs come from Facets, by ID.** A Feature never contains a copy of a published photograph. It refers to photos by Photo ID, and the site shows them from the image store with their Facets captions or a caption written for the Feature.
 3. **Every visual is labelled for what it is:** photograph, illustration, diagram, map, chart or video. Material made with AI is labelled as such.
 4. **Every fact is sourced or marked.** Sources are numbered and listed. `[VERIFY: …]` markers stop a Feature from being published (status cannot be `published` while one remains).
@@ -30,11 +30,9 @@ features/<slug>/
   sources.md               full source list if too long for the front matter (optional)
 ```
 
-- **Slug:** lower-case words joined by hyphens, the same as the Feature Part's slug in Facets (or its Feature tag). It is frozen once published.
-- **Where it is made:** an AI writer returns the package inside its editorial response (`ER-0012/response/feature/<slug>/`). The owner copies the folder into the site repository's `features/` and pushes it with GitHub Desktop.
+- **Slug:** lower-case words joined by hyphens, the same as the Feature Story's slug in Facets. It is frozen once published.
+- **Where it is made:** an AI writer returns the package inside its editorial response (`ER-0012/response/feature/<slug>/`), one folder per Feature Story asked for. On import Facets **stores it in its library** (`<library>/features/<slug>/`, keeping the previous version as `<slug>.prev/`) and links it to the Feature Story; a package made another way is stored with **Replace from a folder** on the Feature Story. Facets **publishes it with the delivery** (Web Content Standard 1.5, section 9). Nobody copies it into a site repository by hand.
 - **Size:** illustrations are each kept under 500 KB, and the whole package (excluding media) under 5 MB.
-
----
 
 ## 3. `index.md`
 
@@ -45,7 +43,7 @@ features/<slug>/
 title: Wetlands of Trinidad
 subtitle: Mangrove, marsh and mudflat, and the birds that depend on them
 summary: About 240 characters, for cards and link previews.
-cover: TOBP-00031             # a Photo ID, or illustrations/<file>
+cover: TOBP-00031             # the Feature Story's Cover photo (a Photo ID), or illustrations/<file>
 date: 2026-12-10
 updated: 2026-12-10
 status: draft                 # draft | review | published
@@ -53,7 +51,7 @@ author: Wilmark
 writer: { kind: ai, name: Claude, request: ER-0015 }   # omit when the owner wrote it
 readingTime: 12               # minutes; the site works it out if omitted
 topics:
-  series: [SER-000009]
+  series: [SER-000009]          # the Collection (the key keeps its 1.1 name)
   nodes: [plc-0012, subj-0010]
   photos: [TOBP-00031]
   area: { lat: 10.6, lon: -61.4, radiusKm: 25 }
@@ -75,13 +73,13 @@ sources:
 
 ### 3.2 Structure of the text
 
-| Part | Rule |
+| Element | Rule |
 |---|---|
 | **Lead** | The first paragraph, 40–80 words: what the Feature is about and why it matters. No heading above it |
 | **Sections** | `##` headings, 3–8 of them; `###` for sub-sections. No deeper levels |
 | **Length** | 1,200–3,000 words by default; a request's `length` overrides it |
 | **Visual rhythm** | A photo, illustration or plate roughly every 250–400 words. No two full-width visuals in a row without text between them |
-| **Close** | A short final section that sums up or points onward (to a Series, an Album or another Feature) |
+| **Close** | A short final section that sums up or points onward (to a Collection, an Album or another Feature) |
 | **Citations** | `[^s1]` after the sentence. The site turns these into numbered notes linked to the source list |
 | **Language** | Plain, as in the house style of the Editorial Exchange Standard (section 6) |
 
@@ -95,7 +93,7 @@ The tags of Web Content Standard 9.3 remain:
 |---|---|
 | `{{photo ID}}` / `{{photo ID "Own caption"}}` | One photo |
 | `{{photos ID ID ID}}` | A row of photos |
-| `{{series SER-000014}}` | A Series card |
+| `{{series SER-000014}}` | A Collection card |
 | `{{album subj-0142}}` / `{{album subj-0142 grid=8}}` | An Album card or grid |
 | `{{map series=…}}`, `{{map nodes=…}}`, `{{map area}}` | A small map of published items |
 | `{{illustration file.svg "Caption"}}` | A file from `illustrations/`, labelled as an illustration |
@@ -173,27 +171,43 @@ Media files are never stored in the repository. They sit in the shared Cloudflar
 
 ---
 
-## 7. Features in Facets (1.1: a Feature is a Part)
+## 7. Features in Facets (1.2: a Feature is a Feature Story)
 
-- **A Feature lives inside a Series.** In Facets the owner marks a Part of a Series as a **Feature** (Part editor › *This part is a Feature*, or the Part's menu) and gives it a slug. Its photos are the Part's photos and its sub-parts'. A Series can hold several Feature Parts. The Feature's text is still written as a package (section 2), never inside Facets.
-- **Key photos.** Inside a Part the owner marks the photos that matter most to the story as **key photos** (right-click › *Mark as key photo*), the way a cover is chosen. A `feature` editorial request lists them in `feature.key`, and the writer should build the article around them: they are the natural choices for `cover`, `{{wide}}` and `{{full}}`. Web Content Standard 1.4 publishes them as `key`.
-- **The editorial hooks** come with the Part: its **brief** (private notes for writers), its summary, its key photos, and the `[VERIFY]` and source rules. A `feature` request (Editorial Exchange Standard 1.1) sends all of them.
-- **Feature tags still work** (Web Content Standard 6.8). A tag with the same slug as a Feature Part is the same Feature: its photos are added after the Part's. Tags are useful for a photo from another Series.
-- A Feature may also embed any other published photo by ID, but membership of the Feature Part (or the tag) is how Facets knows to keep it published.
+- **A Feature lives inside a Collection.** In Facets the owner marks a Story as a **Feature Story** (Collection tab › *This Story is a Feature Story*, or the Story's menu) and gives it a slug. It is a Story in every other way: its own Facets, address and publish status. A Collection can hold several Feature Stories. The Feature's text is written as a package (section 2), never inside Facets.
+- **Its photos are its members.** The Feature Story lives in the Collection the owner chooses. Photos from other Collections are **added to that Collection** (the same photo is then a member of both; files are never copied), so all the Feature's photos are in one place and publish with it. **Every photo the article embeds must be a member of the Feature Story** (or of its sub-Stories). Facets checks this when the package comes in.
+- **Roles.** Each photo in a Feature Story has one role, in that Story only:
+
+| Role | Meaning | Use in the article |
+|---|---|---|
+| **Cover** | One photo: the Story's cover | The article's `cover` |
+| **Key** | The photos the story leans on | The natural choices for `{{photo ID wide}}` and `{{photo ID full}}` |
+| **Supporting** | Every other photo (the default) | Rows, grids, galleries and comparisons |
+
+  The owner may add a **Feature note** to a photo for that Story only (for example "before the restoration"). Roles and notes are sent in the editorial request (`roles`, `featureNotes`) and published with the Feature Story (Web Content Standard 1.5, `roles`). They show and count nowhere else, even though the photo also appears in other Collections and Stories.
+- **The editorial hooks** come with the Story: its **brief** (private notes for writers), summary, roles and Feature notes, its own Facets, and the `[VERIFY]` and source rules.
+- **Photo IDs only.** A writer works from refs (raw names); when Facets stores the package it turns every ref in `cover:` and in photo embeds into the photo's **Photo ID**, because raw names never leave the owner's computer. A photo without a Photo ID yet cannot be embedded.
+- **Feature tags** (1.1) were turned into Feature Stories when the library was upgraded to Facets 0.9 (photos found only in other Collections were listed for the owner to add). Facets no longer makes tags.
 - A photo used in a Feature but later withdrawn is dropped from the page and reported; the rest of the Feature still builds.
-
----
 
 ## 8. Checks before a Feature is published
 
-The site's Feature build checks every Feature whose status is `published`:
+**In Facets (1.2), when the package comes in and again at every publish.** A package with any of these problems is kept in Facets but its Feature Story is **Blocked** at publish until it is fixed:
+
+| Check | Result |
+|---|---|
+| `index.md` missing, or no `title` in its front matter | Blocked |
+| A photo embedded (or the `cover`) that is not a member of the Feature Story, or has no Photo ID yet | Blocked |
+| A file referred to (`{{illustration}}`, `{{diagram}}`, `{{figure}}`, `{{chart}}`) that is not in the package, or a `{{video}}`/`{{audio}}` key not in `media/media.json` | Blocked |
+| A `[VERIFY` marker or a `{{brief …}}` placeholder in the text | Blocked |
+
+**On the site**, the site's Feature build checks every Feature whose status is `published`:
 
 | Check | Result |
 |---|---|
 | Front matter missing a required field | Blocks the Feature |
 | A `[VERIFY` marker or `{{brief …}}` placeholder in the text | Blocks the Feature |
 | A citation `[^sN]` with no matching source | Blocks the Feature |
-| A referenced Photo ID, Series, node or Feature not published | Left out of the page; listed in the build report |
+| A referenced Photo ID, Collection, node or Feature not published | Left out of the page; listed in the build report |
 | A visual without a caption, or an illustration without alt text | Warning |
 | An illustration over 500 KB, or a package over 5 MB | Warning |
 | Word count outside the stated length by more than 20% | Warning |
@@ -206,5 +220,6 @@ The site's Feature build checks every Feature whose status is `published`:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.2 | 7 Dec 2026 | Facets 0.9: Feature Story of a Collection (new words). Photo roles Cover / Key / Supporting and Feature notes, per Feature Story only. The package is returned in the editorial response (one folder per Feature Story), stored in Facets (previous version kept) and published with the delivery; authors never copy it by hand. Every embedded photo must be a member of the Feature Story; refs are turned into Photo IDs. Facets checks packages (index.md and title, members, files and media, [VERIFY], {{brief}}) and blocks a Feature Story whose package fails. Feature tags became Feature Stories |
 | 1.1 | 6 Dec 2026 | A Feature is a Part of a Series marked as a Feature (with a slug); key photos; the Part's brief, summary and key photos are the editorial hooks sent with a `feature` request. Feature tags still work and merge with a Part of the same slug |
 | 1.0 | 6 Dec 2026 | First version: the Feature package, extended front matter, structure, new embed tags (wide and full photos, gallery, compare, diagram, chart, figure, video, audio, aside, quote, feature, brief), illustration and media rules, labelling, checks |

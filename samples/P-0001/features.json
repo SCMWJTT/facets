@@ -1,16 +1,22 @@
 [
   {
     "slug": "cocoa-from-pod-to-bean",
-    "title": "Cocoa: from pod to bean",
+    "title": "2016 visit",
     "photos": [
-      "NRES-00004",
-      "NRES-00001",
-      "NRES-00002"
+      "NRES-00002",
+      "NRES-00004"
     ],
     "series": "SER-000001",
     "part": "p2",
     "key": [
-      "NRES-00004"
-    ]
+      "NRES-00002"
+    ],
+    "roles": {
+      "NRES-00002": "key",
+      "NRES-00004": "cover"
+    },
+    "published": true,
+    "package": true,
+    "summary": "March 2016: from pod to bean."
   }
 ]

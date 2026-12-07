@@ -1,4 +1,4 @@
-// Makes samples/P-0001: a small delivery in the Web Content Standard 1.4 shape, for the website session.
+// Makes samples/P-0001: a small delivery in the Web Content Standard 1.5 shape, for the website session.
 // Runs only when FACETS_SAMPLE=1 (not part of the normal test run).
 import fs from 'fs'
 import path from 'path'
@@ -9,7 +9,7 @@ import { Library } from '../src/main/db/library'
 import * as C from '../src/main/services/catalog'
 import * as S from '../src/main/services/series'
 import * as W from '../src/main/services/sites'
-import * as Fe from '../src/main/services/features'
+import * as A from '../src/main/services/articles'
 import { runImport } from '../src/main/services/importer'
 import { selectContent } from '../src/main/services/publish/build'
 import { prepare, deliveryFiles, writeDeliveryFolder, r2Key } from '../src/main/services/publish/delivery'
@@ -73,35 +73,59 @@ run('sample delivery', () => {
     })
     const sid = lib.action('site', (tx) => W.createSite(tx, lib, 'Fotografia', { config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo', bucket: 'cynmark-images', folder: 'fotografia', publicBase: 'https://img.cynmark.app/fotografia', endpoint: 'https://example.r2.cloudflarestorage.com' } })).value
     const ser = lib.action('s', (tx) => S.createSeries(tx, lib, { title: 'Cocoa estates of the Northern Range', primaryNodeId: n.cocoa, photoIds: ids.slice(0, 4) })).value!
+    const coast = lib.action('s', (tx) => S.createSeries(tx, lib, { title: 'The north coast', primaryNodeId: n.maracas, photoIds: [ids[4]] })).value!
+    lib.action('tick', (tx) => {
+      S.updateSeries(tx, lib, ser, { privacy: 'public' })
+      S.updateSeries(tx, lib, coast, { privacy: 'public', summary: 'Bays and lookouts along the North Coast Road.' })
+      W.tickSeries(tx, lib, sid, [ser, coast], true)
+    })
+    let later = 0
+    let first = 0
     lib.action('s', (tx) => {
-      S.updateSeries(tx, lib, ser, { privacy: 'public', summary: 'Two visits to a working cocoa estate above Maracas Valley, in 2013 and 2016.', narrative: 'The estate still ferments and dries its beans by hand.\n\n# The second visit\n\nIn 2016 the **fermenting boxes** were rebuilt in cedar.', coverPhotoId: ids[0], dateLabel: '2013 and 2016' })
-      // 1.3: a Part tree. "2016 visit" is made first, so "First visit" (made next) sits above it.
-      const later = S.createPart(tx, lib, ser, null, '2016 visit')
-      const first = S.createPart(tx, lib, ser, null, 'First visit')
+      S.updateSeries(tx, lib, ser, { summary: 'Two visits to a working cocoa estate above Maracas Valley, in 2013 and 2016.', narrative: 'The estate still ferments and dries its beans by hand.\n\n# The second visit\n\nIn 2016 the **fermenting boxes** were rebuilt in cedar.', coverPhotoId: ids[0], dateLabel: '2013 and 2016' })
+      // A Story tree. "2016 visit" is made first, so "First visit" (made next) sits above it.
+      later = S.createPart(tx, lib, ser, null, '2016 visit')
+      first = S.createPart(tx, lib, ser, null, 'First visit')
       const drying = S.createPart(tx, lib, ser, first, 'Drying the beans')
       S.addToPart(tx, lib, ser, first, ids.slice(0, 3))
       S.addToPart(tx, lib, ser, drying, [ids[1], ids[2]])
       S.takeOutOfPart(tx, lib, ser, first, [ids[2]])
-      S.addToPart(tx, lib, ser, later, [ids[3]])
-      S.updatePart(tx, lib, ser, first, { coverPhotoId: ids[0], summary: 'January 2013, in the dry season.', writeup: 'The estate house and the **drying racks**.' })
+      S.addToPart(tx, lib, ser, later, [ids[3], ids[1]])
+      // 1.5: every Story has its own Facets, from any Facet, independent of the Collection's.
+      S.updatePart(tx, lib, ser, first, { coverPhotoId: ids[0], summary: 'January 2013, in the dry season.', writeup: 'The estate house and the **drying racks**.', primaryNodeId: n.cocoa })
+      S.setStorySecondary(tx, lib, ser, first, n.maracas, true)
       S.updatePart(tx, lib, ser, drying, { summary: 'Beans on the sliding roofs.', primaryNodeId: n.processing })
-      S.updatePart(tx, lib, ser, later, { coverPhotoId: ids[3], summary: 'March 2016.' })
-      // 1.4: "2016 visit" is a Feature Part (same slug as the Feature tag below: one Feature), with key photos.
+      S.updatePart(tx, lib, ser, later, { coverPhotoId: ids[3], summary: 'March 2016: from pod to bean.', primaryNodeId: n.processing })
+      // "2016 visit" is a Feature Story with roles: Cover (its cover), Key, Supporting.
       S.updatePart(tx, lib, ser, later, { kind: 'feature', slug: 'cocoa-from-pod-to-bean' })
-      S.setKeyPhotos(tx, lib, ser, later, [ids[3]], true)
+      S.setPhotoRole(tx, lib, ser, later, [ids[1]], 'key')
       S.setKeyPhotos(tx, lib, ser, first, [ids[0]], true)
       S.setFeatured(tx, lib, ser, ids[0], true)
       S.setSupporting(tx, lib, ser, n.processing, true)
       S.setPlace(tx, lib, ser, n.northern, true)
+      S.setStoryPublished(tx, lib, ser, [first, drying, later], true)
+      const bay = S.storyFromPhotos(tx, lib, coast, [ids[4]], 'Maracas Bay')
+      S.updatePart(tx, lib, coast, bay, { primaryNodeId: n.maracas, summary: 'The bay from the lookout at dusk.' })
+      S.setStoryPublished(tx, lib, coast, [bay], true)
     })
-    const feat = lib.action('f', (tx) => Fe.createFeature(tx, lib, 'Cocoa: from pod to bean')).value
-    lib.action('tag', (tx) => Fe.tagFeature(tx, lib, feat, [ids[0], ids[3], ids[1]], true))
-    lib.action('tick', (tx) => { W.tickSeries(tx, lib, sid, [ser], true); W.tickPhotos(tx, lib, sid, [ids[4]], true) })
+    // A Story that was live under another slug: its old address redirects (redirects.json).
+    lib.db.prepare("UPDATE series_parts SET slug = 'first-trip', slug_frozen = 1 WHERE id = ?").run(first)
+    lib.action('slug', (tx) => S.updatePart(tx, lib, ser, first, { slug: 'first-visit' }))
+    // The Feature article, as a writer returns it (refs, not Photo IDs); Facets stores it and turns refs into Photo IDs.
+    const raw = (i: number): string => C.readPhotos(lib, [ids[i]])[0].rawKey
+    const proc = C.readNodes(lib).find((x) => x.id === n.processing)!.publicId
+    const pkg = path.join(root, 'response', 'feature', 'cocoa-from-pod-to-bean')
+    fs.mkdirSync(path.join(pkg, 'illustrations'), { recursive: true })
+    fs.writeFileSync(path.join(pkg, 'index.md'), `---\ntitle: "Cocoa: from pod to bean"\nsummary: How a Northern Range estate turns ripe pods into dry beans, step by step.\ncover: ${raw(3)}\ndate: 2026-12-07\nstatus: published\nauthor: Sample Photographer\nwriter: { kind: ai, name: Claude, request: ER-0001 }\ntopics:\n  series: [SER-000001]\n  nodes: [${proc}]\nsections: true\n---\nRipe pods are cut from the trunk, split, and their wet beans scraped into cedar boxes. Six days later they go out to dry.\n\n## Fermenting\n\n{{photo ${raw(3)} wide}}\n\nThe boxes are turned every two days.\n\n## Drying\n\n{{photo ${raw(1)}}}\n\n{{diagram drying-roofs.svg "How the sliding roofs work" alt="Two roofs on rails over a drying floor"}}\n\n## After the estate\n\nThe beans leave in sacks for the cooperative. See {{series SER-000001}}.\n`)
+    fs.writeFileSync(path.join(pkg, 'illustrations', 'drying-roofs.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500"><rect x="100" y="300" width="1000" height="40" fill="#8a6d3b"/><rect x="100" y="200" width="480" height="20" fill="#555"/><rect x="620" y="200" width="480" height="20" fill="#555"/><text x="600" y="420" font-size="28" text-anchor="middle">Drying floor; the roofs slide off on rails in the sun</text></svg>')
+    fs.writeFileSync(path.join(pkg, 'briefs.md'), '## B1: A photo of the cooperative\n- Kind: photo\n- Status: to do\n')
+    const art = A.storeArticle(lib, later, pkg, 'ER-0001')
+    if (art.problems.length) throw new Error(art.problems.join('; '))
     const site = W.readSites(lib).find((x) => x.id === sid)!
     const { images } = await makeImages(lib, site, selectContent(lib, site).photos)
     const p = prepare(lib, site, null, images)
     if (!p.audit.passed) throw new Error(p.audit.problems.join('; '))
-    const { files } = deliveryFiles(p, { appVersion: '0.8.0', note: 'Sample delivery made by the Facets tests', createdAt: '2026-12-04T09:00:00-04:00' }, images)
+    const { files } = deliveryFiles(p, { appVersion: '0.9.0-a', note: 'Sample delivery made by the Facets tests', createdAt: '2026-12-07T09:00:00-04:00' }, images)
     const out = path.resolve(__dirname, '..', 'samples', 'P-0001')
     fs.rmSync(path.resolve(__dirname, '..', 'samples'), { recursive: true, force: true })
     writeDeliveryFolder(out, files)
@@ -115,11 +139,17 @@ run('sample delivery', () => {
         fs.copyFileSync(m.files[size], target)
       }
     }
-    fs.writeFileSync(path.resolve(__dirname, '..', 'samples', 'README.md'), `# Sample delivery (Web Content Standard 1.3)
+    fs.writeFileSync(path.resolve(__dirname, '..', 'samples', 'README.md'), `# Sample delivery (Web Content Standard 1.5)
 
-Made by Facets' tests (\`tests/sample.test.ts\`, run with \`FACETS_SAMPLE=1\`). © Cynmark Systems Limited.
+Made by Facets' tests (\`tests/sample.test.ts\`, run with \`FACETS_SAMPLE=1\`), Facets 0.9.0-a. © Cynmark Systems Limited.
 
-- \`P-0001/\`: a complete first delivery for **Fotografia** with image store \`r2\`: 5 photos (one Shoot \`NRES\`), one Public Series (\`SER-1\`) with a Part tree (standard 1.3: "First visit" with the sub-part "Drying the beans", and "2016 visit"; one photo in two Parts), Albums in Subject, Activity and Place, one Location branch, one Feature tag, full-accuracy positions with elevation, camera details, public sidecars. It is what Facets commits to \`incoming/P-0001/\`.
+- \`P-0001/\`: a complete first delivery for **Fotografia** with image store \`r2\`. It is what Facets commits to \`incoming/P-0001/\`:
+  - 5 photos (one Shoot \`NRES\`), all in **published Stories** (1.5: only those are delivered).
+  - Two Public **Collections** (\`series.json\`; labels \`COL-1\`, \`COL-2\`). \`COL-1\` has a Story tree: "First visit" with the sub-Story "Drying the beans", and "2016 visit", a **Feature Story** (\`kind: feature\`, slug \`cocoa-from-pod-to-bean\`) with photo **roles** (cover, key, supporting). One photo is in two Stories. Every Story has its own slug, \`path\`, cover and Facets (Primary and Secondary from any Facet, not its Collection's). \`COL-2\` has one Story, "Maracas Bay".
+  - Albums in Subject, Activity and Place; \`facets.json\` nodes list the Stories classified under them (\`stories\`, \`storyCount\`).
+  - \`redirects.json\`: \`/series/…\` to \`/collections/…\` for both Collections, and one earlier Story slug (\`first-trip\` → \`first-visit\`).
+  - \`features.json\` and \`features/cocoa-from-pod-to-bean/\`: the Feature article as stored in Facets (photo refs already turned into Photo IDs; \`briefs.md\` left out), with an SVG diagram.
+  - One Location branch, full-accuracy positions with elevation, camera details, public sidecars.
 - \`r2/\`: the image files as they would sit in the R2 bucket (\`<site folder>/<size>/<Photo ID>-<hash8>.jpg\`), so a site can be previewed locally by serving this folder in place of \`https://img.cynmark.app\`.
 
 The pictures are synthetic (flat colours). Camera file names never appear anywhere; Facets' privacy check passed.

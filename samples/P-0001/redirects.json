@@ -1,0 +1,14 @@
+[
+  {
+    "from": "/collections/cocoa-estates-of-the-northern-range/first-trip/",
+    "to": "/collections/cocoa-estates-of-the-northern-range/first-visit/"
+  },
+  {
+    "from": "/series/cocoa-estates-of-the-northern-range/",
+    "to": "/collections/cocoa-estates-of-the-northern-range/"
+  },
+  {
+    "from": "/series/the-north-coast/",
+    "to": "/collections/the-north-coast/"
+  }
+]

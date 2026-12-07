@@ -55,9 +55,7 @@
         "order": 1
       }
     ],
-    "features": [
-      "cocoa-from-pod-to-bean"
-    ],
+    "features": [],
     "sortKey": "2013-01-15T09:14:22|NRES-00001",
     "imageHash": "sha256:9c0f0c977198e26fe89ac38ee88111b820675cf4cc3f2890dc31fe57179d2bcb"
   },
@@ -115,7 +113,8 @@
         "part": 3,
         "parts": [
           "p3",
-          "p4"
+          "p4",
+          "p2"
         ],
         "order": 2
       }
@@ -296,7 +295,16 @@
       ]
     },
     "location": "loc-0004",
-    "series": [],
+    "series": [
+      {
+        "id": "SER-000002",
+        "part": 2,
+        "parts": [
+          "p2"
+        ],
+        "order": 1
+      }
+    ],
     "features": [],
     "sortKey": "2016-03-01T18:05:44|NRES-00005",
     "imageHash": "sha256:78dd556dac69edcf027297320afa08f82bf0c1acde249f0277b008248186f2b9"

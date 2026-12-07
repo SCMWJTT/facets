@@ -66,7 +66,9 @@
       "order": 8,
       "crossRefs": [],
       "photoCount": 4,
-      "seriesCount": 1
+      "seriesCount": 1,
+      "stories": [],
+      "storyCount": 1
     },
     {
       "id": "subj-0012",
@@ -85,7 +87,9 @@
       "order": 1,
       "crossRefs": [],
       "photoCount": 4,
-      "seriesCount": 1
+      "seriesCount": 1,
+      "stories": [],
+      "storyCount": 1
     },
     {
       "id": "subj-0013",
@@ -105,7 +109,15 @@
       "order": 1,
       "crossRefs": [],
       "photoCount": 4,
-      "seriesCount": 1
+      "seriesCount": 1,
+      "stories": [
+        {
+          "collection": "SER-000001",
+          "story": "p3",
+          "role": "primary"
+        }
+      ],
+      "storyCount": 1
     },
     {
       "id": "act-0009",
@@ -123,7 +135,20 @@
       "order": 9,
       "crossRefs": [],
       "photoCount": 2,
-      "seriesCount": 1
+      "seriesCount": 1,
+      "stories": [
+        {
+          "collection": "SER-000001",
+          "story": "p2",
+          "role": "primary"
+        },
+        {
+          "collection": "SER-000001",
+          "story": "p4",
+          "role": "primary"
+        }
+      ],
+      "storyCount": 2
     },
     {
       "id": "plc-0008",
@@ -141,7 +166,20 @@
       "order": 8,
       "crossRefs": [],
       "photoCount": 1,
-      "seriesCount": 0
+      "seriesCount": 1,
+      "stories": [
+        {
+          "collection": "SER-000001",
+          "story": "p3",
+          "role": "secondary"
+        },
+        {
+          "collection": "SER-000002",
+          "story": "p2",
+          "role": "primary"
+        }
+      ],
+      "storyCount": 2
     }
   ]
 }

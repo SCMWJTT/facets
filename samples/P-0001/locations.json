@@ -16,6 +16,8 @@
     "crossRefs": [],
     "photoCount": 0,
     "seriesCount": 0,
+    "stories": [],
+    "storyCount": 0,
     "position": null,
     "level": "Country"
   },
@@ -37,6 +39,8 @@
     "crossRefs": [],
     "photoCount": 0,
     "seriesCount": 0,
+    "stories": [],
+    "storyCount": 0,
     "position": null,
     "level": "Island or Region"
   },
@@ -59,6 +63,8 @@
     "crossRefs": [],
     "photoCount": 0,
     "seriesCount": 0,
+    "stories": [],
+    "storyCount": 0,
     "position": {
       "lat": 10.72,
       "lon": -61.3

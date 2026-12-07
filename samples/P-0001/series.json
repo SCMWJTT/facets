@@ -1,10 +1,11 @@
 [
   {
     "id": "SER-000001",
-    "label": "SER-1: Cocoa",
+    "label": "COL-1: Cocoa",
     "shortName": "Cocoa",
     "slug": "cocoa-estates-of-the-northern-range",
     "previousSlugs": [],
+    "address": "/collections/cocoa-estates-of-the-northern-range/",
     "title": "Cocoa estates of the Northern Range",
     "summary": "Two visits to a working cocoa estate above Maracas Valley, in 2013 and 2016.",
     "narrative": "The estate still ferments and dries its beans by hand.\n\n# The second visit\n\nIn 2016 the **fermenting boxes** were rebuilt in cedar.",
@@ -33,8 +34,24 @@
         "writeup": "The estate house and the **drying racks**.",
         "order": 1,
         "depth": 1,
-        "primary": null,
-        "kind": "part",
+        "primary": "subj-0013",
+        "kind": "story",
+        "slug": "first-visit",
+        "previousSlugs": [
+          "first-trip"
+        ],
+        "path": [
+          "cocoa-estates-of-the-northern-range",
+          "first-visit"
+        ],
+        "secondary": [
+          "plc-0008"
+        ],
+        "keywords": [
+          "plc-0008"
+        ],
+        "published": true,
+        "cover": "NRES-00001",
         "key": [
           "NRES-00001"
         ],
@@ -65,7 +82,18 @@
         "order": 1,
         "depth": 2,
         "primary": "act-0009",
-        "kind": "part",
+        "kind": "story",
+        "slug": "drying-the-beans",
+        "previousSlugs": [],
+        "path": [
+          "cocoa-estates-of-the-northern-range",
+          "first-visit",
+          "drying-the-beans"
+        ],
+        "secondary": [],
+        "keywords": [],
+        "published": true,
+        "cover": "NRES-00002",
         "key": [],
         "no": 4,
         "label": "Drying the beans",
@@ -89,30 +117,44 @@
         "id": "p2",
         "parent": null,
         "name": "2016 visit",
-        "summary": "March 2016.",
+        "summary": "March 2016: from pod to bean.",
         "writeup": "",
         "order": 2,
         "depth": 1,
-        "primary": null,
+        "primary": "act-0009",
         "kind": "feature",
         "slug": "cocoa-from-pod-to-bean",
-        "key": [
-          "NRES-00004"
+        "previousSlugs": [],
+        "path": [
+          "cocoa-estates-of-the-northern-range",
+          "cocoa-from-pod-to-bean"
         ],
+        "secondary": [],
+        "keywords": [],
+        "published": true,
+        "cover": "NRES-00004",
+        "key": [
+          "NRES-00002"
+        ],
+        "roles": {
+          "NRES-00002": "key",
+          "NRES-00004": "cover"
+        },
         "no": 2,
         "label": "2016 visit",
         "notes": "",
         "representative": "NRES-00004",
         "members": [
+          "NRES-00002",
           "NRES-00004"
         ],
-        "count": 1,
+        "count": 2,
         "position": {
           "lat": 10.724002,
           "lon": -61.289991
         },
         "dates": {
-          "from": "2016-03-01",
+          "from": "2013-01-15",
           "to": "2016-03-01"
         }
       }
@@ -129,5 +171,75 @@
     "writeup": "",
     "sources": "",
     "sortKey": "SER-000001"
+  },
+  {
+    "id": "SER-000002",
+    "label": "COL-2: north coast",
+    "shortName": "north coast",
+    "slug": "the-north-coast",
+    "previousSlugs": [],
+    "address": "/collections/the-north-coast/",
+    "title": "The north coast",
+    "summary": "Bays and lookouts along the North Coast Road.",
+    "narrative": "",
+    "primary": "plc-0008",
+    "secondary": [],
+    "supporting": [],
+    "themeRationale": "",
+    "cover": "NRES-00005",
+    "featured": [],
+    "members": [
+      "NRES-00005"
+    ],
+    "parts": [
+      {
+        "id": "p2",
+        "parent": null,
+        "name": "Maracas Bay",
+        "summary": "The bay from the lookout at dusk.",
+        "writeup": "",
+        "order": 1,
+        "depth": 1,
+        "primary": "plc-0008",
+        "kind": "story",
+        "slug": "maracas-bay",
+        "previousSlugs": [],
+        "path": [
+          "the-north-coast",
+          "maracas-bay"
+        ],
+        "secondary": [],
+        "keywords": [],
+        "published": true,
+        "cover": "NRES-00005",
+        "key": [],
+        "no": 2,
+        "label": "Maracas Bay",
+        "notes": "",
+        "representative": "NRES-00005",
+        "members": [
+          "NRES-00005"
+        ],
+        "count": 1,
+        "position": {
+          "lat": 10.757712,
+          "lon": -61.438446
+        },
+        "dates": {
+          "from": "2016-03-01",
+          "to": "2016-03-01"
+        }
+      }
+    ],
+    "places": [],
+    "anchor": null,
+    "dates": {
+      "from": "2016-03-01",
+      "to": "2016-03-01",
+      "label": ""
+    },
+    "writeup": "",
+    "sources": "",
+    "sortKey": "SER-000002"
   }
 ]
