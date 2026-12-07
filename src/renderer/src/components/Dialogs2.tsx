@@ -59,12 +59,12 @@ export function NewSeriesDialog({ close, ids }: { close: () => void; ids: number
     }
   }
   return (
-    <Dialog title="New Series" onClose={close} wide sub={`From ${ids.length} selected photo${ids.length === 1 ? '' : 's'}. A Series is an editorial collection with one main purpose; it may use photos from several Shoots and gets its own permanent Series ID.`}
-      foot={<><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" disabled={!ok || busy} onClick={() => void create()}>{warn.length ? 'Create anyway' : 'Create Series'}</button></>}>
+    <Dialog title="New Collection" onClose={close} wide sub={`From ${ids.length} selected photo${ids.length === 1 ? '' : 's'}. A Collection is an editorial collection with one main purpose; it may use photos from several Shoots and gets its own permanent Collection ID.`}
+      foot={<><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" disabled={!ok || busy} onClick={() => void create()}>{warn.length ? 'Create anyway' : 'Create Collection'}</button></>}>
       <div>
-        <div className="label">Title <span className="hint">unique among active Series</span></div>
+        <div className="label">Title <span className="hint">unique among active Collections</span></div>
         <input className="field" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Richard's Bake and Shark — Ash Wednesday 2026" onKeyDown={(e) => e.key === 'Enter' && ok && void create()} />
-        {titleClash && <div className="err">Another Series ({titleClash.publicId}) already has this title. Add a year or a place to tell them apart.</div>}
+        {titleClash && <div className="err">Another Collection ({titleClash.publicId}) already has this title. Add a year or a place to tell them apart.</div>}
       </div>
       <div>
         <div className="label">Short name <span className="hint">up to {SHORT_MAX} characters, unique; shown as COL-{nextNo}: {short || '…'} (the number is a guide; it is issued when created)</span></div>
@@ -73,7 +73,7 @@ export function NewSeriesDialog({ close, ids }: { close: () => void; ids: number
       </div>
       <div>
         <div className="label">Primary Facet and keyword <span className="hint">can be chosen later</span></div>
-        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>“This Series exists mainly to document ___.” A thing → Subject. An action → Activity. A named occasion → Event. A person or group → People. An idea → Theme.</div>
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>“This Collection exists mainly to document ___.” A thing → Subject. An action → Activity. A named occasion → Event. A person or group → People. An idea → Theme.</div>
         <div className="facet-pick">
           {facets.map((t) => (
             <button key={t.id} className={facet?.id === t.id ? 'on' : ''} style={{ color: facet?.id === t.id ? facetColor(t.key) : undefined }} title={t.definition} onClick={(e) => pick(e.currentTarget, t)}>
@@ -102,7 +102,7 @@ export function NewSeriesDialog({ close, ids }: { close: () => void; ids: number
           <Icon name="alert" size={14} />
           <div>
             This would largely repeat {warn.map((x, i) => <span key={x.seriesId}>{i ? ', ' : ''}<b>{x.title}</b> ({x.publicId}: {x.pct}% of these photos, {x.reason})</span>)}.
-            One Series per purpose is best; you may still create it if the purpose differs.
+            One Collection per purpose is best; you may still create it if the purpose differs.
           </div>
         </div>
       )}
@@ -121,10 +121,10 @@ export function ApplySeriesDialog({ close, id }: { close: () => void; id: number
   if (!s) return null
   const counts = (nid: number): number => s.members.filter((m) => byId.get(m)?.nodes.includes(nid)).length
   return (
-    <Dialog title="Apply Series keywords to member photos" onClose={close}
-      sub={`“${s.title}” has ${s.members.length} member photos. Series keywords never reach photos silently: tick the ones to add to every member. This is one step you can undo.`}
+    <Dialog title="Apply Collection keywords to member photos" onClose={close}
+      sub={`“${s.title}” has ${s.members.length} member photos. Collection keywords never reach photos silently: tick the ones to add to every member. This is one step you can undo.`}
       foot={<><button className="btn ghost" onClick={close}>Cancel</button><button className="btn primary" disabled={!chosen.size} onClick={async () => { await act('applySeriesKeywords', id, [...chosen]); close() }}>Apply {chosen.size} keyword{chosen.size === 1 ? '' : 's'}</button></>}>
-      {nodes.length === 0 ? <div className="muted">This Series has no primary or supporting keywords yet.</div> : nodes.map((nid) => {
+      {nodes.length === 0 ? <div className="muted">This Collection has no primary or supporting keywords yet.</div> : nodes.map((nid) => {
         const n = ctx.nodeById.get(nid)
         const t = n ? ctx.trees.find((x) => x.id === n.treeId) : undefined
         const have = counts(nid)
@@ -261,7 +261,7 @@ export function TidyDialog({ close, treeId }: { close: () => void; treeId: numbe
             ))}
           </div>
           <div className="hsec">
-            <div className="hname">Unused entries <span className="meta">{r.unused.length}; not on any photo or Series</span></div>
+            <div className="hname">Unused entries <span className="meta">{r.unused.length}; not on any photo or Collection</span></div>
             {r.unused.length === 0 ? <div className="muted">None.</div> : (
               <div className="tidy-list">{r.unused.slice(0, 400).map((u) => <button key={u.id} className="linkbtn" onClick={() => open(u.id)}>{u.path}</button>)}</div>
             )}
@@ -281,7 +281,7 @@ export function NewFacetDialog({ close }: { close: () => void }) {
   const key = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   return (
     <Dialog title="Add a Facet (advanced)" onClose={close}
-      sub="The five Facets (Subject, Activity, Event, People, Theme) are meant to cover every Series. A sixth Facet appears everywhere — the navigator, Classify, Series homes and exports — and cannot be removed once used."
+      sub="The five Facets (Subject, Activity, Event, People, Theme) are meant to cover every Collection. A sixth Facet appears everywhere — the navigator, Classify, Collection homes and exports — and cannot be removed once used."
       foot={<><button className="btn ghost" onClick={close}>Cancel</button><button className="btn danger" disabled={!sure || !key || !definition.trim()} onClick={async () => { const r = await act('createFacet', { key, name: name.trim(), multi: true, definition: definition.trim() }); if (r?.ok) close() }}>Add Facet</button></>}>
       <div><div className="label">Name</div><input className="field" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></div>
       <div><div className="label">Defining question</div><input className="field" value={definition} onChange={(e) => setDefinition(e.target.value)} placeholder="e.g. Which technique was used?" /></div>

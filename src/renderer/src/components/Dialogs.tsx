@@ -410,7 +410,7 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
               </select>
               <span className="muted" style={{ fontSize: 12 }}>with their full path.</span>
             </div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Flat keywords that are not part of any path go to Subject › Unsorted. A mapping to a tree that does not exist yet creates a hidden legacy tree. Everything seeded from Lightroom arrives as Internal until reviewed.</div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Flat keywords that sit on no path go to Subject › Unsorted. A mapping to a tree that does not exist yet creates a hidden legacy tree. Everything seeded from Lightroom arrives as Internal until reviewed.</div>
           </div>
           <label className="check"><input type="checkbox" checked={s.seedLocationFromIptc} onChange={(e) => up({ seedLocationFromIptc: e.target.checked })} />Fill the Location tree from Lightroom's Country, State, City and Location fields</label>
         </>
@@ -511,8 +511,8 @@ function ShortcutRows() {
     ['Ctrl+Shift+C / Ctrl+Shift+V', 'Copy fields / paste fields'],
     ['Ctrl+Alt+V', 'Paste again with the last choices'],
     ['Ctrl+N', 'New shoot from selection'],
-    ['Ctrl+Shift+N', 'New Series from selection (opens it in the Series module)'],
-    ['Ctrl+1 … Ctrl+6', 'Library, Map, Series, Hierarchies, Registry, History'],
+    ['Ctrl+Shift+N', 'New Collection from selection (opens it in the Collections module)'],
+    ['Ctrl+1 … Ctrl+6', 'Library, Map, Collections, Hierarchies, Registry, History'],
     ['Alt+F, E, V, O, T, P, H', 'Open the File, Edit, View, Organise, Tools, Options or Help menu'],
     ['Ctrl+wheel', 'Thumbnail size'],
     ['F11', 'Full screen'],
@@ -577,8 +577,8 @@ export const ICON_LEGEND: { icon: React.ReactNode; name: string; meaning: string
   { icon: <Icon name="pin" size={12} />, name: 'Pin (hollow)', meaning: 'Location intentionally unknown, hidden or not retained' },
   { icon: <Icon name="placeTick" size={12} />, name: 'Place label tick', meaning: 'Has a Location entry' },
   { icon: <span className="mono" style={{ color: 'var(--accent2)', fontSize: 10 }}>ASHW</span>, name: 'Shoot code', meaning: 'In a Shoot' },
-  { icon: <span style={{ color: 'var(--f-activity)', display: 'grid' }}><Icon name="activity" size={12} /></span>, name: 'Facet icon (tinted)', meaning: "In a Series; shows that Series' Primary Facet. A number appears if it is in several" },
-  { icon: <span style={{ color: 'var(--d-private)', display: 'grid' }}><Icon name="lock" size={12} /></span>, name: 'Lock (red)', meaning: 'Private: the photo, its Shoot or a Private Series' },
+  { icon: <span style={{ color: 'var(--f-activity)', display: 'grid' }}><Icon name="activity" size={12} /></span>, name: 'Facet icon (tinted)', meaning: "In a Collection; shows that Collection's Primary Facet. A number appears if it is in several" },
+  { icon: <span style={{ color: 'var(--d-private)', display: 'grid' }}><Icon name="lock" size={12} /></span>, name: 'Lock (red)', meaning: 'Private: the photo, its Shoot or a Private Collection' },
   { icon: <Icon name="tag" size={12} dash />, name: 'Dashed tag', meaning: 'Has Internal or unreviewed tags' },
   { icon: <Icon name="sparkle" size={12} />, name: 'Sparkle', meaning: 'AI proposals pending review' },
   { icon: <Icon name="people" size={12} />, name: 'People', meaning: 'Shows identifiable people' },
@@ -663,7 +663,7 @@ const GLOSSARY: [string, string][] = [
   ['Photo ID', 'The permanent public identity, e.g. ASHW-00001. Issued once a Photo is in a Shoot. Never reused.'],
   ['Set', 'A named working selection of Photos. Imports make one. Not provenance, editorial meaning or publication.'],
   ['Shoot', 'A real-world capture outing, with a permanent four-character code. A Photo has at most one Shoot.'],
-  ['Series', 'An editorial collection with one primary purpose; may span Shoots. Has its own Series ID (SER-000014).'],
+  ['Collection', 'An editorial collection with one primary purpose; may span Shoots. Has its own Collection ID (SER-000014, shown as COL-14).'],
   ['Facet', 'One of five classification dimensions: Subject, Activity, Event, People, Theme. Each has its own keyword tree.'],
   ['Location', 'A separate, optional geographic system: place tree, positions and a location state. Not a Facet.'],
   ['Domain', 'Public (may be published), Private (never leaves the library) or Internal (provisional until promoted).'],
@@ -688,7 +688,7 @@ function WorkflowDialog({ close }: { close: () => void }) {
     ['Shoots', 'Group photos into Shoots (Ctrl+N) and assign Photo IDs.'],
     ['Locate', 'Correct positions in the Locate tab, assign places, or set a location state.'],
     ['Classify', 'Add Facet keywords in the Classify tab. Lightroom keywords arrive as Internal tags to review.'],
-    ['Editorialise', 'Build Series with a Primary Facet, narrative and cover (stage 3).'],
+    ['Editorialise', 'Build Collections with a Primary Facet, narrative and cover (stage 3).'],
     ['Verify and publish', 'Resolve gaps and privacy, mark items Ready, and publish JSON to your sites (stage 7).']
   ]
   return (

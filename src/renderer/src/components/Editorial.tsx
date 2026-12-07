@@ -69,7 +69,7 @@ export function EditorialWorkspace() {
         </div>
         <div className="ed-root muted" title={root}>Saved in {root} <button className="linkbtn" onClick={async () => { const r = await call<string | null>('chooseEditorialRoot'); if (r) setRoot(r) }}>Change</button></div>
         <div className="sm-scroll">
-          {!list.length && <div className="muted" style={{ padding: 16, lineHeight: 1.5 }}>No requests yet. Select a Part in the Series module (or some photos) and choose <b>Editorial request…</b>, or press New request.</div>}
+          {!list.length && <div className="muted" style={{ padding: 16, lineHeight: 1.5 }}>No requests yet. Select a Story in the Collections module (or some photos) and choose <b>Editorial request…</b>, or press New request.</div>}
           {list.map((r) => (
             <div key={r.id} className={'ed-row' + (cur === r.id ? ' on' : '')} onClick={() => setCur(r.id)}>
               <div className="row" style={{ gap: 6 }}><span className="mono">{r.requestId}</span><span className={'ed-status ' + r.status}>{r.status === 'open' ? 'waiting for the writer' : r.status === 'answered' ? `${r.pending} to review` : 'closed'}</span></div>
@@ -93,8 +93,8 @@ export function newRequestMenu() {
   const open = (props: Record<string, unknown>): void => s.openDialog('editorialRequest', props)
   return [
     { head: 'New editorial request for…' },
-    { label: part ? `The part "${part.name}"` : 'A part (choose one in the Series module)', icon: 'series', disabled: !part, onClick: () => open({ type: part!.kind === 'feature' ? 'feature' : 'part', seriesId: ser!.id, partId: part!.id }) },
-    { label: ser ? `The whole Series "${ser.title}"` : 'A Series (open one in the Series module)', icon: 'series', disabled: !ser, onClick: () => open({ type: 'series', seriesId: ser!.id }) },
+    { label: part ? `The Story "${part.name}"` : 'A Story (choose one in the Collections module)', icon: 'series', disabled: !part, onClick: () => open({ type: part!.kind === 'feature' ? 'feature' : 'part', seriesId: ser!.id, partId: part!.id }) },
+    { label: ser ? `The whole Collection "${ser.title}"` : 'A Collection (open one in the Collections module)', icon: 'series', disabled: !ser, onClick: () => open({ type: 'series', seriesId: ser!.id }) },
     { label: `The ${sel.length} selected photo${sel.length === 1 ? '' : 's'}`, icon: 'image', disabled: !sel.length, onClick: () => open({ type: 'photos', photoIds: sel }) },
     { label: 'Identify the selected photos', icon: 'eye', disabled: !sel.length, onClick: () => open({ type: 'identify', photoIds: sel }) },
     { label: 'Album intros (choose keywords in Hierarchies)', icon: 'tree', disabled: s.explorerNode === null, onClick: () => open({ type: 'album', nodeIds: [s.explorerNode] }) }
@@ -202,12 +202,12 @@ function ObjectCard({ reqId, items, after }: { reqId: number; items: EdItem[]; a
     title = <><span className="mono">{img?.rawKey}</span> {img?.publicId ? <span className="muted">· {img.publicId}</span> : null}</>
   } else if (kind === 'series') {
     const s = series.find((x) => x.id === id)
-    title = <>Series: {s?.title}</>
+    title = <>Collection: {s?.title}</>
     img = s?.coverPhotoId ? byId.get(s.coverPhotoId) : undefined
   } else if (kind === 'part') {
     const s = series.find((x) => x.parts.some((p) => p.id === id))
     const p = s?.parts.find((x) => x.id === id)
-    title = <>Part: {p?.name} <span className="muted">· {s?.title}</span></>
+    title = <>Story: {p?.name} <span className="muted">· {s?.title}</span></>
     img = p?.cover ? byId.get(p.cover) : undefined
   } else {
     const n = ctx.nodeById.get(id)
@@ -310,7 +310,7 @@ function ItemRow({ it, after }: { it: EdItem; after: () => void }) {
 const SIZES = [1024, 1568, 2048]
 const FIELD_NAMES: Record<string, string> = {
   'photo.title': 'Photo titles', 'photo.caption': 'Photo captions', 'photo.alt': 'Alt text', 'photo.note': 'Photo notes', 'photo.keywords': 'Keywords', 'photo.identity': 'Identify subjects',
-  'part.summary': 'Part summary', 'part.writeup': 'Part write-up', 'series.title': 'Series title', 'series.summary': 'Series summary', 'series.narrative': 'Series narrative',
+  'part.summary': 'Story summary', 'part.writeup': 'Story write-up', 'series.title': 'Collection title', 'series.summary': 'Collection summary', 'series.narrative': 'Collection narrative',
   'node.description': 'Album intro', feature: 'Feature article'
 }
 const QUALITIES = [60, 70, 80]
@@ -371,7 +371,7 @@ export function EditorialRequestDialog({ close, props }: { close: () => void; pr
           </div>
         </div>
         <div>
-          <div className="label">Brief for the writer <span className="hint">facts, the story, what to stress; the Series, Part and photo briefs are sent too</span></div>
+          <div className="label">Brief for the writer <span className="hint">facts, the story, what to stress; the Collection, Story and photo briefs are sent too</span></div>
           <textarea className="field" rows={5} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="e.g. Shot off Crown Point, near the airport. Pelicans fish freely here; other birds feed where the waves break." />
         </div>
         <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>

@@ -28,7 +28,7 @@ async function libraryCall(method: string, ...args: unknown[]): Promise<void> {
 export const WORKSPACES: [Workspace, string][] = [
   ['library', 'Library'],
   ['map', 'Map'],
-  ['series', 'Series'],
+  ['series', 'Collections'],
   ['editorial', 'Editorial'],
   ['publish', 'Publish'],
   ['hierarchies', 'Hierarchies'],
@@ -168,18 +168,18 @@ function organiseMenu(): MenuItem[] {
     { label: 'Assign Photo IDs', icon: 'hash', onClick: cmd.assignNames },
     { label: 'Withdraw Photo IDs', onClick: () => { const ids = cmd.need(); if (ids) void act('withdrawNames', ids) } },
     { sep: true },
-    { label: 'New Series from Selection…', icon: 'series', key: 'Ctrl+Shift+N', onClick: cmd.newSeries },
-    { label: 'New Empty Series', onClick: () => void cmd.newEmptySeries() },
+    { label: 'New Collection from Selection…', icon: 'series', key: 'Ctrl+Shift+N', onClick: cmd.newSeries },
+    { label: 'New Empty Collection', onClick: () => void cmd.newEmptySeries() },
     { label: 'New Editorial Request', icon: 'quill', sub: () => newRequestMenu() },
     {
-      label: 'Add to Series',
+      label: 'Add to Collection',
       sub: () =>
         s.series.length
           ? s.series.map((x) => ({ label: `${seriesLabel(x)} · ${x.title}`, onClick: () => { const ids = cmd.need(); if (ids) void cmd.addToSeries(x.id, ids) } }))
-          : [{ label: 'No Series yet', disabled: true }]
+          : [{ label: 'No Collections yet', disabled: true }]
     },
     {
-      label: 'Apply Series keywords to members…',
+      label: 'Apply Collection keywords to members…',
       disabled: s.seriesTarget === null && s.source.kind !== 'series',
       onClick: () => s.openDialog('applySeries', { id: s.seriesTarget ?? (s.source as { id: number }).id })
     },

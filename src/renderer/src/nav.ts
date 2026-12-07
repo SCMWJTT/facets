@@ -45,7 +45,7 @@ export function goBack(): void {
   if (p.focusId !== null) setTimeout(() => document.querySelector(`[data-id="${p.focusId}"]`)?.scrollIntoView({ block: 'nearest' }), 60)
 }
 
-const NAMES: Record<string, string> = { library: 'Library', map: 'Map', series: 'Series', editorial: 'Editorial', publish: 'Publish', hierarchies: 'Hierarchies', registry: 'Registry', history: 'History' }
+const NAMES: Record<string, string> = { library: 'Library', map: 'Map', series: 'Collections', editorial: 'Editorial', publish: 'Publish', hierarchies: 'Hierarchies', registry: 'Registry', history: 'History' }
 /** What Back would go to, for the button's tooltip; null when there is nowhere to go. */
 export function useBackLabel(): string | null {
   return useSyncExternalStore(

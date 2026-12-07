@@ -37,7 +37,7 @@ export const FIELDS: Record<string, Field> = {
   lon: { label: 'Longitude', w: 100, edit: 'lon', kind: 'number', get: (p) => (p.lon === null ? '' : String(p.lon)) },
   captured: { label: 'Captured', w: 140, get: (p) => (p.captured ?? '').replace('T', ' '), sort: 'captured' },
   shoot: { label: 'Shoot', w: 90, get: (p, c) => (p.shootId ? c.shoots.get(p.shootId)?.code ?? '' : ''), sort: 'shoot' },
-  series: { label: 'Series', w: 170, get: (p, c) => p.series.map((id) => c.series.get(id)).filter(Boolean).map((x) => seriesLabel(x!)).join('; ') },
+  series: { label: 'Collection', w: 170, get: (p, c) => p.series.map((id) => c.series.get(id)).filter(Boolean).map((x) => seriesLabel(x!)).join('; ') },
   locstate: { label: 'Location state', w: 120, get: (p) => LOCATION_STATES.find((x) => x[0] === p.locationState)?.[1] ?? '' },
   status: { label: 'Status', w: 80, get: (p) => p.status, sort: 'status' },
   file: { label: 'Full path', w: 320, get: (p) => p.filePath }

@@ -266,7 +266,7 @@ function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRe
     dragging = null
     if (!ids.length) return
     if (e.altKey) {
-      if (await confirm(`Merge ${ids.length === 1 ? `"${ctx.nodeById.get(ids[0])?.label}"` : `${ids.length} keywords`} into "${pathLabel(n.id, ctx.nodeById)}"?`, 'Photos, Series and sub-keywords move to it; the merged names become its alternate names. You can undo this.', 'Merge'))
+      if (await confirm(`Merge ${ids.length === 1 ? `"${ctx.nodeById.get(ids[0])?.label}"` : `${ids.length} keywords`} into "${pathLabel(n.id, ctx.nodeById)}"?`, 'Photos, Collections and sub-keywords move to it; the merged names become its alternate names. You can undo this.', 'Merge'))
         void act('mergeNodes', ids, n.id)
       return
     }
@@ -391,7 +391,7 @@ function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRe
               onClick={(e) => pick(n.id, e, order)}
               onDoubleClick={() => setEditing(n.id)}
               onContextMenu={(e) => menu(e, n)}
-              title={`${pathLabel(n.id, ctx.nodeById)}${n.aliases.length ? `\nAlso: ${n.aliases.join(', ')}` : ''}\n${pc} photo${pc === 1 ? '' : 's'} · ${sc} Series${dragging ? '' : '\nDrag to move (Alt+drag merges); drop between keywords to reorder'}`}>
+              title={`${pathLabel(n.id, ctx.nodeById)}${n.aliases.length ? `\nAlso: ${n.aliases.join(', ')}` : ''}\n${pc} photo${pc === 1 ? '' : 's'} · ${sc} Collection${dragging ? '' : '\nDrag to move (Alt+drag merges); drop between keywords to reorder'}`}>
               <span className="tw" onClick={(e) => { e.stopPropagation(); toggle(n.id) }}>{r.hasKids && <Icon name={open.has(n.id) ? 'down' : 'right'} size={11} stroke={2.2} />}</span>
               {editing === n.id ? (
                 <input autoFocus defaultValue={n.label} onClick={(e) => e.stopPropagation()}
@@ -404,7 +404,7 @@ function Column({ title, hint, head, sections, ctx, counts, q, sel, pick, showRe
               {dom === 'internal' && <span className="dom internal" title="Internal: provisional" />}
               {noDesc && <span className="nodesc" title="No description yet: the website shows the description as the Album introduction"><Icon name="alert" size={11} /></span>}
               {n.lat !== null && <Icon name="pin" size={11} />}
-              <span className="n" title={`${pc} photos (with sub-keywords) · ${sc} Series`}>{pc.toLocaleString()}{sc ? <span className="sn"> · {sc} Series</span> : null}</span>
+              <span className="n" title={`${pc} photos (with sub-keywords) · ${sc} Collection`}>{pc.toLocaleString()}{sc ? <span className="sn"> · {sc} Collection</span> : null}</span>
             </div>
           )
         })}
@@ -438,7 +438,7 @@ function KeywordPicker({ ctx, mode, ids, close }: { ctx: Ctx; mode: 'place' | 'm
   const go = async (target: TNode): Promise<void> => {
     close()
     if (mode === 'merge') {
-      if (await confirm(`Merge ${nodes.length === 1 ? `"${nodes[0].label}"` : `${nodes.length} keywords`} into "${pathLabel(target.id, ctx.nodeById)}"?`, 'Photos, Series and sub-keywords move to it; the merged names become its alternate names. You can undo this.', 'Merge'))
+      if (await confirm(`Merge ${nodes.length === 1 ? `"${nodes[0].label}"` : `${nodes.length} keywords`} into "${pathLabel(target.id, ctx.nodeById)}"?`, 'Photos, Collections and sub-keywords move to it; the merged names become its alternate names. You can undo this.', 'Merge'))
         void act('mergeNodes', ids, target.id)
     } else void act('moveNodes', ids, target.id, null)
   }
@@ -462,7 +462,7 @@ function KeywordPicker({ ctx, mode, ids, close }: { ctx: Ctx; mode: 'place' | 'm
         {query && hits.map((n) => row(n))}
         {query && !hits.length && <div className="muted" style={{ padding: 10 }}>Nothing found.</div>}
       </div>
-      <div className="muted" style={{ fontSize: 12 }}>{mode === 'merge' ? 'Merging moves the photos, Series and sub-keywords; the merged keyword is kept as an alternate name and its website address redirects.' : 'The keyword moves with its sub-keywords and all its photos and Series. Lightroom (Internal) tags become Public in a Facet.'}</div>
+      <div className="muted" style={{ fontSize: 12 }}>{mode === 'merge' ? 'Merging moves the photos, Collections and sub-keywords; the merged keyword is kept as an alternate name and its website address redirects.' : 'The keyword moves with its sub-keywords and all its photos and Collections. Lightroom (Internal) tags become Public in a Facet.'}</div>
     </Dialog>
   )
 }
@@ -507,7 +507,7 @@ function NodeDetails({ n, ctx, h, counts }: { n: TNode; ctx: Ctx; h: Tree; count
   const series = useStore((s) => s.series)
   const using = useMemo(() => {
     const d = descendants(n.id, ctx)
-    return series.map((x) => ({ x, role: x.primaryNodeId !== null && d.has(x.primaryNodeId) ? 'Primary' : x.secondary.some((id) => d.has(id)) ? 'Secondary' : x.supporting.some((id) => d.has(id)) ? 'supporting' : x.parts.some((p) => p.primaryNodeId !== null && d.has(p.primaryNodeId)) ? 'a part' : '' })).filter((y) => y.role)
+    return series.map((x) => ({ x, role: x.primaryNodeId !== null && d.has(x.primaryNodeId) ? 'Primary' : x.secondary.some((id) => d.has(id)) ? 'Secondary' : x.supporting.some((id) => d.has(id)) ? 'supporting' : x.parts.some((p) => p.primaryNodeId !== null && d.has(p.primaryNodeId)) ? 'a Story' : '' })).filter((y) => y.role)
   }, [series, n.id, ctx])
   const cover = n.coverPhotoId !== null ? useStore.getState().byId.get(n.coverPhotoId) : undefined
   const below = useMemo(() => {
@@ -530,7 +530,7 @@ function NodeDetails({ n, ctx, h, counts }: { n: TNode; ctx: Ctx; h: Tree; count
         <div className="muted" style={{ fontSize: 12 }}>{chain.slice(0, -1).map((a) => a.label).join(' › ') || h.name}{level ? ` · ${level}` : ''}</div>
         <h3 style={{ fontSize: 17 }}>{n.label}</h3>
         <div className="muted mono" style={{ fontSize: 11 }}>{h.name} · public ID {n.publicId}{n.shortCode ? ` · ${n.shortCode}` : ''}{n.retired ? ' · retired' : ''}</div>
-        <div className="muted" style={{ fontSize: 11.5 }}>{(counts.photos.get(n.id) ?? 0).toLocaleString()} photos (with sub-keywords) · {(counts.direct.get(n.id) ?? 0).toLocaleString()} directly · {counts.series.get(n.id) ?? 0} Series</div>
+        <div className="muted" style={{ fontSize: 11.5 }}>{(counts.photos.get(n.id) ?? 0).toLocaleString()} photos (with sub-keywords) · {(counts.direct.get(n.id) ?? 0).toLocaleString()} directly · {counts.series.get(n.id) ?? 0} Collection</div>
       </div>
       <div className="insp-body" style={{ paddingTop: 4 }}>
         <Field label="Label" value={n.label} onCommit={(v) => v.trim() && void act('updateNode', n.id, { label: v })} />
@@ -552,16 +552,16 @@ function NodeDetails({ n, ctx, h, counts }: { n: TNode; ctx: Ctx; h: Tree; count
         <div>
           <div className="label">Cover photo <span className="hint">double-click a photo below to choose it</span></div>
           <div className="row" style={{ alignItems: 'center', gap: 10 }}>
-            <div className="part-cover small">{cover && thumbUrl(cover.id, cover.thumbVer) ? <img src={thumbUrl(cover.id, cover.thumbVer)!} alt="" /> : <div className="ph" />}</div>
+            <div className="Story-cover small">{cover && thumbUrl(cover.id, cover.thumbVer) ? <img src={thumbUrl(cover.id, cover.thumbVer)!} alt="" /> : <div className="ph" />}</div>
             <span className="muted" style={{ fontSize: 12 }}>{cover ? cover.title || cover.publicId : 'None chosen: the website uses its best photo'}</span>
             {cover && <button className="linkbtn" onClick={() => void act('updateNode', n.id, { coverPhotoId: null })}>Clear</button>}
           </div>
         </div>
         <div>
-          <div className="label">Series that use it <span className="hint">{using.length}</span></div>
+          <div className="label">Collections that use it <span className="hint">{using.length}</span></div>
           {using.length === 0 ? <div className="muted" style={{ fontSize: 12 }}>None.</div> : using.map(({ x, role }) => (
-            <div key={x.id} className="nav-item" onClick={() => cmd.openSeriesModule(x.id)} title="Open in the Series module">
-              <span className="sernum mono">SER-{seriesNumber(x.publicId)}</span><span className="lbl">{x.title}</span><span className="muted" style={{ fontSize: 11 }}>{role}</span>
+            <div key={x.id} className="nav-item" onClick={() => cmd.openSeriesModule(x.id)} title="Open in the Collections module">
+              <span className="sernum mono">COL-{seriesNumber(x.publicId)}</span><span className="lbl">{x.title}</span><span className="muted" style={{ fontSize: 11 }}>{role}</span>
             </div>
           ))}
         </div>

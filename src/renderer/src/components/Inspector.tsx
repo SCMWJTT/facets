@@ -36,7 +36,7 @@ export function Inspector({ seriesModule }: { seriesModule?: number | null } = {
   const active = useActiveSeries(photos)
   const seriesId = inModule ? seriesModule : active
 
-  const tabs = [['details', 'Details'], ['locate', 'Locate'], ['shoot', 'Shoot'], ['series', 'Series']]
+  const tabs = [['details', 'Details'], ['locate', 'Locate'], ['shoot', 'Shoot'], ['series', 'Collection']]
   const cur = tabs.some(([k]) => k === tab) ? tab : 'details'
   const empty = (
     <div className="insp-body" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center' }}>
@@ -52,7 +52,7 @@ export function Inspector({ seriesModule }: { seriesModule?: number | null } = {
     <>
       <div className={'target-strip ' + (cur === 'series' ? 'series plain' : 'photos')}>
         {cur === 'series'
-          ? <span><Icon name="series" size={12} /> {inModule ? <ModuleTarget /> : seriesId !== null ? 'Editing the whole Series' : 'Series'}{photos.length ? ` · ${photos.length.toLocaleString()} photo${photos.length === 1 ? '' : 's'} selected` : ''}</span>
+          ? <span><Icon name="series" size={12} /> {inModule ? <ModuleTarget /> : seriesId !== null ? 'Editing the whole Collection' : 'Collection'}{photos.length ? ` · ${photos.length.toLocaleString()} photo${photos.length === 1 ? '' : 's'} selected` : ''}</span>
           : <>Editing {photos.length === 1 ? '1 photo' : `${photos.length.toLocaleString()} photos`}</>}
       </div>
       {photos.length > 0 && !(cur === 'details' && showPreview) && <Head photos={photos} />}
@@ -80,13 +80,13 @@ export function Inspector({ seriesModule }: { seriesModule?: number | null } = {
 /** Series module: what the Series tab edits. */
 function ModuleTarget() {
   const focus = useStore((s) => s.partFocus)
-  return <>{focus !== null && focus !== 'none' ? 'Editing the part in focus' : 'Editing the whole Series'}</>
+  return <>{focus !== null && focus !== 'none' ? 'Editing the Story in focus' : 'Editing the whole Collection'}</>
 }
 
 function SeriesFocusTab({ seriesId }: { seriesId: number | null }) {
   const s = useStore((st) => st.series.find((x) => x.id === seriesId))
   const focus = useStore((st) => st.partFocus)
-  if (!s) return <div className="muted">Choose a Series on the left.</div>
+  if (!s) return <div className="muted">Choose a Collection on the left.</div>
   const part = focus !== null && focus !== 'none' ? s.parts.find((p) => p.id === focus) : undefined
   return part ? <PartEditor key={part.id} s={s} part={part} /> : <SeriesEditor key={s.id} id={s.id} noMembers />
 }

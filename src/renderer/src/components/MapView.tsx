@@ -345,7 +345,7 @@ export function MapView({ visible }: { visible: Visible }) {
         const sz = Math.max(52, thumbSize(m.getZoom()) + 8)
         return L.divIcon({
           className: '',
-          html: `<div class="mthumb ser cl" style="width:${sz}px;height:${sz}px">${url ? `<img src="${url}" draggable="false">` : ''}<span class="mser">${c.getChildCount()} parts</span><span class="mcount">${kids.reduce((a, k) => a + (k.mark?.ids.length ?? 0), 0)}</span></div>`,
+          html: `<div class="mthumb ser cl" style="width:${sz}px;height:${sz}px">${url ? `<img src="${url}" draggable="false">` : ''}<span class="mser">${c.getChildCount()} Stories</span><span class="mcount">${kids.reduce((a, k) => a + (k.mark?.ids.length ?? 0), 0)}</span></div>`,
           iconSize: [sz, sz],
           iconAnchor: [sz / 2, sz / 2]
         })
@@ -356,7 +356,7 @@ export function MapView({ visible }: { visible: Visible }) {
       const isSel = mark.ids.some((id) => sel.has(id))
       const mk = L.marker([mark.lat, mark.lon], { icon: seriesIcon(mark, size, isSel), riseOnHover: true }) as L.Marker & { mark?: SeriesMark }
       mk.mark = mark
-      mk.bindTooltip(`<b>${mark.label}</b><br>${mark.title}${mark.parts > 1 ? `<br>${mark.partLabel ? esc(mark.partLabel) : 'Not in a part'}` : ''}<br>${mark.ids.length} photo${mark.ids.length === 1 ? '' : 's'}`, { direction: 'top', offset: [0, -size / 2] })
+      mk.bindTooltip(`<b>${mark.label}</b><br>${mark.title}${mark.parts > 1 ? `<br>${mark.partLabel ? esc(mark.partLabel) : 'Not in a Story'}` : ''}<br>${mark.ids.length} photo${mark.ids.length === 1 ? '' : 's'}`, { direction: 'top', offset: [0, -size / 2] })
       mk.on('click', (e: L.LeafletMouseEvent) => {
         if (modeRef.current === 'place') return
         const s = useStore.getState()
@@ -457,7 +457,7 @@ export function MapView({ visible }: { visible: Visible }) {
     const src = s.source
     if (src.kind === 'all') return 'All photos'
     if (src.kind === 'group') return src.code
-    if (src.kind === 'series') { const x = visible.ctx.series.get(src.id); return x ? `COL-${Number(x.publicId.replace(/\D/g, ''))}: ${x.shortName}` : 'Series' }
+    if (src.kind === 'series') { const x = visible.ctx.series.get(src.id); return x ? `COL-${Number(x.publicId.replace(/\D/g, ''))}: ${x.shortName}` : 'Collection' }
     if (src.kind === 'set') return s.sets.find((x) => x.id === src.id)?.name ?? 'Set'
     if (src.kind === 'shoot') return visible.ctx.shoots.get(src.id)?.code ?? 'Shoot'
     return 'Library view'
@@ -469,11 +469,11 @@ export function MapView({ visible }: { visible: Visible }) {
         <span className="lead">Main</span>
         <select className="select" value={mp.primary} onChange={(e) => setMap({ primary: e.target.value })} title="The main group is shown as thumbnails">
           <option value="view">Library view: {viewLabel} ({visible.list.length.toLocaleString()})</option>
-          <option value="series">Series (one thumbnail per part)</option>
+          <option value="series">Collection (one thumbnail per Story)</option>
           {groups.map((g) => <option key={g.code} value={g.code}>{g.code}{g.name ? ` · ${g.name}` : ''} ({g.ids.length})</option>)}
         </select>
         {seriesMode && (
-          <select className="select" value={seriesFacet} onChange={(e) => setMap({ seriesFacet: e.target.value })} title="Show only Series whose Primary Facet is…">
+          <select className="select" value={seriesFacet} onChange={(e) => setMap({ seriesFacet: e.target.value })} title="Show only Collections whose Primary Facet is…">
             <option value="">All Facets</option>
             {visible.ctx.trees.filter((t) => t.kind === 'facet').map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
           </select>
@@ -481,7 +481,7 @@ export function MapView({ visible }: { visible: Visible }) {
         <span className="lead" style={{ marginLeft: 6 }}>Also show</span>
         <div className="gchips">
           {seriesMode && (
-            <button className={'gchip' + (showOthers ? ' on' : '')} title="Photos in the Library view that are not in the Series shown, as small markers" onClick={() => setMap({ showOthers: !showOthers })}>
+            <button className={'gchip' + (showOthers ? ' on' : '')} title="Photos in the Library view that are not in the Collection shown, as small markers" onClick={() => setMap({ showOthers: !showOthers })}>
               <span className="gdot" style={{ background: 'var(--accent)' }} />Other photos in view ({others.length || (showOthers ? 0 : '…')})
             </button>
           )}
@@ -512,7 +512,7 @@ export function MapView({ visible }: { visible: Visible }) {
         {mode === 'place' && <div className="map-hint">Click the map to place {selected.size ? `the ${selected.size} selected photo${selected.size === 1 ? '' : 's'}` : 'the selection (select photos first)'} · Esc to cancel</div>}
         {mode === 'box' && <div className="map-hint">Drag a box around the photos to select them · Ctrl adds</div>}
         {seriesMode && seriesMarks.unplaced > 0 && (
-          <div className="map-unplaced">{seriesMarks.unplaced} Series part{seriesMarks.unplaced === 1 ? ' has' : 's have'} no position (no placed photo and no anchor)</div>
+          <div className="map-unplaced">{seriesMarks.unplaced} {seriesMarks.unplaced === 1 ? 'Story has' : 'Stories have'} no position (no placed photo and no anchor)</div>
         )}
         {unplaced > 0 && (
           <div className="map-unplaced">
@@ -541,10 +541,10 @@ function SelectionStrip({ onEsc }: { onEsc: () => void }) {
     <div className="selstrip">
       <div className="selstrip-head">
         <b>{selected.size ? `${selected.size.toLocaleString()} selected` : 'Nothing selected'}</b>
-        <span className="muted">{selected.size ? 'Drag these onto a Series, Set or group in the navigator' : 'Click thumbnails on the map, or Shift+drag a box'}</span>
+        <span className="muted">{selected.size ? 'Drag these onto a Collection, Set or group in the navigator' : 'Click thumbnails on the map, or Shift+drag a box'}</span>
         <span className="grow" />
         <button className="btn small ghost" disabled={!selected.size} onClick={() => cmd.newGroup()} title="New working group (Ctrl+T)"><Icon name="group" size={13} />New group</button>
-        <button className="btn small ghost" disabled={!selected.size} onClick={() => cmd.newSeries()} title="New Series (Ctrl+Shift+N)"><Icon name="series" size={13} />New Series</button>
+        <button className="btn small ghost" disabled={!selected.size} onClick={() => cmd.newSeries()} title="New Collection (Ctrl+Shift+N)"><Icon name="series" size={13} />New Collection</button>
         <button className="btn small ghost" disabled={!selected.size} onClick={() => useStore.getState().select([])}>Clear</button>
       </div>
       <div className="selstrip-row" draggable={selected.size > 0}

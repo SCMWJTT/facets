@@ -75,7 +75,7 @@ function sourceLabel(ctx: Ctx): string {
     case 'noShoot': return 'Not in a Shoot'
     case 'locUnknown': return 'Location unknown'
     case 'pending': return 'Pending review'
-    case 'series': { const x = ctx.series.get(src.id); return x ? `${seriesLabel(x)} · ${x.title}` : 'Series' }
+    case 'series': { const x = ctx.series.get(src.id); return x ? `${seriesLabel(x)} · ${x.title}` : 'Collection' }
     case 'group': { const g = s.groups.find((x) => x.code === src.code); return g ? `${g.code}${g.name ? ` · ${g.name}` : ''}` : 'Working group' }
     case 'set': return s.sets.find((x) => x.id === src.id)?.name ?? 'Set'
     case 'shoot': { const x = ctx.shoots.get(src.id); return x ? `${x.code} · ${x.name}` : 'Shoot' }
@@ -562,9 +562,9 @@ function footerLine(p: PhotoRow, key: string, ctx: Ctx): { text: string; cls: st
 /** "Series: SER-12: Veg" for one Series, "Series: 12, 24" for several, "Series: None". */
 export function seriesLine(p: PhotoRow, ctx: Ctx): string {
   const list = p.series.map((id) => ctx.series.get(id)).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => a.publicId.localeCompare(b.publicId))
-  if (!list.length) return 'Series: None'
-  if (list.length === 1) return `Series: ${seriesLabel(list[0])}`
-  return `Series: ${list.map((x) => seriesNumber(x.publicId)).join(', ')}`
+  if (!list.length) return 'Collection: None'
+  if (list.length === 1) return `Collection: ${seriesLabel(list[0])}`
+  return `Collection: ${list.map((x) => seriesNumber(x.publicId)).join(', ')}`
 }
 
 /** The glyph for one thumbnail icon, as drawn on the tile and in the icon bar. */

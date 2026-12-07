@@ -18,7 +18,7 @@ export function SeriesEditor({ id, compact = false, noMembers = false }: { id: n
   const s = useStore((st) => st.series.find((x) => x.id === id))
   const byId = useStore((st) => st.byId)
   const ctx = useCtx()
-  if (!s) return <div className="muted" style={{ padding: 16 }}>This Series no longer exists (it may have been retired or undone).</div>
+  if (!s) return <div className="muted" style={{ padding: 16 }}>This Collection no longer exists (it may have been retired or undone).</div>
   const members = s.members.map((m) => byId.get(m)).filter((p): p is PhotoRow => !!p)
   return (
     <div className="series-editor col">
@@ -43,16 +43,16 @@ export function SeriesEditor({ id, compact = false, noMembers = false }: { id: n
           <div className="hname">For writers <span className="meta">private: sent in editorial requests</span><span className="grow" />
             <button className="btn small" onClick={() => useStore.getState().openDialog('editorialRequest', { type: 'series', seriesId: s.id })}><Icon name="quill" size={13} />Editorial request…</button>
           </div>
-          <Commit label="Brief for the whole Series" value={s.brief} multiline rows={3} onCommit={(v) => void act('updateSeries', s.id, { brief: v })} />
+          <Commit label="Brief for the whole Collection" value={s.brief} multiline rows={3} onCommit={(v) => void act('updateSeries', s.id, { brief: v })} />
         </div>
       )}
       <Readiness s={s} ctx={ctx} />
       <PublishHistory s={s} />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-        <button className="btn small" onClick={() => useStore.getState().openDialog('applySeries', { id: s.id })}><Icon name="tag" size={13} />Apply Series keywords to members…</button>
+        <button className="btn small" onClick={() => useStore.getState().openDialog('applySeries', { id: s.id })}><Icon name="tag" size={13} />Apply Collection keywords to members…</button>
         <span className="grow" />
         <button className="btn small ghost" title="Keep it, but stop using it" onClick={() => void retireSeries(s)}>Retire…</button>
-        <button className="btn small ghost danger" title="Delete this Series permanently (the photos are not affected)" onClick={() => void deleteSeries(s)}><Icon name="trash" size={13} />Delete…</button>
+        <button className="btn small ghost danger" title="Delete this Collection permanently (the photos are not affected)" onClick={() => void deleteSeries(s)}><Icon name="trash" size={13} />Delete…</button>
       </div>
       <SeriesHistory id={s.id} />
     </div>
@@ -73,7 +73,7 @@ function Header({ s }: { s: Series }) {
         <div style={{ width: 200 }}><Commit label={`Short name (max ${SHORT_MAX})`} value={s.shortName} onCommit={(v) => void act('updateSeries', s.id, { shortName: v })} /></div>
         <div className="grow"><Commit label="Title (unique)" value={s.title} onCommit={(v) => void act('updateSeries', s.id, { title: v })} /></div>
       </div>
-      <div className="muted mono" style={{ fontSize: 11, marginTop: -6 }}>Series ID {s.publicId} (never changes)</div>
+      <div className="muted mono" style={{ fontSize: 11, marginTop: -6 }}>Collection ID {s.publicId} (never changes)</div>
       <div className="muted mono" style={{ fontSize: 11, marginTop: -6 }}>slug: {s.slug}{s.slugFrozen ? ' (frozen at publication)' : ' (follows the title until first published)'}</div>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div>
@@ -118,12 +118,12 @@ function Primary({ s, ctx }: { s: Series; ctx: Ctx }) {
           <button className="linkbtn" title="Open this keyword in the Hierarchies module" onClick={() => cmd.showInHierarchies(node.id)}>Show in Hierarchies</button>
         </div>
       ) : (
-        <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>“This Series exists mainly to document ___.” A thing → Subject; an action → Activity; a named occasion → Event; a person or group → People; an idea → Theme. Choose the deepest accurate entry.</div>
+        <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>“This Collection exists mainly to document ___.” A thing → Subject; an action → Activity; a named occasion → Event; a person or group → People; an idea → Theme. Choose the deepest accurate entry.</div>
       )}
       {tree?.key === 'theme' && (
         <div style={{ marginTop: 8 }}>
-          <Commit label="Theme rationale (why this idea is the Series' home)" value={s.themeRationale} multiline rows={2} onCommit={(v) => void act('updateSeries', s.id, { themeRationale: v })} />
-          {!s.themeRationale.trim() && <div className="warnline"><Icon name="alert" size={12} /> A Theme Series should say why in a sentence or two. It can still be saved and published; Publish lists it under Warnings.</div>}
+          <Commit label="Theme rationale (why this idea is the Collection's home)" value={s.themeRationale} multiline rows={2} onCommit={(v) => void act('updateSeries', s.id, { themeRationale: v })} />
+          {!s.themeRationale.trim() && <div className="warnline"><Icon name="alert" size={12} /> A Theme Collection should say why in a sentence or two. It can still be saved and published; Publish lists it under Warnings.</div>}
         </div>
       )}
     </div>
@@ -151,7 +151,7 @@ function Supporting({ s, ctx }: { s: Series; ctx: Ctx }) {
       <div className="hname">Secondary Facets and supporting keywords <span className="meta">any Facet; mark up to two as Secondary</span><span className="grow" />
         <button className="btn small ghost" onClick={(e) => add(e.currentTarget)}><Icon name="plus" size={13} /> Add</button>
       </div>
-      {s.supporting.length === 0 ? <div className="muted" style={{ fontSize: 12 }}>None. These describe the Series; they reach member photos only through “Apply Series keywords”.</div> : (
+      {s.supporting.length === 0 ? <div className="muted" style={{ fontSize: 12 }}>None. These describe the Collection; they reach member photos only through “Apply Collection keywords”.</div> : (
         <div className="chips">
           {[...s.supporting].sort((a, b) => Number(s.secondary.includes(b)) - Number(s.secondary.includes(a))).map((nid) => {
             const n = ctx.nodeById.get(nid)
@@ -206,7 +206,7 @@ function Places({ s, ctx }: { s: Series; ctx: Ctx }) {
           ))}
         </div>
       </div>
-      <div className="muted" style={{ fontSize: 11.5, marginTop: 5 }}>The anchor is where the Series sits on the Atlas (dragging it on the Map arrives with the Map workspace).</div>
+      <div className="muted" style={{ fontSize: 11.5, marginTop: 5 }}>The anchor is where the Collection sits on the Atlas (dragging it on the Map arrives with the Map workspace).</div>
     </div>
   )
 }
@@ -239,7 +239,7 @@ function Members({ s, members, ctx }: { s: Series; members: PhotoRow[]; ctx: Ctx
   const rest = notInPart(s).length
   return (
     <div className="hsec">
-      <div className="hname">Photos <span className="meta">{members.length}{s.parts.length ? ` · ${s.parts.length} part${s.parts.length === 1 ? '' : 's'}, ${rest} not in a part` : ''} · {s.featured.length} featured</span><span className="grow" />
+      <div className="hname">Photos <span className="meta">{members.length}{s.parts.length ? ` · ${s.parts.length} ${s.parts.length === 1 ? 'Story' : 'Stories'}, ${rest} not in a Story` : ''} · {s.featured.length} featured</span><span className="grow" />
         <div className="seg" title="Member order">
           <button className={s.memberOrder === 'capture' ? 'on' : ''} onClick={() => void act('updateSeries', s.id, { memberOrder: 'capture' })}>By time</button>
           <button className={s.memberOrder === 'manual' ? 'on' : ''} onClick={() => void act('updateSeries', s.id, { memberOrder: 'manual' })} title="Drag thumbnails to set an editorial order">Manual</button>
@@ -256,22 +256,22 @@ function Members({ s, members, ctx }: { s: Series; members: PhotoRow[]; ctx: Ctx
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => { e.preventDefault(); if (drag !== null) move(drag, p.id); setDrag(null) }}
               onDragEnd={() => setDrag(null)}
-              title={`${p.title || p.rawKey}${p.shootId ? ` · ${ctx.shoots.get(p.shootId)?.code}` : ''}${parts.length ? `\nIn: ${parts.map((x) => partPath(s, x.id)).join('; ')}` : s.parts.length ? '\nNot in a part' : ''}`}
+              title={`${p.title || p.rawKey}${p.shootId ? ` · ${ctx.shoots.get(p.shootId)?.code}` : ''}${parts.length ? `\nIn: ${parts.map((x) => partPath(s, x.id)).join('; ')}` : s.parts.length ? '\nNot in a Story' : ''}`}
               onClick={(e) => { const st = useStore.getState(); if (e.ctrlKey || e.metaKey) { const n = new Set(st.selected); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); st.select(n, p.id) } else st.select([p.id], p.id) }}>
               {u ? <img src={u} alt="" draggable={false} /> : <div className="ph" />}
-              {s.coverPhotoId === p.id && <span className="cover-mark" title="Series cover">Cover</span>}
+              {s.coverPhotoId === p.id && <span className="cover-mark" title="Collection cover">Cover</span>}
               {featured && <span className="feat-mark" title="Featured"><Icon name="star" size={9} fill stroke={0} /></span>}
               <div className="mem-tools">
-                <button title="Make this the Series cover" onClick={() => void act('updateSeries', s.id, { coverPhotoId: p.id })}><Icon name="image" size={11} /></button>
+                <button title="Make this the Collection cover" onClick={() => void act('updateSeries', s.id, { coverPhotoId: p.id })}><Icon name="image" size={11} /></button>
                 <button className={featured ? 'on' : ''} title={featured ? 'Remove from featured' : 'Add to featured (up to 12)'} onClick={() => void act('setSeriesFeatured', s.id, p.id, !featured)}><Icon name="star" size={11} fill={featured} stroke={featured ? 0 : 1.6} /></button>
-                <button title="Remove from this Series" onClick={() => void act('removeFromSeries', s.id, [p.id])}><Icon name="x" size={11} /></button>
+                <button title="Remove from this Collection" onClick={() => void act('removeFromSeries', s.id, [p.id])}><Icon name="x" size={11} /></button>
               </div>
             </div>
           )
         })}
-        <button className="mem add" title="Add the selected photos to this Series" onClick={() => { const ids = cmd.need(); if (ids) void cmd.addToSeries(s.id, ids) }}><Icon name="plus" size={18} /><span>Add selected</span></button>
+        <button className="mem add" title="Add the selected photos to this Collection" onClick={() => { const ids = cmd.need(); if (ids) void cmd.addToSeries(s.id, ids) }}><Icon name="plus" size={18} /><span>Add selected</span></button>
       </div>
-      <div className="muted" style={{ fontSize: 11.5 }}>Parts are made and filled in the Series module.</div>
+      <div className="muted" style={{ fontSize: 11.5 }}>Stories are made and filled in the Collections module.</div>
     </div>
   )
 }
@@ -290,7 +290,7 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
   const facets = visibleTrees(ctx).filter((t) => t.kind === 'facet')
   const pickPrimary = (el: HTMLElement): void =>
     openMenuAt(el, [
-      { head: "This part's Primary Facet (optional)" },
+      { head: "This Story's Primary Facet (optional)" },
       ...facets.map((t) => ({
         label: t.name,
         icon: treeIcon(t.key, t.icon),
@@ -307,16 +307,16 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
       <div className="row" style={{ gap: 8 }}>
         <span className="ser-head"><Icon name="series" size={13} /> {partPath(s, part.id)}</span>
         <span className="grow" />
-        <span className="muted" style={{ fontSize: 12 }}>{part.count} photo{part.count === 1 ? '' : 's'}{sub.length ? ` · ${sub.length} sub-part${sub.length === 1 ? '' : 's'}` : ''}</span>
+        <span className="muted" style={{ fontSize: 12 }}>{part.count} photo{part.count === 1 ? '' : 's'}{sub.length ? ` · ${sub.length} sub-${sub.length === 1 ? 'Story' : 'Stories'}` : ''}</span>
       </div>
       <Commit label="Name" value={part.name} onCommit={(v) => { if (v.trim()) void act('updateSeriesPart', s.id, part.id, { name: v }) }} />
       <div className="hsec">
-        <div className="hname">Cover <span className="meta">shown for this part on the website and the Atlas</span></div>
+        <div className="hname">Cover <span className="meta">shown for this Story on the website and the Atlas</span></div>
         <div className="row" style={{ gap: 10, alignItems: 'center' }}>
           <div className="part-cover">{u ? <img src={u} alt="" /> : <div className="ph" />}</div>
           <div className="col" style={{ gap: 4 }}>
             <div className="muted" style={{ fontSize: 12 }}>{part.coverPhotoId !== null ? 'Chosen by you' : part.cover !== null ? 'Its first photo (none chosen)' : 'No photos yet'}</div>
-            <button className="btn small ghost" disabled={selInSeries.length !== 1} title="Select one photo of this part, then click"
+            <button className="btn small ghost" disabled={selInSeries.length !== 1} title="Select one photo of this Story, then click"
               onClick={() => void act('updateSeriesPart', s.id, part.id, { coverPhotoId: selInSeries[0] })}>Use the selected photo</button>
             {part.coverPhotoId !== null && <button className="linkbtn" onClick={() => void act('updateSeriesPart', s.id, part.id, { coverPhotoId: null })}>Back to the first photo</button>}
           </div>
@@ -328,7 +328,7 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
         onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { writeup: v })} />
       <Commit label="Date label (optional, e.g. March 2016)" value={part.dateLabel} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { dateLabel: v })} />
       <div className="hsec">
-        <div className="hname">Primary Facet <span className="meta">optional; links this part to an Album</span><span className="grow" />
+        <div className="hname">Primary Facet <span className="meta">optional; links this Story to an Album</span><span className="grow" />
           <button className="btn small ghost" onClick={(e) => pickPrimary(e.currentTarget)}><Icon name="plus" size={13} />{prim ? 'Change' : 'Choose'}</button>
         </div>
         {prim ? (
@@ -338,7 +338,7 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
             </span>
             <button className="linkbtn" onClick={() => cmd.showInHierarchies(prim.id)}>Show in Hierarchies</button>
           </div>
-        ) : <div className="muted" style={{ fontSize: 12 }}>None. A part can have its own keyword, e.g. "Hummingbirds" in a Series about Birds.</div>}
+        ) : <div className="muted" style={{ fontSize: 12 }}>None. A Story can have its own keyword, e.g. "Hummingbirds" in a Collection about Birds.</div>}
       </div>
       <Commit label="Notes (private, never published)" value={part.notes} multiline rows={2} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { notes: v })} />
       <div className="hsec for-writers">
@@ -349,15 +349,15 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
         <div className="muted" style={{ fontSize: 12 }}>{part.keyPhotos.length ? `${part.keyPhotos.length} key photo${part.keyPhotos.length === 1 ? '' : 's'}` : 'No key photos'}: right-click photos in the grid › Mark as key photo.</div>
       </div>
       <div className="hsec">
-        <div className="hname">Feature <span className="meta">a long article with its own page, built from this part's photos</span></div>
-        <label className="check"><input type="checkbox" checked={part.kind === 'feature'} onChange={(e) => void act('updateSeriesPart', s.id, part.id, { kind: e.target.checked ? 'feature' : 'part' })} />This part is a Feature</label>
+        <div className="hname">Feature <span className="meta">a long article with its own page, built from this Story's photos</span></div>
+        <label className="check"><input type="checkbox" checked={part.kind === 'feature'} onChange={(e) => void act('updateSeriesPart', s.id, part.id, { kind: e.target.checked ? 'feature' : 'part' })} />This Story is a Feature</label>
         {part.kind === 'feature' && <Commit label="Web name (slug: lower-case words with hyphens; keep it once published)" value={part.slug} mono onCommit={(v) => { if (v.trim()) void act('updateSeriesPart', s.id, part.id, { slug: v }) }} />}
       </div>
       <PublishHistory s={s} asPart />
       <div className="row" style={{ gap: 6 }}>
-        {part.depth < PART_MAX_DEPTH && <button className="btn small ghost" onClick={() => void newPart(s, part.id)}><Icon name="plus" size={13} />New sub-part</button>}
+        {part.depth < PART_MAX_DEPTH && <button className="btn small ghost" onClick={() => void newPart(s, part.id)}><Icon name="plus" size={13} />New sub-Story</button>}
         <span className="grow" />
-        <button className="btn small ghost danger" onClick={() => void deletePart(s, part)}><Icon name="trash" size={13} />Delete part…</button>
+        <button className="btn small ghost danger" onClick={() => void deletePart(s, part)}><Icon name="trash" size={13} />Delete Story…</button>
       </div>
     </div>
   )
@@ -365,7 +365,7 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
 
 /** A new Part (at the top of its level), named straight away in the Structure. */
 export async function newPart(s: Series, parentId: number | null): Promise<void> {
-  const r = await act('createSeriesPart', s.id, parentId, 'New part')
+  const r = await act('createSeriesPart', s.id, parentId, 'New Story')
   const id = r?.data as number | undefined
   if (id) useStore.getState().set({ partFocus: id, partRename: id })
 }
@@ -374,9 +374,9 @@ export async function deletePart(s: Series, part: SeriesPart): Promise<void> {
   const sub = s.parts.filter((p) => p.parentId === part.id).length
   const parent = part.parentId !== null ? s.parts.find((p) => p.id === part.parentId) : undefined
   const ok = await confirm(
-    `Delete the part "${part.name}"?`,
-    `Its ${part.members.length} photo${part.members.length === 1 ? '' : 's'} go back to ${parent ? `"${parent.name}"` : 'the Series (Not in a part)'}${sub ? `; its ${sub} sub-part${sub === 1 ? '' : 's'} move${sub === 1 ? 's' : ''} up one level` : ''}. The photos stay in the Series. You can undo this.`,
-    'Delete part', true
+    `Delete the Story "${part.name}"?`,
+    `Its ${part.members.length} photo${part.members.length === 1 ? '' : 's'} go back to ${parent ? `"${parent.name}"` : 'the Collection (Not in a Story)'}${sub ? `; its ${sub} sub-${sub === 1 ? 'Story' : 'Stories'} move${sub === 1 ? 's' : ''} up one level` : ''}. The photos stay in the Collection. You can undo this.`,
+    'Delete Story', true
   )
   if (ok) {
     await act('deleteSeriesPart', s.id, part.id)
@@ -387,7 +387,7 @@ export async function deletePart(s: Series, part: SeriesPart): Promise<void> {
 
 /** The Part tree as a flat menu (indented), for Move to part › and Copy to part ›. */
 export function partTreeMenu(s: Series, onPick: (partId: number) => void, exclude: number | null = null): MenuItem[] {
-  if (!s.parts.length) return [{ label: 'No parts yet: make one in the Structure', disabled: true }]
+  if (!s.parts.length) return [{ label: 'No Stories yet: make one in the Structure', disabled: true }]
   return s.parts.map((p) => ({ label: `${'\u2003'.repeat(p.depth - 1)}${p.name} (${p.count})`, disabled: p.id === exclude, onClick: () => onPick(p.id) }))
 }
 
@@ -400,8 +400,8 @@ export async function deleteSeries(s: Series): Promise<void> {
   const sites = useStore.getState().sites.filter((x) => s.sitesLive.includes(x.id)).map((x) => x.name)
   const ok = await confirm(
     `Delete "${s.title}" permanently?`,
-    `${s.members.length} photo${s.members.length === 1 ? ' is a member' : 's are members'}${s.parts.length ? `, in ${s.parts.length} part${s.parts.length === 1 ? '' : 's'}` : ''}. The photos themselves are not affected.${sites.length ? ` It is removed from ${sites.join(' and ')} at the next publish (visitors are redirected).` : ''} Its ID ${s.publicId} is never reused. Undo works until the library is closed.`,
-    'Delete Series', true
+    `${s.members.length} photo${s.members.length === 1 ? ' is a member' : 's are members'}${s.parts.length ? `, in ${s.parts.length} ${s.parts.length === 1 ? 'Story' : 'Stories'}` : ''}. The photos themselves are not affected.${sites.length ? ` It is removed from ${sites.join(' and ')} at the next publish (visitors are redirected).` : ''} Its ID ${s.publicId} is never reused. Undo works until the library is closed.`,
+    'Delete Collection', true
   )
   if (!ok) return
   await act('deleteSeries', s.id)
@@ -420,7 +420,7 @@ function PublishHistory({ s, asPart = false }: { s: Series; asPart?: boolean }) 
   const link = (siteId: number, id: string): ReactElement => <button className="linkbtn mono" title="Open this publish in the Publish module" onClick={() => cmd.openPublishAt(siteId, id)}>{id}</button>
   return (
     <div className="hsec">
-      <div className="hname">On websites{asPart ? <span className="meta">(as part of the Series)</span> : null}</div>
+      <div className="hname">On websites{asPart ? <span className="meta">(as a member of the Collection)</span> : null}</div>
       {rows.map((x) => {
         const r = h.find((y) => y.siteId === x.id)
         const live = s.sitesLive.includes(x.id)
@@ -447,7 +447,7 @@ function Derived({ s, members, ctx }: { s: Series; members: PhotoRow[]; ctx: Ctx
   const times = members.map((p) => p.captured).filter((x): x is string => !!x).sort()
   return (
     <div className="hsec">
-      <div className="hname">Shoots and dates <span className="meta">derived from the members; never stored on the Series</span></div>
+      <div className="hname">Shoots and dates <span className="meta">derived from the members; never stored on the Collection</span></div>
       <div className="kv" style={{ gridTemplateColumns: '90px 1fr' }}>
         <div>Shoots</div>
         <div>{shoots.length ? shoots.map(([id, n]) => <span key={id} className="code" style={{ marginRight: 8 }} title={ctx.shoots.get(id)?.name}>{ctx.shoots.get(id)?.code} ({n})</span>) : '—'}</div>
@@ -470,8 +470,8 @@ function Overlap({ s }: { s: Series }) {
     <div className="warnbox">
       <Icon name="alert" size={14} />
       <div>
-        This Series largely repeats {w.map((x, i) => <span key={x.seriesId}>{i ? ', ' : ''}<b>{x.title}</b> ({x.publicId}: {x.pct}% shared, {x.reason})</span>)}.
-        A photo may be in several Series when the editorial purpose differs; otherwise consider merging them.
+        This Collection largely repeats {w.map((x, i) => <span key={x.seriesId}>{i ? ', ' : ''}<b>{x.title}</b> ({x.publicId}: {x.pct}% shared, {x.reason})</span>)}.
+        A photo may be in several Collections when the editorial purpose differs; otherwise consider merging them.
       </div>
     </div>
   )
@@ -490,7 +490,7 @@ function Readiness({ s, ctx }: { s: Series; ctx: Ctx }) {
   ]
   return (
     <div className="hsec">
-      <div className="hname">Ready to publish? <span className="meta">Series checks</span></div>
+      <div className="hname">Ready to publish? <span className="meta">Collection checks</span></div>
       <div className="checks">
         {checks.map(([l, ok]) => <span key={l} className={'check-item' + (ok ? ' ok' : '')}><Icon name={ok ? 'check' : 'x'} size={11} stroke={2.2} />{l}</span>)}
       </div>
@@ -533,13 +533,13 @@ export function PhotoSeriesTab({ photos, seriesId }: { photos: PhotoRow[]; serie
   for (const p of photos) for (const sid of p.series) counts.set(sid, (counts.get(sid) ?? 0) + 1)
   const addMenu = (el: HTMLElement): void =>
     openMenuAt(el, [
-      { label: 'New Series from these photos…', icon: 'plus', key: 'Ctrl+Shift+N', onClick: cmd.newSeries, disabled: !ids.length },
-      ...(series.length ? [{ sep: true } as const, { head: 'Add to an existing Series' }] : []),
+      { label: 'New Collection from these photos…', icon: 'plus', key: 'Ctrl+Shift+N', onClick: cmd.newSeries, disabled: !ids.length },
+      ...(series.length ? [{ sep: true } as const, { head: 'Add to an existing Collection' }] : []),
       ...series.map((x) => ({
         label: `${seriesLabel(x)} · ${x.title}`,
         disabled: !ids.length,
         ...(x.parts.length
-          ? { sub: (): MenuItem[] => [{ label: 'The Series itself (Not in a part)', onClick: (): void => void cmd.addToSeries(x.id, ids) }, { sep: true }, ...partTreeMenu(x, (pid) => void cmd.addToSeries(x.id, ids, pid))] }
+          ? { sub: (): MenuItem[] => [{ label: 'The Collection itself (Not in a Story)', onClick: (): void => void cmd.addToSeries(x.id, ids) }, { sep: true }, ...partTreeMenu(x, (pid) => void cmd.addToSeries(x.id, ids, pid))] }
           : { onClick: (): void => void cmd.addToSeries(x.id, ids) })
       }))
     ])
@@ -559,31 +559,31 @@ export function PhotoSeriesTab({ photos, seriesId }: { photos: PhotoRow[]; serie
           )
         })}
         <span className="grow" />
-        <button className="btn small" onClick={(e) => addMenu(e.currentTarget)}><Icon name="plus" size={13} />Add to Series</button>
+        <button className="btn small" onClick={(e) => addMenu(e.currentTarget)}><Icon name="plus" size={13} />Add to Collection</button>
       </div>
       {!x ? (
-        <div className="muted">{photos.length ? (photos.length === 1 ? 'This photo is' : 'These photos are') + ' not in any Series. Use Add to Series, or press Ctrl+Shift+N to start a new one.' : 'Select photos, or choose a Series in the navigator.'}</div>
+        <div className="muted">{photos.length ? (photos.length === 1 ? 'This photo is' : 'These photos are') + ' not in any Collection. Use Add to Collection, or press Ctrl+Shift+N to start a new one.' : 'Select photos, or choose a Collection in the navigator.'}</div>
       ) : (
         <>
           {photos.length > 0 && (
             <div className="sel-in-series">
               <span>
                 {inIt.length === photos.length
-                  ? `${photos.length === 1 ? 'The selected photo is' : `All ${photos.length} selected photos are`} in this Series`
-                  : `${inIt.length} of the ${photos.length} selected photos are in this Series`}
+                  ? `${photos.length === 1 ? 'The selected photo is' : `All ${photos.length} selected photos are`} in this Collection`
+                  : `${inIt.length} of the ${photos.length} selected photos are in this Collection`}
                 {x && myParts.length ? ` · in ${myParts.map((id) => partPath(x, id)).join('; ')}` : ''}
               </span>
               <span className="grow" />
               {x.parts.length > 0 && inIt.length > 0 && (
-                <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, [{ head: 'Copy to part (they stay in any other part)' }, ...partTreeMenu(x, (pid) => void act('copyPhotosToPart', x.id, inIt, pid))])}>Add to part…</button>
+                <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, [{ head: 'Copy to Story (they stay in any other Story)' }, ...partTreeMenu(x, (pid) => void act('copyPhotosToPart', x.id, inIt, pid))])}>Add to Story…</button>
               )}
               {inIt.length < photos.length && <button className="btn small ghost" onClick={() => void cmd.addToSeries(x.id, ids.filter((id) => !inIt.includes(id)))}>Add the others</button>}
-              {inIt.length > 0 && <button className="iconbtn" title="Remove the selected photos from this Series" onClick={() => void act('removeFromSeries', x.id, inIt)}><Icon name="x" size={13} /></button>}
+              {inIt.length > 0 && <button className="iconbtn" title="Remove the selected photos from this Collection" onClick={() => void act('removeFromSeries', x.id, inIt)}><Icon name="x" size={13} /></button>}
             </div>
           )}
           <div className="row" style={{ gap: 6 }}>
             <button className="btn small ghost" onClick={() => cmd.showSeriesInLibrary(x.id)}><Icon name="image" size={13} />Show its photos in the Library</button>
-            <button className="btn small ghost" onClick={() => cmd.openSeriesModule(x.id)}><Icon name="series" size={13} />Open in the Series module</button>
+            <button className="btn small ghost" onClick={() => cmd.openSeriesModule(x.id)}><Icon name="series" size={13} />Open in the Collections module</button>
           </div>
           <SeriesEditor id={x.id} compact />
         </>

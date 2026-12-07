@@ -66,8 +66,8 @@ export const FOOTER_OPTIONS: [string, string][] = [
   ['rawKey', 'Raw key'],
   ['date', 'Capture date'],
   ['shoot', 'Shoot'],
-  ['seriesLine', 'Series (SER numbers)'],
-  ['series', 'Series title'],
+  ['seriesLine', 'Collections (SER numbers)'],
+  ['series', 'Collection title'],
   ['location', 'Location'],
   ['status', 'Status'],
   ['camera', 'Camera settings']

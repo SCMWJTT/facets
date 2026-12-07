@@ -441,7 +441,7 @@ export async function writeRequest(
   }
   fs.writeFileSync(path.join(folder, 'request.json'), JSON.stringify(request, null, 2))
   fs.writeFileSync(path.join(folder, 'REQUEST.md'), requestMd(request as unknown as RequestJson, plan))
-  fs.writeFileSync(path.join(folder, 'response', 'PUT-THE-RESPONSE-HERE.txt'), 'The writer puts response.json here (or photos.csv and parts.csv). For a Feature: response/feature/<slug>/.\n')
+  fs.writeFileSync(path.join(folder, 'response', 'PUT-THE-RESPONSE-HERE.txt'), 'The writer puts response.json here (or `photos.csv` and `parts.csv`). For a Feature: response/feature/<slug>/.\n')
   const zip = `${folder}.zip`
   zipFolder(folder, zip, (rel) => rel.startsWith('response/'))
   const row = Number(

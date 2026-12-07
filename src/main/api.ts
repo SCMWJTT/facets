@@ -703,7 +703,7 @@ export class Api {
     return this.act('Move Story', (tx, lib) => S.movePart(tx, lib, id, partId, parentId, beforeId), () => 'Story moved')
   }
   deleteSeriesPart(id: number, partId: number): ActionResult {
-    return this.act('Delete Story', (tx, lib) => S.deletePart(tx, lib, id, partId), (r) => `Story deleted: ${r.photos} photo${r.photos === 1 ? '' : 's'} back one level${r.subparts ? `, ${r.subparts} sub-Story${r.subparts === 1 ? '' : 's'} moved up` : ''}`)
+    return this.act('Delete Story', (tx, lib) => S.deletePart(tx, lib, id, partId), (r) => `Story deleted: ${r.photos} photo${r.photos === 1 ? '' : 's'} back one level${r.subparts ? `, ${r.subparts} sub-${r.subparts === 1 ? 'Story' : 'Stories'} moved up` : ''}`)
   }
   movePhotosToPart(id: number, ids: number[], fromPart: number | null, toPart: number | null): ActionResult {
     return this.act(toPart === null ? 'Take out of Story' : 'Move to Story', (tx, lib) => S.movePhotosToPart(tx, lib, id, ids, fromPart, toPart), (n) => `${n} photo${n === 1 ? '' : 's'} ${toPart === null ? 'taken out of the Story' : 'moved'}`, ids.length)

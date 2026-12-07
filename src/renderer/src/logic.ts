@@ -103,7 +103,7 @@ export function dims(ctx: Ctx): Dim[] {
   const out: Dim[] = visibleTrees(ctx).map((h) => ({ key: `h:${h.key}`, label: h.name, tree: h }))
   out.push(
     { key: 'shoot', label: 'Shoot' },
-    { key: 'series', label: 'Series' },
+    { key: 'series', label: 'Collection' },
     { key: 'locstate', label: 'Location state' },
     { key: 'privacy', label: 'Privacy' },
     { key: 'year', label: 'Year' },
@@ -166,7 +166,7 @@ export function valueLabel(dim: string, v: string, ctx: Ctx): string {
       return s ? `${s.code} · ${s.name}` : v
     }
     case 'series':
-      { const x = ctx.series.get(Number(v)); return x ? `${seriesLabel(x)} · ${x.title}` : v === '0' ? 'No Series' : v }
+      { const x = ctx.series.get(Number(v)); return x ? `${seriesLabel(x)} · ${x.title}` : v === '0' ? 'No Collection' : v }
     case 'locstate':
       return LOCATION_STATES.find((x) => x[0] === v)?.[1] ?? v
     case 'privacy':
@@ -264,7 +264,7 @@ export const MISSING_KEYS = [
   ['note', 'Note'],
   ['alt', 'Alt text'],
   ['shoot', 'Shoot'],
-  ['series', 'Series membership'],
+  ['series', 'Collection membership'],
   ['publicId', 'Photo ID'],
   ['position', 'Position'],
   ['locstate', 'Location state']
@@ -368,8 +368,8 @@ export const TILE_ICONS: { key: string; label: string; help: string; bar?: boole
   { key: 'locstate', label: 'Location withheld', help: 'Position intentionally unknown, hidden or not kept' },
   { key: 'place', label: 'Location entry', help: 'Has an entry in the Location tree' },
   { key: 'shoot', label: 'Shoot', help: 'Belongs to a Shoot (shows its code)' },
-  { key: 'series', label: 'Series', help: 'Belongs to one or more Series (see the Series line under the thumbnail)' },
-  { key: 'priv', label: 'Private', help: 'Private: the photo, its Shoot or a Private Series' },
+  { key: 'series', label: 'Collection', help: 'Belongs to one or more Collections (see the Collection line under the thumbnail)' },
+  { key: 'priv', label: 'Private', help: 'Private: the photo, its Shoot or a Private Collection' },
   { key: 'int', label: 'Unreviewed tags', help: 'Has Internal or unreviewed tags (dashed tag)' },
   { key: 'people', label: 'People', help: 'Shows identifiable people' },
   { key: 'var', label: 'Variant', help: 'Another edit of the same RAW' },
@@ -484,7 +484,7 @@ export function groupOptions(ctx: Ctx): { key: string; label: string }[] {
   const out = [
     { key: 'none', label: 'No grouping' },
     { key: 'shoot', label: 'Shoot' },
-    { key: 'series', label: 'Series' },
+    { key: 'series', label: 'Collection' },
     { key: 'date', label: 'Capture date' },
     { key: 'month', label: 'Month' },
     { key: 'year', label: 'Year' }
@@ -513,7 +513,7 @@ export function groupPhotos(list: PhotoRow[], by: string, ctx: Ctx): Group[] {
       add(String(p.shootId ?? 0), s ? `${s.code} · ${s.name}` : 'No shoot', p)
     } else if (by === 'series') {
       const s = p.series.length ? ctx.series.get(p.series[0]) : null
-      add(String(s?.id ?? 0), s ? `${s.title} · ${s.publicId}` : 'Not in a Series', p)
+      add(String(s?.id ?? 0), s ? `${s.title} · ${s.publicId}` : 'Not in a Collection', p)
     } else if (by === 'date') {
       const d = p.captured?.slice(0, 10) ?? ''
       add(d || 'none', d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'long', day: 'numeric' }) : 'Undated', p)

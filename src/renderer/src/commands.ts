@@ -118,8 +118,8 @@ export function photoMenu(): MenuItem[] {
     const code = s.source.code
     return [
       head,
-      { label: 'Add to Series', icon: 'series', sub: () => addToSeriesMenu(ids) },
-      { label: 'Add to Part', icon: 'series', sub: () => addToPartMenu(ids) },
+      { label: 'Add to Collection', icon: 'series', sub: () => addToSeriesMenu(ids) },
+      { label: 'Add to Story', icon: 'series', sub: () => addToPartMenu(ids) },
       { label: `Remove from this group (${code})`, icon: 'x', onClick: () => void removeFromGroup(code, ids) },
       { label: 'Add to another group', icon: 'group', sub: () => groupMenu(ids, code) },
       { label: 'Editorial request…', icon: 'quill', onClick: () => st().openDialog('editorialRequest', { type: 'photos', photoIds: ids }) }
@@ -128,7 +128,7 @@ export function photoMenu(): MenuItem[] {
   return [
     head,
     { label: 'Add to Working group', icon: 'group', sub: () => groupMenu(ids) },
-    { label: 'Add to Series', icon: 'series', sub: () => addToSeriesMenu(ids) },
+    { label: 'Add to Collection', icon: 'series', sub: () => addToSeriesMenu(ids) },
     { label: 'Classify…', icon: 'tag', onClick: () => { st().setUi({ inspTab: 'details', inspOpen: true }); st().set({ inspFocus: 'keywords' }) } },
     { label: 'Websites', icon: 'globe', sub: () => photoSitesMenu(ids) },
     { label: 'Feature tags', icon: 'tag', sub: () => photoFeaturesMenu(ids) },
@@ -156,8 +156,8 @@ export function groupMenu(ids: number[], except: string | null = null): MenuItem
 export function addToSeriesMenu(ids: number[]): MenuItem[] {
   const list = [...st().series].sort((a, b) => a.publicId.localeCompare(b.publicId))
   return [
-    { head: 'Add to Series' },
-    { label: 'New Series from these photos…', icon: 'plus', key: 'Ctrl+Shift+N', onClick: () => { st().select(ids); newSeries() } },
+    { head: 'Add to Collection' },
+    { label: 'New Collection from these photos…', icon: 'plus', key: 'Ctrl+Shift+N', onClick: () => { st().select(ids); newSeries() } },
     ...(list.length ? [{ sep: true } as MenuItem] : []),
     ...list.map((x) => ({ label: `${seriesLabel(x)} · ${x.title}`, onClick: () => void addToSeries(x.id, ids) }))
   ]
@@ -166,9 +166,9 @@ export function addToSeriesMenu(ids: number[]): MenuItem[] {
 /** Add to Part submenu: Series that have Parts, then their Part tree. */
 export function addToPartMenu(ids: number[]): MenuItem[] {
   const list = [...st().series].filter((x) => x.parts.length).sort((a, b) => a.publicId.localeCompare(b.publicId))
-  if (!list.length) return [{ head: 'Add to Part' }, { label: 'No Series has parts yet', disabled: true }]
+  if (!list.length) return [{ head: 'Add to Story' }, { label: 'No Collection has Stories yet', disabled: true }]
   return [
-    { head: 'Add to Part: choose the Series' },
+    { head: 'Add to Story: choose the Collection' },
     ...list.map((x) => ({
       label: `${seriesLabel(x)} · ${x.title}`,
       sub: (): MenuItem[] => [{ head: x.title }, ...x.parts.map((p) => ({ label: `${'\u2003'.repeat(p.depth - 1)}${p.name} (${p.count})`, onClick: () => void addToSeries(x.id, ids, p.id) }))]
@@ -422,7 +422,7 @@ export function seriesSitesMenu(seriesId: number): MenuItem[] {
   const sites = activeSites()
   const x = st().series.find((y) => y.id === seriesId)
   if (!sites.length || !x) return []
-  if (x.privacy !== 'public') return [{ sep: true }, { label: 'Websites: set the Series to Public first', icon: 'globe', disabled: true }]
+  if (x.privacy !== 'public') return [{ sep: true }, { label: 'Websites: set the Collection to Public first', icon: 'globe', disabled: true }]
   return [
     { sep: true },
     ...sites.map((w) =>

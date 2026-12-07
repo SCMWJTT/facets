@@ -308,12 +308,12 @@ export function Navigator() {
         ))}
       </Section>
 
-      <Section id="series" title="Series" addTitle="New Series"
+      <Section id="series" title="Collections" addTitle="New Collection"
         onAdd={(el) => openMenuAt(el, [
-          { label: 'New Series (empty)', icon: 'plus', onClick: () => void cmd.newEmptySeries() },
-          { label: 'New Series from the selected photos…', icon: 'series', key: 'Ctrl+Shift+N', disabled: !useStore.getState().selected.size, onClick: () => cmd.newSeries() }
+          { label: 'New Collection (empty)', icon: 'plus', onClick: () => void cmd.newEmptySeries() },
+          { label: 'New Collection from the selected photos…', icon: 'series', key: 'Ctrl+Shift+N', disabled: !useStore.getState().selected.size, onClick: () => cmd.newSeries() }
         ])}>
-        {series.length === 0 && quiet('Select photos, then New Series (Ctrl+Shift+N)')}
+        {series.length === 0 && quiet('Select photos, then New Collection (Ctrl+Shift+N)')}
         {[...series].sort((a, b) => a.publicId.localeCompare(b.publicId)).map((x) => <SeriesItem key={x.id} x={x} n={counts.ser.get(x.id) ?? 0} depth={0} />)}
       </Section>
 
@@ -442,7 +442,7 @@ function SeriesItem({ x, n, depth }: { x: Series; n: number; depth: number }) {
       depth={depth}
       icon={<span className="sernum mono">COL-{seriesNumber(x.publicId)}</span>}
       label={<span title={x.title}>{x.shortName}</span>}
-      extra={x.privacy === 'private' ? <span title="Private Series" style={{ color: 'var(--d-private)', display: 'grid' }}><Icon name="lock" size={11} /></span> : undefined}
+      extra={x.privacy === 'private' ? <span title="Private Collection" style={{ color: 'var(--d-private)', display: 'grid' }}><Icon name="lock" size={11} /></span> : undefined}
       n={n}
       onClick={() => cmd.editSeries(x.id, true)}
       onDropIds={(ids) => void cmd.addToSeries(x.id, ids)}
@@ -455,7 +455,7 @@ function SeriesItem({ x, n, depth }: { x: Series; n: number; depth: number }) {
 export function seriesMenu(x: Series): MenuItem[] {
   return [
     { head: `${seriesLabel(x)} · ${x.title}` },
-    { label: 'Open in Series module', icon: 'series', onClick: () => cmd.openSeriesModule(x.id) },
+    { label: 'Open in Collections module', icon: 'series', onClick: () => cmd.openSeriesModule(x.id) },
     { label: 'Select its photos', icon: 'check', onClick: () => useStore.getState().select(x.members) },
     ...cmd.seriesSitesMenu(x.id),
     { sep: true },
@@ -467,14 +467,14 @@ export function seriesMenu(x: Series): MenuItem[] {
 function groupNavMenu(g: WorkingGroup): MenuItem[] {
   return [
     { head: `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''} · ${g.ids.length} photo${g.ids.length === 1 ? '' : 's'}` },
-    { label: 'Make a Series from this group', icon: 'series', disabled: !g.ids.length, onClick: () => void cmd.seriesFromGroup(g.code) },
+    { label: 'Make a Collection from this group', icon: 'series', disabled: !g.ids.length, onClick: () => void cmd.seriesFromGroup(g.code) },
     {
-      label: 'Add its photos to Series', icon: 'plus', disabled: !g.ids.length,
+      label: 'Add its photos to Collection', icon: 'plus', disabled: !g.ids.length,
       sub: () => {
         const list = [...useStore.getState().series].sort((a, b) => a.publicId.localeCompare(b.publicId))
         return list.length
-          ? [{ head: 'They land in "Not in a part"' }, ...list.map((x) => ({ label: `${seriesLabel(x)} · ${x.title}`, onClick: async () => { await act('addToSeries', x.id, g.ids, null); cmd.offerTakeOut(g.code, g.ids) } }))]
-          : [{ label: 'No Series yet', disabled: true }]
+          ? [{ head: 'They land in "Not in a Story"' }, ...list.map((x) => ({ label: `${seriesLabel(x)} · ${x.title}`, onClick: async () => { await act('addToSeries', x.id, g.ids, null); cmd.offerTakeOut(g.code, g.ids) } }))]
+          : [{ label: 'No Collections yet', disabled: true }]
       }
     },
     { label: 'Rename…', icon: 'pencil', onClick: () => void cmd.renameGroup(g.code) },
@@ -552,7 +552,7 @@ function SetBreakdown({ setId, ctx }: { setId: number; ctx: Ctx }) {
   return (
     <div className="set-breakdown">
       {block('shoots', 'Shoots in this Set', () => [...data.shoot.entries()].map(([id, n]) => { const sh = ctx.shoots.get(id); return row(`sh${id}`, <><span className="code">{sh?.code}</span> {sh?.name}</>, n, 'shoot', String(id), 2) }), data.shoot.size)}
-      {block('series', 'Series in this Set', () => [...data.ser.entries()].map(([id, n]) => { const x = ctx.series.get(id); return row(`se${id}`, <>{x ? `COL-${seriesNumber(x.publicId)}: ${x.shortName}` : ''} <span className="muted" style={{ fontSize: 10.5 }}>{x ? `${n} of ${x.members.length}` : ''}</span></>, n, 'series', String(id), 2) }), data.ser.size)}
+      {block('series', 'Collections in this Set', () => [...data.ser.entries()].map(([id, n]) => { const x = ctx.series.get(id); return row(`se${id}`, <>{x ? `COL-${seriesNumber(x.publicId)}: ${x.shortName}` : ''} <span className="muted" style={{ fontSize: 10.5 }}>{x ? `${n} of ${x.members.length}` : ''}</span></>, n, 'series', String(id), 2) }), data.ser.size)}
       {visibleTrees(ctx).map((t) => {
         const m = data.tree.get(t.id)
         if (!m) return null

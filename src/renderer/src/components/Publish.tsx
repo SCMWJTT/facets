@@ -86,7 +86,7 @@ export function PublishWorkspace() {
       <div className="main"><div className="grow pub-empty">
         <Icon name="globe" size={38} />
         <h2>No website yet</h2>
-        <p>Add your site once in Settings › Sites (address, GitHub repository, image store and keys). Then tick Series and photos for it, and publish from here.</p>
+        <p>Add your site once in Settings › Sites (address, GitHub repository, image store and keys). Then tick Collection and photos for it, and publish from here.</p>
         <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
           <button className="btn primary" onClick={() => cmd.openSites()}>Add a website…</button>
           <button className="btn" onClick={() => useStore.getState().openDialog('siteGuide')}>How to set up a website</button>
@@ -169,7 +169,7 @@ function ThisPublish({ siteId }: { siteId: number }) {
     const removing = pv.counts.removedPhotos + pv.counts.removedSeries
     if (removing && site.config.askBeforeRemoving) {
       const names = pv.lists.removed.slice(0, 8).map((r) => `${r.id}${r.title ? ` (${r.title})` : ''}`).join(', ')
-      if (!(await confirm(`Remove ${removing} item${removing > 1 ? 's' : ''} from ${site.name}?`, `${names}${pv.lists.removed.length > 8 ? '…' : ''}. They get a redirect to their Series or Album.`, 'Publish and remove'))) return
+      if (!(await confirm(`Remove ${removing} item${removing > 1 ? 's' : ''} from ${site.name}?`, `${names}${pv.lists.removed.length > 8 ? '…' : ''}. They get a redirect to their Collection or Album.`, 'Publish and remove'))) return
     }
     usePublishRun.setState({ run: { siteId, publishId: pv.publishId, step: 'checking', text: 'Starting…' } })
     await call('publishSite', siteId, note)
@@ -224,12 +224,12 @@ function ThisPublish({ siteId }: { siteId: number }) {
                 {tabs.map(([k, l, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}<span className="n">{n}</span></button>)}
               </div>
               <div className="pub-list">
-                {tab === 'new' && <Thumbs ids={lists!.newPhotos} byId={byId} onShow={showInLibrary} extra={lists!.newSeries.length ? `New Series: ${lists!.newSeries.join(', ')}` : ''} empty="Nothing new." />}
-                {tab === 'changed' && <Thumbs ids={lists!.changedPhotos} byId={byId} onShow={showInLibrary} extra={lists!.changedSeries.length ? `Changed Series: ${lists!.changedSeries.join(', ')}` : ''} empty="Nothing changed since the last publish." />}
+                {tab === 'new' && <Thumbs ids={lists!.newPhotos} byId={byId} onShow={showInLibrary} extra={lists!.newSeries.length ? `New Collections: ${lists!.newSeries.join(', ')}` : ''} empty="Nothing new." />}
+                {tab === 'changed' && <Thumbs ids={lists!.changedPhotos} byId={byId} onShow={showInLibrary} extra={lists!.changedSeries.length ? `Changed Collections: ${lists!.changedSeries.join(', ')}` : ''} empty="Nothing changed since the last publish." />}
                 {tab === 'removed' && (lists!.removed.length ? (
                   <div className="pub-rows">
                     {lists!.removed.map((r) => (
-                      <div key={r.kind + r.id}><span className="mono">{r.id}</span> {r.title} <span className="muted">{r.kind === 'series' ? 'Series' : 'photo'}</span>
+                      <div key={r.kind + r.id}><span className="mono">{r.id}</span> {r.title} <span className="muted">{r.kind === 'series' ? 'Collection' : 'photo'}</span>
                         {r.kind === 'photo' && site.config.imageStore === 'r2' && <button className="linkbtn" onClick={() => void removeNow(siteId, [r.id])}>Remove images now</button>}
                       </div>
                     ))}
@@ -256,7 +256,7 @@ function ThisPublish({ siteId }: { siteId: number }) {
               </div>
 
               <div className="label" style={{ marginTop: 12 }}>Note for this publish (optional)</div>
-              <input className="field" value={note} placeholder="For example: Cocoa Series, first batch" onChange={(e) => setNote(e.target.value)} />
+              <input className="field" value={note} placeholder="For example: Cocoa Collection, first batch" onChange={(e) => setNote(e.target.value)} />
               <div className="row" style={{ marginTop: 12, gap: 8, alignItems: 'center' }}>
                 <button className="btn primary big" disabled={!pv.canPublish || running || busy} onClick={() => void publish()}><Icon name="send" size={14} />Publish to {site.name}</button>
                 <button className="btn" disabled={running || busy || !pv.audit.passed} onClick={() => void saveFolder()}>Save to folder…</button>
@@ -354,7 +354,7 @@ function History({ siteId, rows, reload }: { siteId: number; rows: HistoryRow[];
                 <span className="grow" />
                 <span className="muted" style={{ fontSize: 11 }}>{new Date(h.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
               </div>
-              {!h.rollbackOf && <div className="muted" style={{ fontSize: 11.5 }}>{h.counts.added ?? 0} new, {h.counts.changed ?? 0} changed, {h.counts.removed ?? 0} removed · {h.counts.photos ?? 0} photos, {h.counts.series ?? 0} Series</div>}
+              {!h.rollbackOf && <div className="muted" style={{ fontSize: 11.5 }}>{h.counts.added ?? 0} new, {h.counts.changed ?? 0} changed, {h.counts.removed ?? 0} removed · {h.counts.photos ?? 0} photos, {h.counts.series ?? 0} Collection</div>}
               {h.note && <div style={{ fontSize: 12 }}>{h.note}</div>}
               {h.error && <div className="bad" style={{ fontSize: 12 }}>{h.error}</div>}
               <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -436,7 +436,7 @@ export function FeaturesDialog({ close }: { close: () => void }) {
   }
   return (
     <Dialog title="Feature tags" onClose={close} foot={<><button className="btn" onClick={() => void add()}><Icon name="plus" size={13} />New Feature tag</button><button className="btn primary" onClick={close}>Done</button></>}>
-      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>A Feature tag says which photos a long-form Feature (written in the site repository) uses. Tagged photos are published as usual and still appear in Albums, Series and the Atlas. Tag photos in Details or with right-click › Feature tags.</p>
+      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>A Feature tag says which photos a long-form Feature (written in the site repository) uses. Tagged photos are published as usual and still appear in Albums, Collection and the Atlas. Tag photos in Details or with right-click › Feature tags.</p>
       {!features.length && <div className="muted">No Feature tags yet.</div>}
       <div className="pub-rows">
         {features.map((f) => (

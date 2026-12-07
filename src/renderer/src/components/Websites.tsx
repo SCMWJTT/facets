@@ -25,7 +25,7 @@ export function SeriesWebsites({ s }: { s: Series }) {
   if (!sites.length) return <NoSites />
   const pub = s.privacy === 'public'
   return (
-    <div className="webrow" title={pub ? 'Ticking a Series chooses it and all its photos for that website' : 'Set the Series to Public first'}>
+    <div className="webrow" title={pub ? 'Ticking a Collection chooses it and all its photos for that website' : 'Set the Collection to Public first'}>
       <span className="label" style={{ margin: 0 }}>Publish on</span>
       {sites.map((w) => {
         const on = s.sites.includes(w.id)
@@ -326,16 +326,16 @@ function SiteContentsView({ c, name }: { c: SiteContents; name: string }) {
       ) : (
         <>
           <div style={{ fontSize: 12.5 }}>
-            <b>{c.latest ?? 'No publish record'}</b>{c.publishedAt && <> · {new Date(c.publishedAt).toLocaleString()}</>} · {c.photos.toLocaleString()} photos · {c.series.length} Series · {c.albums.reduce((n, a) => n + a.nodes.length, 0)} Albums
+            <b>{c.latest ?? 'No publish record'}</b>{c.publishedAt && <> · {new Date(c.publishedAt).toLocaleString()}</>} · {c.photos.toLocaleString()} photos · {c.series.length} Collection · {c.albums.reduce((n, a) => n + a.nodes.length, 0)} Albums
           </div>
           {c.series.length > 0 && (
             <>
-              <div className="label" style={{ marginTop: 8 }}>Series</div>
+              <div className="label" style={{ marginTop: 8 }}>Collection</div>
               <div className="site-tree">
                 {c.series.map((s) => (
                   <div key={s.id}>
                     <div><span className="mono">{s.label}</span> {s.title} <span className="muted">· {s.count}</span></div>
-                    {s.parts.length > 1 && s.parts.map((p) => <div key={p.no} className="muted" style={{ paddingLeft: 18 }}>{p.label || 'Not in a part'} · {p.count}</div>)}
+                    {s.parts.length > 1 && s.parts.map((p) => <div key={p.no} className="muted" style={{ paddingLeft: 18 }}>{p.label || 'Not in a Story'} · {p.count}</div>)}
                   </div>
                 ))}
               </div>
@@ -384,7 +384,7 @@ export function SiteGuideDialog({ close }: { close: () => void }) {
           <li><b>An image store</b> (recommended): in Cloudflare › <i>R2</i>, a bucket (for example <span className="mono">cynmark-images</span>) with a custom domain (for example <span className="mono">img.cynmark.app</span>), and an R2 API token with <i>Object Read &amp; Write</i> on that bucket only. Copy the Access Key ID, the Secret Access Key and the S3 address.</li>
           <li>In Facets: <i>Settings</i> › <i>Sites</i> › <i>Add site</i>. Fill in the address, the repository, the image store, and paste the keys. Each key is encrypted by Windows and kept on this computer only: never in the library, a backup or a delivery.</li>
           <li>Press <b>Test connection</b>. Every line should show a tick. "Receiving job: not yet" is fine until the site itself is built: deliveries wait in its <span className="mono">incoming</span> folder.</li>
-          <li>Tick Series and photos for the site (Series editor, Details, or right-click › Websites). The left panel's <i>Websites</i> section shows what is ticked, new, changed, to remove, live and blocked.</li>
+          <li>Tick Collections and photos for the site (Collection editor, Details, or right-click › Websites). The left panel's <i>Websites</i> section shows what is ticked, new, changed, to remove, live and blocked.</li>
         </ol>
         <p className="muted">Never paste a key into a chat or an email. If a key leaks, delete it on GitHub or Cloudflare and save a new one here.</p>
       </div>

@@ -42,7 +42,7 @@ export function SeriesWorkspace() {
             <HSplit onDrag={(dy) => setUi({ seriesTreeH: Math.max(120, Math.min(window.innerHeight - 260, useStore.getState().ui.seriesTreeH + dy)) })} />
             <div className="panel sm-photos"><SeriesPhotos s={cur} /></div>
           </>
-        ) : <div className="panel grow"><div className="muted" style={{ padding: 20 }}>Choose a Series on the left, or make a new one.</div></div>}
+        ) : <div className="panel grow"><div className="muted" style={{ padding: 20 }}>Choose a Collection on the left, or make a new one.</div></div>}
       </div>
       <Splitter side="l" onDrag={(dx) => setUi({ seriesPhotosW: Math.max(320, Math.min(maxW + 200, useStore.getState().ui.seriesPhotosW + dx)) })} />
       <div className={'panel insp sm-editor' + (ui.inspWidth > 620 ? ' wide' : '')}>
@@ -93,7 +93,7 @@ function SeriesList({ current }: { current: number | null }) {
   const menu = (s: Series): MenuItem[] => [
     { head: `COL-${seriesNumber(s.publicId)}: ${s.shortName}` },
     { label: 'Open', icon: 'series', onClick: () => choose(s.id) },
-    { label: 'Rename…', icon: 'pencil', onClick: async () => { const t = await prompt('Rename the Series', s.title, 'The title must be unique among your Series.', 'Rename'); if (t && t.trim() && t.trim() !== s.title) void act('updateSeries', s.id, { title: t }) } },
+    { label: 'Rename…', icon: 'pencil', onClick: async () => { const t = await prompt('Rename the Collection', s.title, 'The title must be unique among your Collections.', 'Rename'); if (t && t.trim() && t.trim() !== s.title) void act('updateSeries', s.id, { title: t }) } },
     { label: 'Duplicate structure', icon: 'copy', onClick: async () => { const r = await act('duplicateSeriesStructure', s.id); if (r?.data) choose(r.data as number) } },
     { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: 'series', seriesId: s.id }) },
     { label: 'Delete…', icon: 'trash', onClick: () => void deleteSeries(s) },
@@ -105,16 +105,16 @@ function SeriesList({ current }: { current: number | null }) {
       <div className="sm-bar">
         <div className="search">
           <Icon name="search" size={15} />
-          <input className="field" placeholder="Search Series…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="field" placeholder="Search Collections…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <button className="btn small primary" onClick={() => void cmd.newEmptySeries()} title="Make an empty Series (Private, no photos) and open it"><Icon name="plus" size={13} />New Series</button>
+        <button className="btn small primary" onClick={() => void cmd.newEmptySeries()} title="Make an empty Collection (Private, no photos) and open it"><Icon name="plus" size={13} />New Collection</button>
       </div>
       <div className="sm-scroll">
         {series.length === 0 && (
           <div className="empty" style={{ marginTop: 60, textAlign: 'center', padding: '0 20px' }}>
             <div style={{ color: 'var(--accent)', marginBottom: 12 }}><Icon name="series" size={34} stroke={1.2} /></div>
-            <div style={{ fontSize: 15, color: 'var(--text)', marginBottom: 6 }}>No Series yet</div>
-            Press New Series, or select photos in the Library (or a Working group) and press Ctrl+Shift+N.
+            <div style={{ fontSize: 15, color: 'var(--text)', marginBottom: 6 }}>No Collections yet</div>
+            Press New Collection, or select photos in the Library (or a Working group) and press Ctrl+Shift+N.
           </div>
         )}
         {groups.filter((g) => g.list.length || (g.key !== 'none' && !q)).map((g) => (
@@ -138,15 +138,15 @@ function SeriesList({ current }: { current: number | null }) {
                   onDrop={(e) => { const ids = dragIds(e); if (ids) { e.preventDefault(); void cmd.addToSeries(s.id, ids) } }}
                   title="Click to open · double-click to show its photos in the Library · right-click for more · drop photos to add them">
                   <div className="sm-thumb">{url ? <img src={url} alt="" /> : <div className="ph" />}
-                    {s.privacy === 'private' && <span className="badge private" title="Private Series"><Icon name="lock" size={10} /></span>}
+                    {s.privacy === 'private' && <span className="badge private" title="Private Collection"><Icon name="lock" size={10} /></span>}
                   </div>
                   <div className="sm-text">
-                    <div className="sm-label"><span className="mono">SER-{seriesNumber(s.publicId)}</span> {s.shortName}
+                    <div className="sm-label"><span className="mono">COL-{seriesNumber(s.publicId)}</span> {s.shortName}
                       {(live || ticked) && <span className={'sm-globe' + (live ? ' live' : '')} title={`${live ? 'Live' : 'Ticked'} on ${siteNames}`}><Icon name="globe" size={11} fill={live} /></span>}
                       <span className={'sm-status ' + s.status}>{s.status}</span></div>
                     <div className="sm-title">{s.title}</div>
                     {s.summary ? <div className="sm-sum">{s.summary}</div> : <div className="sm-sum muted">No summary yet</div>}
-                    <div className="sm-meta">{s.members.length} photo{s.members.length === 1 ? '' : 's'}{s.parts.length ? ` · ${s.parts.length} part${s.parts.length === 1 ? '' : 's'}` : ''} · {s.privacy}
+                    <div className="sm-meta">{s.members.length} photo{s.members.length === 1 ? '' : 's'}{s.parts.length ? ` · ${s.parts.length} ${s.parts.length === 1 ? 'Story' : 'Stories'}` : ''} · {s.privacy}
                       {s.primaryNodeId !== null && <> · <span title={pathLabel(s.primaryNodeId, ctx.nodeById)}>{ctx.nodeById.get(s.primaryNodeId)?.label}</span></>}</div>
                   </div>
                 </div>
@@ -220,14 +220,14 @@ function Structure({ s }: { s: Series }) {
     const sel = [...useStore.getState().selected].filter((id) => partPhotos(s, p.id, true).includes(id))
     return [
       { head: partPath(s, p.id) },
-      { label: 'New sub-part', icon: 'plus', disabled: p.depth >= PART_MAX_DEPTH, onClick: () => void newPart(s, p.id) },
+      { label: 'New sub-Story', icon: 'plus', disabled: p.depth >= PART_MAX_DEPTH, onClick: () => void newPart(s, p.id) },
       { label: 'Rename', icon: 'pencil', key: 'F2', onClick: () => set({ partRename: p.id }) },
       { label: 'Set cover from selection', icon: 'image', disabled: sel.length !== 1, onClick: () => void act('updateSeriesPart', s.id, p.id, { coverPhotoId: sel[0] }) },
       { label: 'Select its photos', icon: 'check', onClick: () => useStore.getState().select(partPhotos(s, p.id, true)) },
-      { label: p.kind === 'feature' ? 'Make it an ordinary part' : 'Make it a Feature (long article)', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
+      { label: p.kind === 'feature' ? 'Make it an ordinary Story' : 'Make it a Feature (long article)', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
       { label: 'Editorial request…', icon: 'quill', onClick: () => useStore.getState().openDialog('editorialRequest', { type: p.kind === 'feature' ? 'feature' : 'part', seriesId: s.id, partId: p.id }) },
       { sep: true },
-      { label: 'Delete part…', icon: 'trash', onClick: () => void deletePart(s, p) }
+      { label: 'Delete Story…', icon: 'trash', onClick: () => void deletePart(s, p) }
     ]
   }
   const parentForNew = focusPart ? focusPart.parentId : null
@@ -236,27 +236,27 @@ function Structure({ s }: { s: Series }) {
       onKeyDown={(e) => { if (e.key === 'F2' && focusPart) { e.preventDefault(); set({ partRename: focusPart.id }) } else if (e.key === 'Delete' && focusPart) { e.preventDefault(); void deletePart(s, focusPart) } }}>
       <div className="sm-bar">
         <b style={{ fontSize: 13 }}>Structure</b>
-        <span className="muted" style={{ fontSize: 11.5 }}>{s.parts.length ? `${s.parts.length} part${s.parts.length === 1 ? '' : 's'}` : 'no parts yet'}</span>
+        <span className="muted" style={{ fontSize: 11.5 }}>{s.parts.length ? `${s.parts.length} ${s.parts.length === 1 ? 'Story' : 'Stories'}` : 'no Stories yet'}</span>
         <span className="grow" />
-        <button className="btn small ghost" title={focusPart ? 'A new part at the top of the level of the selected part' : 'A new part at the top level'} onClick={() => void newPart(s, parentForNew)}><Icon name="plus" size={13} />New part</button>
-        <button className="btn small ghost" disabled={!focusPart || focusPart.depth >= PART_MAX_DEPTH} title={!focusPart ? 'Select a part first' : focusPart.depth >= PART_MAX_DEPTH ? `Parts go at most ${PART_MAX_DEPTH} levels deep` : `A new part inside "${focusPart.name}"`}
-          onClick={() => focusPart && void newPart(s, focusPart.id)}><Icon name="plus" size={13} />New sub-part</button>
+        <button className="btn small ghost" title={focusPart ? 'A new Story at the top of the level of the selected Story' : 'A new Story at the top level'} onClick={() => void newPart(s, parentForNew)}><Icon name="plus" size={13} />New Story</button>
+        <button className="btn small ghost" disabled={!focusPart || focusPart.depth >= PART_MAX_DEPTH} title={!focusPart ? 'Select a Story first' : focusPart.depth >= PART_MAX_DEPTH ? `Stories go at most ${PART_MAX_DEPTH} levels deep` : `A new Story inside "${focusPart.name}"`}
+          onClick={() => focusPart && void newPart(s, focusPart.id)}><Icon name="plus" size={13} />New sub-Story</button>
       </div>
       <div className="st-scroll">
         <div className={'st-row series' + (focus === null ? ' on' : '') + (drop?.id === 'series' ? ' drop-in' : '')}
           onClick={() => set({ partFocus: null })}
           onDragOver={(e) => { e.preventDefault(); setDrop({ id: 'series', where: 'in' }) }} onDragLeave={() => setDrop(null)}
           onDrop={(e) => { setDrop(null); if (!dropPart(e, null, 'in')) dropPhotos(e, null) }}
-          title="The whole Series. Drop photos here to take them out of the part they were shown in.">
+          title="The whole Collection. Drop photos here to take them out of the Story they were shown in.">
           {thumb(s.coverPhotoId ?? s.members[0] ?? null)}
-          <span className="st-name"><span className="mono">SER-{seriesNumber(s.publicId)}</span> {s.title}</span>
+          <span className="st-name"><span className="mono">COL-{seriesNumber(s.publicId)}</span> {s.title}</span>
           <span className="st-n">{s.members.length}</span>
         </div>
         <div className={'st-row rest' + (focus === 'none' ? ' on' : '')} onClick={() => set({ partFocus: 'none' })}
           onDragOver={(e) => e.preventDefault()} onDrop={(e) => dropPhotos(e, null)}
-          title="Photos of the Series that are in no part. New photos land here.">
+          title="Photos of the Collection that are in no Story. New photos land here.">
           <span className="st-thumb ghost"><Icon name="image" size={12} /></span>
-          <span className="st-name muted">Not in a part</span>
+          <span className="st-name muted">Not in a Story</span>
           <span className="st-n">{rest}</span>
         </div>
         {s.parts.map((p) => (
@@ -277,10 +277,10 @@ function Structure({ s }: { s: Series }) {
             {p.kind === 'feature' && <span className="st-feature" title={`Feature: ${p.slug}`}>Feature</span>}
             {p.keyPhotos.length > 0 && <span className="st-has" title={`${p.keyPhotos.length} key photo${p.keyPhotos.length === 1 ? '' : 's'}`}><Icon name="star" size={10} /></span>}
             {p.summary && <span className="st-has" title="Has a summary"><Icon name="pencil" size={10} /></span>}
-            <span className="st-n" title={p.members.length !== p.count ? `${p.members.length} of its own, ${p.count} with sub-parts` : undefined}>{p.count}</span>
+            <span className="st-n" title={p.members.length !== p.count ? `${p.members.length} of its own, ${p.count} with sub-Stories` : undefined}>{p.count}</span>
           </div>
         ))}
-        {!s.parts.length && <div className="muted st-hint">Parts group the photos inside a Series, e.g. Birds › Hummingbirds › In flight. Make one with New part, then drag photos onto it.</div>}
+        {!s.parts.length && <div className="muted st-hint">Stories group the photos inside a Collection, e.g. Birds › Hummingbirds › In flight. Make one with New Story, then drag photos onto it.</div>}
       </div>
     </div>
   )
@@ -317,7 +317,7 @@ function SeriesPhotos({ s }: { s: Series }) {
   const list = useMemo(() => ids.map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p), [ids, byId])
   cmd.setDisplayed('series', ids)
   const fromKey = part ? String(part.id) : focus === 'none' ? 'none' : 'series'
-  const label = part ? partPath(s, part.id) : focus === 'none' ? 'Not in a part' : 'All photos of the Series'
+  const label = part ? partPath(s, part.id) : focus === 'none' ? 'Not in a Story' : 'All photos of the Collection'
   const selIn = ids.filter((id) => selected.has(id)).length
   // Reordering by dragging: within a Part (its own photos only), or the whole Series.
   const canReorder = part ? !(incl && hasSub) : focus === null
@@ -333,9 +333,9 @@ function SeriesPhotos({ s }: { s: Series }) {
       <div className="sm-bar">
         <div className="sm-ptitle" title={label}>{label}<span className="n">{ids.length}{selIn ? ` · ${selIn} selected` : ''}</span></div>
         <span className="grow" />
-        {part && hasSub && <label className="check" title="Also show the photos of its sub-parts"><input type="checkbox" checked={incl} onChange={(e) => setUi({ seriesInclSub: e.target.checked })} />Include sub-parts</label>}
+        {part && hasSub && <label className="check" title="Also show the photos of its sub-Stories"><input type="checkbox" checked={incl} onChange={(e) => setUi({ seriesInclSub: e.target.checked })} />Include sub-Stories</label>}
         <button className="iconbtn" title="Select: all, none, or the inverse" onClick={(e) => openMenuAt(e.currentTarget, selectMenu())}><Icon name="check" /></button>
-        <button className="btn small ghost" title="Show the Series' photos in the Library module" onClick={() => cmd.showSeriesInLibrary(s.id)}><Icon name="image" size={13} />Show in Library</button>
+        <button className="btn small ghost" title="Show the Collection's photos in the Library module" onClick={() => cmd.showSeriesInLibrary(s.id)}><Icon name="image" size={13} />Show in Library</button>
       </div>
       <div className="sm-scroll pad" tabIndex={0}
         onMouseDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('sgrid')) useStore.getState().select([]) }}
@@ -349,9 +349,9 @@ function SeriesPhotos({ s }: { s: Series }) {
           void cmd.addToSeries(s.id, dropped, part?.id ?? null)
         }}>
         {!list.length && <div className="muted" style={{ padding: '24px 6px', fontSize: 12.5 }}>
-          {s.members.length === 0 ? 'No photos yet. Drag photos here from the Library or a Working group, or use Add to Series there.'
-            : part ? 'No photos in this part yet. Select photos (All photos or Not in a part) and drag them onto it in the Structure.'
-              : focus === 'none' ? 'Every photo is in a part.' : ''}
+          {s.members.length === 0 ? 'No photos yet. Drag photos here from the Library or a Working group, or use Add to Collection there.'
+            : part ? 'No photos in this Story yet. Select photos (All photos or Not in a Story) and drag them onto it in the Structure.'
+              : focus === 'none' ? 'Every photo is in a Story.' : ''}
         </div>}
         <div className="sgrid">
           {list.map((p) => (
@@ -395,18 +395,18 @@ function SeriesTile({ p, s, part, list, fromKey, dropMark, onOver, onReorder }: 
       onMouseDown={(e) => { if (e.button === 0) clickSelect(e, p.id, list) }}
       onDoubleClick={() => { const st = useStore.getState(); st.set({ workspace: 'library', view: 'single' }); st.setSource({ kind: 'series', id: s.id }); st.select([p.id], p.id) }}
       onContextMenu={(e) => { const st = useStore.getState(); if (!st.selected.has(p.id)) st.select([p.id], p.id); openMenu(e, gridMenu(s, part)) }}
-      title={`${p.title || p.publicId || p.rawKey}${inParts.length ? `\nIn: ${inParts.map((x) => partPath(s, x.id)).join('; ')}` : '\nNot in a part'}`}>
+      title={`${p.title || p.publicId || p.rawKey}${inParts.length ? `\nIn: ${inParts.map((x) => partPath(s, x.id)).join('; ')}` : '\nNot in a Story'}`}>
       <div className="stile-img">
         {u ? <img src={u} alt="" draggable={false} loading="lazy" /> : <div className="ph" />}
-        {s.coverPhotoId === p.id && <span className="cover-mark" title="Series cover">Cover</span>}
-        {part && part.cover === p.id && <span className="rep-mark" title="Cover of this part">Part cover</span>}
-        {s.parts.some((x) => x.keyPhotos.includes(p.id) && (!part || x.id === part.id)) && <span className="key-mark" title={`Key photo${part ? ' of this part' : ''}`}>Key</span>}
+        {s.coverPhotoId === p.id && <span className="cover-mark" title="Collection cover">Cover</span>}
+        {part && part.cover === p.id && <span className="rep-mark" title="Cover of this Story">Story cover</span>}
+        {s.parts.some((x) => x.keyPhotos.includes(p.id) && (!part || x.id === part.id)) && <span className="key-mark" title={`Key photo${part ? ' of this Story' : ''}`}>Key</span>}
         {featured && <span className="feat-mark" title="Featured"><Icon name="star" size={10} fill stroke={0} /></span>}
         {gs.length > 0 && <span className="gdots" title={'Working groups: ' + gs.map((g) => g.code).join(', ')}>{gs.slice(0, 4).map((g) => <i key={g.id} style={{ color: colorOf(g) }} />)}{gs.length > 4 && <b>+{gs.length - 4}</b>}</span>}
       </div>
       <div className="stile-cap">
         <span className="t">{p.title || <span className="muted">Untitled</span>}</span>
-        <span className="pp">{inParts.length ? inParts.map((x) => x.name).join(' · ') : s.parts.length ? 'Not in a part' : ''}</span>
+        <span className="pp">{inParts.length ? inParts.map((x) => x.name).join(' · ') : s.parts.length ? 'Not in a Story' : ''}</span>
       </div>
     </div>
   )
@@ -419,11 +419,11 @@ function gridMenu(s: Series, part: SeriesPart | undefined): MenuItem[] {
   const n = ids.length
   return [
     { head: n === 1 ? '1 photo' : `${n} photos` },
-    { label: 'Move to part', icon: 'right', sub: () => [{ head: part ? `Out of "${part.name}", into…` : 'Out of their other parts, into…' }, ...partTreeMenu(s, (pid) => void act('movePhotosToPart', s.id, ids, from, pid), from)] },
-    { label: 'Copy to part', icon: 'copy', sub: () => [{ head: 'Also into… (they stay where they are)' }, ...partTreeMenu(s, (pid) => void act('copyPhotosToPart', s.id, ids, pid), from)] },
-    ...(part ? [{ label: 'Take out of this part', icon: 'x', onClick: () => void act('takeOutOfPart', s.id, part.id, ids) }] : []),
-    { label: 'Remove from Series…', icon: 'trash', onClick: async () => {
-      if (await confirm(`Remove ${n === 1 ? 'this photo' : `${n} photos`} from the Series?`, 'They leave the Series and every part of it. The photos themselves are not affected. You can undo this.', 'Remove', true)) void act('removeFromSeries', s.id, ids)
+    { label: 'Move to Story', icon: 'right', sub: () => [{ head: part ? `Out of "${part.name}", into…` : 'Out of their other Stories, into…' }, ...partTreeMenu(s, (pid) => void act('movePhotosToPart', s.id, ids, from, pid), from)] },
+    { label: 'Copy to Story', icon: 'copy', sub: () => [{ head: 'Also into… (they stay where they are)' }, ...partTreeMenu(s, (pid) => void act('copyPhotosToPart', s.id, ids, pid), from)] },
+    ...(part ? [{ label: 'Take out of this Story', icon: 'x', onClick: () => void act('takeOutOfPart', s.id, part.id, ids) }] : []),
+    { label: 'Remove from Collection…', icon: 'trash', onClick: async () => {
+      if (await confirm(`Remove ${n === 1 ? 'this photo' : `${n} photos`} from the Collection?`, 'They leave the Collection and every Story in it. The photos themselves are not affected. You can undo this.', 'Remove', true)) void act('removeFromSeries', s.id, ids)
     } },
     ...(part ? [{
       label: ids.every((id) => part.keyPhotos.includes(id)) ? 'Not a key photo' : 'Mark as key photo', icon: 'star',
@@ -433,8 +433,8 @@ function gridMenu(s: Series, part: SeriesPart | undefined): MenuItem[] {
     {
       label: 'Make cover', icon: 'image', disabled: n !== 1,
       sub: () => [
-        ...(part ? [{ label: `Of this part ("${part.name}")`, onClick: () => void act('updateSeriesPart', s.id, part.id, { coverPhotoId: ids[0] }) }] : []),
-        { label: 'Of the Series', onClick: () => void act('updateSeries', s.id, { coverPhotoId: ids[0] }) }
+        ...(part ? [{ label: `Of this Story ("${part.name}")`, onClick: () => void act('updateSeriesPart', s.id, part.id, { coverPhotoId: ids[0] }) }] : []),
+        { label: 'Of the Collection', onClick: () => void act('updateSeries', s.id, { coverPhotoId: ids[0] }) }
       ]
     }
   ]

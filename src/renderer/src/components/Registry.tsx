@@ -65,12 +65,12 @@ export function Registry() {
           </table>
           {!codes.length && <div className="empty">No shoot codes yet.</div>}
         </div>
-        <div className="ex-head"><h3>Series IDs</h3><span className="muted">{sreg.length}</span>
-          <button className="btn small" style={{ marginLeft: 'auto' }} onClick={() => download('facets-series-ids.csv', csv([['Series ID', 'Title', 'State', 'Issued', 'Earlier titles', 'Aliases'], ...sreg.map((r) => [r.publicId, r.title, r.state, r.issuedAt, r.titles.join(' | '), r.aliases.join(' | ')])]))}><Icon name="save" size={13} />CSV</button>
+        <div className="ex-head"><h3>Collection IDs</h3><span className="muted">{sreg.length}</span>
+          <button className="btn small" style={{ marginLeft: 'auto' }} onClick={() => download('facets-series-ids.csv', csv([['Collection ID', 'Title', 'State', 'Issued', 'Earlier titles', 'Aliases'], ...sreg.map((r) => [r.publicId, r.title, r.state, r.issuedAt, r.titles.join(' | '), r.aliases.join(' | ')])]))}><Icon name="save" size={13} />CSV</button>
         </div>
         <div className="reg">
           <table>
-            <thead><tr><th>Series ID</th><th>Title</th><th>State</th></tr></thead>
+            <thead><tr><th>Collection ID</th><th>Title</th><th>State</th></tr></thead>
             <tbody>
               {sreg.filter((r) => !q.trim() || [r.publicId, r.title, ...r.titles, ...r.aliases].some((x) => x.toLowerCase().includes(q.trim().toLowerCase()))).map((r) => (
                 <tr key={r.publicId} title={r.titles.length ? `Earlier titles: ${r.titles.join('; ')}` : undefined}>
@@ -81,7 +81,7 @@ export function Registry() {
               ))}
             </tbody>
           </table>
-          {!sreg.length && <div className="empty">No Series yet.</div>}
+          {!sreg.length && <div className="empty">No Collections yet.</div>}
         </div>
       </section>
       <section>

@@ -47,7 +47,7 @@ function TakeOutBar() {
   const close = (): void => useStore.getState().set({ takeOutOffer: null })
   return (
     <span className="takeout">
-      Added to the Series.
+      Added to the Collection.
       <button className="linkbtn" onClick={async () => { close(); await cmd.removeFromGroup(g.code, offer.ids) }}>Take these {n} photo{n === 1 ? '' : 's'} out of {g.code}</button>
       <button className="sel-x" title="No thanks" onClick={close}>×</button>
     </span>
@@ -68,7 +68,7 @@ function Shown() {
   else if (source.kind === 'noShoot') scope = 'Not in a Shoot'
   else if (source.kind === 'locUnknown') scope = 'Location unknown'
   else if (source.kind === 'pending') scope = 'Pending review'
-  else if (source.kind === 'series') scope = `Series: ${series.find((x) => x.id === source.id)?.title ?? ''}`
+  else if (source.kind === 'series') scope = `Collection: ${series.find((x) => x.id === source.id)?.title ?? ''}`
   else if (source.kind === 'selection') scope = 'Selection'
   else if (source.kind === 'group') { const g = useStore.getState().groups.find((x) => x.code === source.code); scope = `Working group: ${g ? `${g.code}${g.name && g.name !== g.code ? ` · ${g.name}` : ''}` : source.code}` }
   return (
