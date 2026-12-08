@@ -1,0 +1,4 @@
+ref_id,group,common_name,other_names,scientific_name,old_scientific_names,order,family,family_common,status,islands,source,source_id,url,notes
+TT-BIRD-0001,Bird,Copper-rumped Hummingbird,,Saucerottia tobaci,Amazilia tobaci,Apodiformes,Trochilidae,Hummingbirds,resident,both,Example row: check against the source,,,
+TT-BIRD-0002,Bird,Scarlet Ibis,,Eudocimus ruber,,Pelecaniformes,Threskiornithidae,Ibises and spoonbills,resident,Trinidad,Example row: check against the source,,,
+TT-BUTT-0001,Butterfly,Example butterfly,,Genus species,,Lepidoptera,Family,Family in plain words,,,Example row: delete,,,

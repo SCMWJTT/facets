@@ -1,0 +1,9 @@
+id,name,parent,type,lat,lon,elevation_m,radius_m,other_names,address,place,geonames_id,status,notes
+,Trinidad and Tobago,,country,,,,,,,,,active,
+,Trinidad,Trinidad and Tobago,island,,,,,,,,,active,
+,Tobago,Trinidad and Tobago,island,,,,,,,,,active,
+,Port of Spain,Trinidad and Tobago > Trinidad,city,,,,,POS,,,,active,Example row: replace with your own areas
+,Woodbrook,Trinidad and Tobago > Trinidad > Port of Spain,neighbourhood,,,,,,,,,active,Example row
+,Ariapita Avenue,Trinidad and Tobago > Trinidad > Port of Spain > Woodbrook,street,,,,300,The Avenue,,,,active,Example row
+,North Coast,Trinidad and Tobago > Trinidad,area,,,,,,,,,active,Example row: your own area name
+,Maracas Bay,Trinidad and Tobago > Trinidad > North Coast,bay,,,,600,,,Beaches and coast > Maracas Bay,,active,Example row: linked to the Place entry
