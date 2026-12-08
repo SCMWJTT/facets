@@ -311,7 +311,10 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
   return (
     <div className="series-editor col">
       <div className="row" style={{ gap: 8 }}>
-        <span className="ser-head"><Icon name="series" size={13} /> {partPath(s, part.id)}</span>
+        <span className="ser-head" title="The Story being edited. Click the Collection's name to edit the Collection.">
+          <button className="linkbtn mono" onClick={() => useStore.getState().set({ storyEdit: 'collection' })}>COL-{seriesNumber(s.publicId)}: {s.shortName || s.title}</button>
+          <span className="muted"> › </span>{partPath(s, part.id)}
+        </span>
         <span className="grow" />
         <span className="muted" style={{ fontSize: 12 }}>{part.count} photo{part.count === 1 ? '' : 's'}{sub.length ? ` · ${sub.length} sub-${sub.length === 1 ? 'Story' : 'Stories'}` : ''}</span>
       </div>
@@ -332,7 +335,7 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
       </div>
       <Commit label={`Summary (one or two sentences${part.summary.length ? `, ${part.summary.length} characters` : ''})`} value={part.summary} multiline rows={2}
         onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { summary: v })} />
-      <Commit label="Write-up (paragraphs; *italic*, **bold**, # headings, links)" value={part.writeup} multiline rows={10}
+      <Commit label="Narrative (paragraphs; *italic*, **bold**, # headings, links)" value={part.writeup} multiline rows={10}
         onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { writeup: v })} />
       <Commit label="Date label (optional, e.g. March 2016)" value={part.dateLabel} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { dateLabel: v })} />
       <StoryFacets s={s} part={part} pickPrimary={pickPrimary} prim={prim} />

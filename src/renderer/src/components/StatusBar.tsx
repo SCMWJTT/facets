@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { act, call, thumbUrl } from '../api'
 import { PublishStrip } from './Publish'
-import { useStore, placeLabel } from '../store'
+import { editedStory, useStore, placeLabel } from '../store'
 import { pinEntry } from '../buffer'
 import { tabsFor, type ModuleKey } from '../inspectors'
 import { notInPart, partPath } from '../logic'
@@ -146,15 +146,16 @@ function Editing() {
   const n = useStore((s) => s.selected.size)
   const series = useStore((s) => s.series)
   const target = useStore((s) => s.seriesTarget)
-  const focus = useStore((s) => s.partFocus)
+  const edPart = useStore((s) => editedStory(s)?.part)
+  const edSeries = useStore((s) => editedStory(s)?.s)
   if (!inspOpen) return null
   const tabs = tabsFor(workspace, chosen)
   const cur = tabs.includes(curBy[workspace] as never) ? curBy[workspace] : tabs[0]
   let text = ''
   if (cur === 'collection') {
     if (workspace === 'series') {
-      const x = series.find((y) => y.id === target) ?? series[0]
-      const p = x && typeof focus === 'number' ? x.parts.find((y) => y.id === focus) : undefined
+      const x = edSeries ?? series.find((y) => y.id === target) ?? series[0]
+      const p = edPart
       text = x ? (p ? `Editing: Story ${partPath(x, p.id)}` : `Editing: Collection ${x.title}`) : ''
     } else text = n ? `Editing: the Collection of ${n === 1 ? '1 photo' : `${n.toLocaleString()} photos`}` : ''
   } else if (['keyword', 'publishItem', 'idRecord'].includes(cur ?? '')) text = ''

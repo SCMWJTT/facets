@@ -10,7 +10,7 @@ import type { PhotoRow, Series, SeriesPart } from '@shared/types'
 import { PART_MAX_DEPTH } from '@shared/types'
 import { seriesNumber } from '@shared/shortname'
 import { act, call, thumbUrl } from '../api'
-import { useStore } from '../store'
+import { editedStory, useStore } from '../store'
 import { notInPart, partKids, partPath, partPhotos, pathLabel, useCtx, visibleTrees } from '../logic'
 import { Icon, facetColor, treeIcon } from './Icon'
 import { deletePart, deleteSeries, newPart, partTreeMenu, retireSeries } from './SeriesEditor'
@@ -417,6 +417,8 @@ function Sections({ s }: { s: Series }) {
   const w = Math.min(Math.round(tileW * 1.25), Math.floor((width - 28) / cols))
   const h = tileHeight(w, profile)
   const label = part ? partPath(s, part.id) : focus === 'none' ? 'Not in a Story' : s.title
+  const edPart = useStore((st) => editedStory(st)?.part)
+  const edKey: Sec | null = edPart ? edPart.id : null
   const selIn = allIds.filter((id) => selected.has(id)).length
   // Ctrl+X / Ctrl+C / Ctrl+V on the section in focus.
   const onKey = (e: React.KeyboardEvent): void => {
@@ -448,8 +450,21 @@ function Sections({ s }: { s: Series }) {
         onMouseDown={(e) => { if (e.target === e.currentTarget) useStore.getState().select([]) }}>
         {s.members.length === 0 && <div className="muted" style={{ padding: '24px 6px', fontSize: 12.5 }}>No photos yet. Drag photos here from the Library or a Working group, or use Add to › Collection there.</div>}
         {secs.map((sec) => (
-          <Section key={String(sec.key)} s={s} sec={sec} open={isOpen(sec)} active={active === sec.key}
-            onActivate={() => setActive(sec.key)}
+          <Section key={String(sec.key)} s={s} sec={sec} open={isOpen(sec)} active={active === sec.key} edited={edKey === sec.key}
+            onActivate={() => {
+              // 0.9.1: whatever you click in the middle pane is what the Collection/Story tab edits.
+              setActive(sec.key)
+              const want = sec.part ? sec.part.id : 'collection'
+              const stt = useStore.getState()
+              if (stt.storyEdit !== want) stt.set({ storyEdit: want })
+            }}
+            onEdit={() => {
+              setActive(sec.key)
+              const stt = useStore.getState()
+              stt.set({ storyEdit: sec.part ? sec.part.id : 'collection' })
+              if (!isOpen(sec)) setUi({ seriesOpen: { ...ui.seriesOpen, [openKey(sec.key)]: true } })
+              stt.openInspector('collection')
+            }}
             onToggle={() => setUi({ seriesOpen: { ...ui.seriesOpen, [openKey(sec.key)]: !isOpen(sec) } })}
             w={w} h={h} byId={byId} ctx={ctx} shared={shared} />
         ))}
@@ -458,9 +473,9 @@ function Sections({ s }: { s: Series }) {
   )
 }
 
-function Section({ s, sec, open, active, onActivate, onToggle, w, h, byId, ctx, shared }: {
-  s: Series; sec: { key: Sec; part?: SeriesPart; ids: number[]; depth: number }; open: boolean; active: boolean
-  onActivate: () => void; onToggle: () => void; w: number; h: number; byId: Map<number, PhotoRow>; ctx: ReturnType<typeof useCtx>; shared: ReturnType<typeof useTileShared>
+function Section({ s, sec, open, active, edited, onActivate, onEdit, onToggle, w, h, byId, ctx, shared }: {
+  s: Series; sec: { key: Sec; part?: SeriesPart; ids: number[]; depth: number }; open: boolean; active: boolean; edited: boolean
+  onActivate: () => void; onEdit: () => void; onToggle: () => void; w: number; h: number; byId: Map<number, PhotoRow>; ctx: ReturnType<typeof useCtx>; shared: ReturnType<typeof useTileShared>
 }) {
   const [over, setOver] = useState(false)
   const [mark, setMark] = useState<number | null>(null)
@@ -487,19 +502,21 @@ function Section({ s, sec, open, active, onActivate, onToggle, w, h, byId, ctx, 
   }
   const allSel = (): void => { const st = useStore.getState(); st.select(sec.ids) }
   return (
-    <div className={'sec' + (active ? ' active' : '') + (over ? ' drop-in' : '')} style={{ marginLeft: sec.depth * 18 }}
+    <div className={'sec' + (active ? ' active' : '') + (edited ? ' edited' : '') + (over ? ' drop-in' : '')} style={{ marginLeft: sec.depth * 18 }}
       onMouseDown={onActivate}
       onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); showBadge(e); if (!over) setOver(true) } }}
       onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver(false) }}
       onDrop={onDrop}>
-      <div className="sec-head" onClick={onToggle} onContextMenu={(e) => { e.preventDefault(); onActivate(); openMenu(e, p ? storyMenu(s, p) : restMenu(s)) }}>
-        <span className="caret"><Icon name={open ? 'down' : 'right'} size={12} stroke={2} /></span>
+      <div className="sec-head" onClick={onEdit} onContextMenu={(e) => { e.preventDefault(); onActivate(); openMenu(e, p ? storyMenu(s, p) : restMenu(s)) }}
+        title={p ? 'Click to edit this Story on the right · the arrow folds it' : 'The arrow folds this section'}>
+        <span className="caret" onClick={(e) => { e.stopPropagation(); onToggle() }}><Icon name={open ? 'down' : 'right'} size={12} stroke={2} /></span>
         {p ? <span className="st-thumb">{cu ? <img src={cu} alt="" /> : null}</span> : <span className="st-thumb ghost"><Icon name="image" size={12} /></span>}
         <span className={'sec-name' + (p ? '' : ' muted')}>{p ? partPath(s, p.id) : 'Not in a Story'}</span>
         {p && <StoryMarks p={p} />}
         {!p && sec.ids.length > 0 && <span className="muted" style={{ fontSize: 11 }}>never publishes</span>}
         <span className="st-n">{sec.ids.length}</span>
         <span className="grow" />
+        {p && <button className="iconbtn small sec-edit" title="Edit this Story (Story tab on the right)" onClick={(e) => { e.stopPropagation(); onEdit() }}><Icon name="pencil" size={12} /></button>}
         <button className="linkbtn" title="Select every photo in this section" onClick={(e) => { e.stopPropagation(); allSel() }}><Icon name="check" size={11} />Select all</button>
       </div>
       {open && (

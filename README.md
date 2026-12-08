@@ -120,6 +120,11 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.9.1: edit Stories from where you work
+
+- In the Collections module, clicking a Story's heading (or anywhere in its section) now shows **that Story** in the right-hand panel; the tab reads **Story** and its heading shows `COL-9: Birds › Birds of Tobago`. Click the Collection's name there to go back to the Collection. Only the small arrow folds a section; the pencil on a heading also opens the Story.
+- A Story's write-up is now called **Narrative**, as on Collections.
+
 ## Version 0.9.0: the new screens
 
 0.9.0 keeps everything 0.9.0-a changed below the screens and re-arranges the screens. Every module now has the same three parts: **choose on the left, work in the middle, edit on the right**, with a useful status bar underneath.

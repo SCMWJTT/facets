@@ -435,6 +435,15 @@ What changed, by place (files in `src/renderer/src/` unless named):
 
 Left for later (small): the main-process messages are not yet in the strings table (only the interface words, module and tab names); the single-view **filmstrip** mode still draws its own small thumbnails (the strip's rows mode uses the shared tile); Plus codes (spec: later); the History module is still "coming".
 
+### 10.9 0.9.1 (8 Dec 2026): Story editing from the middle pane
+
+Owner's note from using 0.9.0: clicking a Story in the middle pane never changed the Collection tab; it stayed on the Collection. Fixed:
+- New store field `storyEdit` (a Story id, `'collection'` or null = follow `partFocus`), cleared whenever `seriesTarget` or `partFocus` changes; `editedStory()` in `store.ts` gives what the tab edits.
+- Middle pane: a mouse-down anywhere in a section (photo, empty space, Select all) makes that Story the one edited ("Not in a Story" = the Collection). Clicking a section heading edits that Story and brings the tab forward; only the arrow folds the section. A pencil on each Story heading does the same. The edited section is outlined in the accent colour.
+- The tab reads **Story** when a Story is edited; the Story editor's heading is `COL-9: Birds › Birds of Tobago`, and clicking the Collection part goes back to the Collection. The status bar's Editing line follows.
+- The Story's "Write-up" is labelled **Narrative**, as on Collections (field unchanged).
+- Discussed, not built yet: Sources and an optional map position for Stories (needs format 8 and standard 1.6), one shared layout for the Collection and Story editors.
+
 ## 11. Known limitations and loose ends
 
 - Map tiles need an internet connection (street and satellite). Offline, markers still show.

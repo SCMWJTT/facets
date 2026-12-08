@@ -1444,3 +1444,11 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .selstrip-row .tile { padding: 2px; }
 .selstrip-row .tile.nopos .tile-in { opacity: .6; }
 .map-search .search { flex: none; border-radius: 16px; min-width: 0; }
+
+/* 0.9.1: the section the Story tab is editing */
+.sec.edited > .sec-head { box-shadow: inset 3px 0 0 var(--accent); background: var(--bg2); }
+.sec-head { cursor: pointer; }
+.sec-head .sec-edit { opacity: 0; }
+.sec-head:hover .sec-edit, .sec.edited .sec-edit { opacity: 1; }
+.sec.edited .sec-edit { color: var(--accent); }
+.ser-head .linkbtn.mono { font-size: 13px; }

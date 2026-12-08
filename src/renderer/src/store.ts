@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, Settings, Shoot, Site, Feature, Snapshot, WorkingGroup } from '@shared/types'
+import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, SeriesPart, Settings, Shoot, Site, Feature, Snapshot, WorkingGroup } from '@shared/types'
 import { GROUP_PALETTE } from '@shared/types'
 import { DEFAULT_PROFILES, PRESETS, applyPreset, cleanProfile, profileFromOld, type Place, type Profile } from './tiles'
 import { pushSelection, loadBuffer, saveBuffer, type BufferEntry } from './buffer'
@@ -226,6 +226,9 @@ export interface LibState {
   seriesTarget: number | null
   /** 0.7.0: what the Series module's Structure has in focus: null = the whole Series, 'none' = Not in a part, or a Part id. */
   partFocus: number | 'none' | null
+  /** 0.9.1: what the Collection/Story tab edits, set by clicking in the middle pane: a Story id, 'collection', or null
+   *  (= follow partFocus). Cleared whenever the Collection or the left-pane focus changes. */
+  storyEdit: number | 'collection' | null
   /** 0.7.0: a Part just made, to be named in place in the Structure. */
   partRename: number | null
   /** 0.7.0: open the Publish module at this history entry. */
@@ -360,6 +363,7 @@ export const useStore = create<LibState>((set, get) => ({
   focusId: null,
   seriesTarget: null,
   partFocus: null,
+  storyEdit: null,
   partRename: null,
   publishFocus: null,
   takeOutOffer: null,
@@ -452,7 +456,7 @@ export const useStore = create<LibState>((set, get) => ({
     set({ byId, photos: [...byId.values()], rev: st.rev + 1 })
   },
 
-  set: (p) => set(p),
+  set: (p) => set(('partFocus' in p || 'seriesTarget' in p) && !('storyEdit' in p) ? { ...p, storyEdit: null } : p),
 
   setUi: (p) => {
     const ui = { ...get().ui, ...p }
@@ -526,3 +530,12 @@ export const useStore = create<LibState>((set, get) => ({
 }))
 
 export const sel = (): number[] => [...useStore.getState().selected]
+
+/** 0.9.1: the Story the Collection/Story tab edits in the Collections module (undefined = the Collection itself). */
+export function editedStory(st: Pick<LibState, 'series' | 'seriesTarget' | 'partFocus' | 'storyEdit'>): { s: Series; part: SeriesPart | undefined } | null {
+  const s = st.series.find((x) => x.id === st.seriesTarget)
+  if (!s) return null
+  if (st.storyEdit === 'collection') return { s, part: undefined }
+  const id = typeof st.storyEdit === 'number' ? st.storyEdit : typeof st.partFocus === 'number' ? st.partFocus : null
+  return { s, part: id !== null ? s.parts.find((p) => p.id === id) : undefined }
+}
