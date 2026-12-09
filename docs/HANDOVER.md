@@ -2,6 +2,8 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
+**NEXT BUILD: 0.10 (spec written 9 Dec 2026): `docs/Facets_0.10_Spec.md`.** Two builds: 0.10.0-a (model, format 8, editorial engine to standard 1.3, Web Content 1.6) and 0.10.0 (interface: Story, Perspective, Editorial and Milestones tabs; pins; New Story window). `docs/Editorial_Exchange_Standard.md` is already at **1.3** and `docs/Editorial_Approach_Guide.md` 1.0 is new: Build 1 builds to them, adds the Guide to every request's `standards/`, and copies the standard to `SCMWJTT/photo`. The current release is 0.9.1 (section 10.9).
+
 **0.9 is complete (0.9.0, 7 Dec 2026).** Build 1 (0.9.0-a) changed the model; Build 2 (0.9.0) changed the interface (section 10.8). **Next:** the owner uses 0.9.0 on his library and publishes to Fotografia for the first time (after the website session has brought the site to standard 1.5); his notes decide the next build. Loose ends Build 2 left are listed in section 10.8.
 
 Last updated: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
