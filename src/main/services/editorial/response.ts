@@ -7,7 +7,8 @@ import path from 'path'
 import type { Library, Tx } from '../../db/library'
 import type { Identity, PhotoRow, Series } from '@shared/types'
 import { applyRowEdits, assignNode, findOrCreatePath, readNodes, readPhotos, readTrees, removeNode, updateNode } from '../catalog'
-import { readSeriesFull, updatePart, updateSeries } from '../series'
+import { noteChangeBelow, parseSources, readSeriesFull, updatePart, updateSeries, generalPerspectiveId } from '../series'
+import { addNeed, finishPinsAndPoints, makeMilestone, setStoryPhotoTexts, storyPhotoIds, updateStory } from '../story'
 import { readIdentity, setPhotoEditorial } from './notes'
 import { normaliseField, normaliseType, refOf } from './request'
 import { storeArticle } from '../articles'
@@ -57,7 +58,8 @@ export interface EdItem {
 
 /** House-style limits (standard 6): longer text is listed, not refused. */
 export const LIMITS: Record<string, number> = {
-  'photo.title': 60, 'photo.caption': 220, 'photo.alt': 125, 'story.summary': 240, 'collection.summary': 240, 'collection.title': 120
+  'photo.title': 60, 'photo.caption': 220, 'photo.alt': 125, 'story.summary': 240, 'collection.summary': 240, 'collection.title': 120,
+  'story.headline': 70, 'story.photoTitle': 60, 'story.photoCaption': 220
 }
 const WORD_LIMITS: Record<string, [number, number]> = {
   'photo.note': [0, 150], 'story.writeup': [200, 400], 'collection.narrative': [300, 800], 'node.description': [50, 150]
@@ -111,9 +113,10 @@ interface Resp {
   writer?: { name?: string; kind?: string; model?: string }
   /** 1.2 names: `collection` (one object) and `stories`; 1.1 names `series` and `parts` are still read. */
   collection?: { id: string; title?: string; summary?: string; narrative?: string; sources?: string[] } | null
-  stories?: { collection: string; story: string; summary?: string; writeup?: string; sources?: string[] }[]
+  perspective?: string
+  stories?: { collection: string; story: string; headline?: string; summary?: string; writeup?: string; sources?: string[]; photos?: { ref: string; title?: string; caption?: string }[]; needs?: ({ text: string; kind?: string } | string)[] }[]
   series?: { id: string; title?: string; summary?: string; narrative?: string; sources?: string[] }[]
-  parts?: { series: string; part: string; summary?: string; writeup?: string; sources?: string[] }[]
+  parts?: { series: string; part: string; headline?: string; summary?: string; writeup?: string; sources?: string[]; photos?: { ref: string; title?: string; caption?: string }[]; needs?: ({ text: string; kind?: string } | string)[] }[]
   photos?: RespPhoto[]
   nodes?: { id: string; description?: string }[]
   feature?: unknown
@@ -150,7 +153,7 @@ export function parseCsv(text: string): Record<string, string>[] {
 }
 
 /** The CSV fallback (standard 7.4) as a response object. */
-export function csvToResponse(photosCsv: string | null, partsCsv: string | null): Resp {
+export function csvToResponse(photosCsv: string | null, partsCsv: string | null, storyPhotosCsv: string | null = null): Resp {
   const list = (v: string): string[] => v.split(/;\s*/).map((x) => x.trim()).filter(Boolean)
   const out: Resp = { photos: [], parts: [], flags: [] }
   for (const r of photosCsv ? parseCsv(photosCsv) : []) {
@@ -170,7 +173,16 @@ export function csvToResponse(photosCsv: string | null, partsCsv: string | null)
   for (const r of partsCsv ? parseCsv(partsCsv) : []) {
     const ser = r.collection || r.series
     const part = r.story || r.part
-    if (ser && part) out.parts!.push({ series: ser, part, summary: r.summary || undefined, writeup: r.writeup || undefined, sources: list(r.sources ?? '') })
+    if (ser && part) out.parts!.push({ series: ser, part, headline: r.headline || undefined, summary: r.summary || undefined, writeup: r.writeup || undefined, sources: list(r.sources ?? ''), needs: list(r.needs ?? '') })
+  }
+  // 1.3: the Story's titles and captions for its photos.
+  for (const r of storyPhotosCsv ? parseCsv(storyPhotosCsv) : []) {
+    const ser = r.collection || r.series
+    const part = r.story || r.part
+    if (!ser || !part || !r.ref) continue
+    let x = out.parts!.find((y) => y.series === ser && y.part === part)
+    if (!x) out.parts!.push((x = { series: ser, part }))
+    x.photos = [...(x.photos ?? []), { ref: r.ref, title: r.title || undefined, caption: r.caption || undefined }]
   }
   return out
 }
@@ -210,7 +222,8 @@ export function loadResponse(folder: string, chosen?: string | null): { resp: Re
   }
   const pc = read('photos.csv')
   const pt = read('stories.csv') ?? read('parts.csv')
-  if (pc || pt) return { resp: csvToResponse(pc, pt), dir, notes }
+  const sp = read('story_photos.csv')
+  if (pc || pt || sp) return { resp: csvToResponse(pc, pt, sp), dir, notes }
   throw new Error(`No response found. Put response.json (or photos.csv and stories.csv) in ${dir}, or choose the file or zip.`)
 }
 
@@ -228,12 +241,13 @@ export function importResponse(lib: Library, row: number, resp0: Resp, extra: { 
   const resp: Resp = {
     ...resp0,
     series: [...(resp0.series ?? []), ...(resp0.collection ? [resp0.collection] : [])],
-    parts: [...(resp0.parts ?? []), ...(resp0.stories ?? []).map((x) => ({ series: x.collection, part: x.story, summary: x.summary, writeup: x.writeup, sources: x.sources }))]
+    parts: [...(resp0.parts ?? []), ...(resp0.stories ?? []).map((x) => ({ series: x.collection, part: x.story, headline: x.headline, summary: x.summary, writeup: x.writeup, sources: x.sources, photos: x.photos, needs: x.needs }))]
   }
   const req = lib.db.prepare('SELECT * FROM editorial_requests WHERE id = ?').get(row) as Record<string, unknown> | undefined
   if (!req) throw new Error('That request no longer exists.')
   if (resp.format && !/^facets-editorial-response\/1/.test(resp.format)) throw new Error(`This is not an editorial response (format "${resp.format}").`)
   if (resp.requestId && resp.requestId !== req.request_id) throw new Error(`This response answers ${resp.requestId}, not ${req.request_id}.`)
+  if (resp0.perspective && resp0.perspective !== 'general') throw new Error(`This response is written for the Perspective "${resp0.perspective}", which this library does not have (only "general").`)
   const spec = JSON.parse(req.spec as string) as { fields: string[]; photoIds: number[]; seriesId?: number; nodeIds?: number[]; features?: number[] }
   const fields = new Set(spec.fields.map(normaliseField))
   const photos = readPhotos(lib, spec.photoIds)
@@ -277,10 +291,50 @@ export function importResponse(lib: Library, row: number, resp0: Resp, extra: { 
     const part = ser?.parts.find((x) => `p${x.no}` === p.part || x.name.toLowerCase() === String(p.part).toLowerCase())
     if (!ser || !part || ser.id !== spec.seriesId) { ignored.push(`Story ${p.series} ${p.part}: not in this request`); continue }
     const w = `${part.name}`
+    text('part', part.id, 'headline', p.headline, part.headline, w)
     text('part', part.id, 'summary', p.summary, part.summary, w)
     text('part', part.id, 'writeup', p.writeup, part.writeup, w)
+    // 1.3: Story sources land on the Story (1.2 writers' sources on a Story still land on the Collection).
     const src = srcText(p.sources)
-    if (src && !ser.sources.includes(src)) items.push({ kind: 'series', id: ser.id, field: 'sources', proposed: [ser.sources.trim(), src].filter(Boolean).join('\n'), previous: ser.sources })
+    if (src) {
+      if (fields.has('story.sources')) {
+        const cur = part.sources.map((x) => `${x.text}${x.url ? ` — ${x.url}` : ''}`).join('\n')
+        const merged = [...new Set([...cur.split('\n'), ...src.split('\n')].filter(Boolean))].join('\n')
+        if (merged !== cur) items.push({ kind: 'part', id: part.id, field: 'sources', proposed: merged, previous: cur })
+      } else if (!ser.sources.includes(src)) items.push({ kind: 'series', id: ser.id, field: 'sources', proposed: [ser.sources.trim(), src].filter(Boolean).join('\n'), previous: ser.sources })
+    }
+    // 1.3: the Story's own titles and captions for its photos (D9: also offered as the photo's own when it has none).
+    if (p.photos?.length) {
+      if (!fields.has('story.photos')) ignored.push(`${w}: photo titles and captions for the Story were not asked for`)
+      else {
+        const inside = new Set(storyPhotoIds(lib, part.id))
+        const seenT = new Set<string>()
+        for (const ph of p.photos) {
+          const photo = byRef.get(String(ph.ref ?? '').replace(/\.jpe?g$/i, ''))
+          if (!photo || !inside.has(photo.id)) { ignored.push(`${w}: photo ${ph.ref} is not in this Story`); continue }
+          const cur = part.texts[photo.id] ?? { title: '', caption: '' }
+          for (const [f, v, own] of [['photoTitle', ph.title, photo.title], ['photoCaption', ph.caption, photo.caption]] as const) {
+            if (v === undefined || v === null) continue
+            const val = String(v)
+            if (HTML.test(val)) { ignored.push(`${w} ${photo.rawKey}: ${f === 'photoTitle' ? 'title' : 'caption'} holds HTML`); continue }
+            const lim = LIMITS[`story.${f}`]
+            if (lim && val.length > lim) tooLong.push(`${w} ${refOf(photo)}: ${f === 'photoTitle' ? 'title' : 'caption'} has ${val.length} characters (house style ${lim})`)
+            if (f === 'photoTitle') { if (seenT.has(val.toLowerCase())) tooLong.push(`${w}: the title "${val}" is used twice in this Story`); seenT.add(val.toLowerCase()) }
+            const prev = f === 'photoTitle' ? cur.title : cur.caption
+            if (val === prev) continue
+            items.push({ kind: 'part', id: part.id, field: f, proposed: val, previous: prev, extra: { photo: photo.id, ref: refOf(photo), useAsOwn: !String(own ?? '').trim() } })
+          }
+        }
+      }
+    }
+    // 1.3: suggested needs, each accepted on its own.
+    for (const nd of p.needs ?? []) {
+      const t = typeof nd === 'string' ? nd : nd?.text
+      if (!t || !String(t).trim()) continue
+      if (!fields.has('story.needs')) { ignored.push(`${w}: needs were not asked for`); break }
+      if (part.needs.some((x) => x.text.toLowerCase() === String(t).trim().toLowerCase())) continue
+      items.push({ kind: 'part', id: part.id, field: 'need', proposed: String(t).trim(), previous: null, extra: { kind: typeof nd === 'string' ? 'imagery' : nd.kind ?? 'imagery' } })
+    }
   }
   // Photos.
   const vocabTree = new Map(readTrees(lib).map((t) => [t.key, t]))
@@ -387,8 +441,20 @@ function provenance(tx: Tx, lib: Library, kind: string, id: number, field: strin
   } else tx.insert('editorial_provenance', { obj_kind: kind, obj_id: id, field, source, request_id: requestId, at })
 }
 
+const sourcesFromLines = (t: string): { text: string; url: string }[] =>
+  t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const m = /^(.*?)\s+—\s+(https?:\/\/\S+)$/.exec(l); return m ? { text: m[1].trim(), url: m[2] } : /^https?:\/\//.test(l) ? { text: l, url: l } : { text: l, url: '' } })
+
+/** The Story's own text for a photo (General Perspective). */
+function storyPhotoText(lib: Library, partId: number, photoId: number): { title: string; caption: string } {
+  const r = lib.db.prepare('SELECT title, caption FROM story_perspective_photos WHERE part_id = ? AND perspective_id = ? AND photo_id = ?').get(partId, generalPerspectiveId(lib), photoId) as { title: string; caption: string } | undefined
+  return r ?? { title: '', caption: '' }
+}
+
 /** The current value of a text field on its object. */
-function currentText(lib: Library, kind: string, id: number, field: string): string | null {
+function currentText(lib: Library, kind: string, id: number, field: string, extra: Record<string, unknown> = {}): string | null {
+  if (kind === 'part' && field === 'headline') return (lib.db.prepare('SELECT headline FROM story_perspectives WHERE part_id = ? AND perspective_id = ?').get(id, generalPerspectiveId(lib)) as { headline: string } | undefined)?.headline ?? ''
+  if (kind === 'part' && (field === 'photoTitle' || field === 'photoCaption')) { const t = storyPhotoText(lib, id, extra.photo as number); return field === 'photoTitle' ? t.title : t.caption }
+  if (kind === 'part' && field === 'sources') return parseSources((lib.db.prepare('SELECT sources FROM series_parts WHERE id = ?').get(id) as { sources: string } | undefined)?.sources).map((x) => `${x.text}${x.url ? ` — ${x.url}` : ''}`).join('\n')
   const col = ({ narrative: 'narrative', summary: 'summary', title: 'title', sources: 'sources', writeup: 'writeup', caption: 'caption', alt: 'alt', note: 'note', description: 'description' } as Record<string, string>)[field]
   if (!col) return null
   const table = kind === 'photo' ? 'photos' : kind === 'series' ? 'series' : kind === 'part' ? 'series_parts' : 'nodes'
@@ -401,7 +467,7 @@ function currentText(lib: Library, kind: string, id: number, field: string): str
  * is made Internal first); an identity suggestion becomes a confirmed identity. Records provenance (`ai` or, when
  * edited, `owner`). Undoable. [test]
  */
-export function acceptItem(tx: Tx, lib: Library, itemId: number, value?: string): string {
+export function acceptItem(tx: Tx, lib: Library, itemId: number, value?: string, opts: { useAsOwn?: boolean } = {}): string {
   const it = itemRow(lib, itemId)
   if (it.status !== 'pending') throw new Error('This proposal has already been decided.')
   if (it.field === 'flag') throw new Error('A flag is a note for you; there is nothing to accept.')
@@ -442,12 +508,28 @@ export function acceptItem(tx: Tx, lib: Library, itemId: number, value?: string)
   } else if (it.objKind === 'series') {
     updateSeries(tx, lib, it.objId, { [it.field]: v } as Record<string, string>)
   } else if (it.objKind === 'part') {
-    const sid = (lib.db.prepare('SELECT series_id FROM series_parts WHERE id = ?').get(it.objId) as { series_id: number }).series_id
-    updatePart(tx, lib, sid, it.objId, { [it.field]: v })
+    const row = lib.db.prepare('SELECT series_id, parent_id FROM series_parts WHERE id = ?').get(it.objId) as { series_id: number; parent_id: number | null }
+    if (it.field === 'headline') updateStory(tx, lib, it.objId, { headline: v })
+    else if (it.field === 'sources') updateStory(tx, lib, it.objId, { sources: sourcesFromLines(v) })
+    else if (it.field === 'need') extra.needId = addNeed(tx, lib, it.objId, v, (it.extra.kind as 'imagery') ?? 'imagery')
+    else if (it.field === 'photoTitle' || it.field === 'photoCaption') {
+      const photo = it.extra.photo as number
+      setStoryPhotoTexts(tx, lib, it.objId, [{ photoId: photo, [it.field === 'photoTitle' ? 'title' : 'caption']: v }])
+      // D9: also the photo's own text when it has none and the owner leaves "use as the photo's own" ticked.
+      const useAsOwn = opts.useAsOwn ?? !!it.extra.useAsOwn
+      const col = it.field === 'photoTitle' ? 'title' : 'caption'
+      const own = (lib.db.prepare(`SELECT ${col} AS v FROM photos WHERE id = ?`).get(photo) as { v: string } | undefined)?.v ?? ''
+      if (useAsOwn && !own.trim()) { applyRowEdits(tx, [{ id: photo, field: col, value: v }]); extra.ownSet = true }
+      extra.useAsOwn = useAsOwn
+    } else {
+      updatePart(tx, lib, row.series_id, it.objId, { [it.field]: v })
+      // 0.10 review prompts: a child Story's narrative accepted from a request counts against its parent.
+      if (it.field === 'writeup') noteChangeBelow(tx, lib, row.series_id, row.parent_id)
+    }
   } else if (it.objKind === 'node') {
     updateNode(tx, it.objId, { description: v })
   }
-  if (!['keyword', 'newKeyword', 'identity'].includes(it.field)) provenance(tx, lib, it.objKind, it.objId, it.field, source, it.requestId)
+  if (!['keyword', 'newKeyword', 'identity', 'need', 'photoTitle', 'photoCaption'].includes(it.field)) provenance(tx, lib, it.objKind, it.objId, it.field, source, it.requestId)
   tx.set('editorial_items', it.id, 'status', 'accepted')
   tx.set('editorial_items', it.id, 'final', v)
   tx.set('editorial_items', it.id, 'decided_at', new Date().toISOString())
@@ -468,11 +550,54 @@ export function rejectItem(tx: Tx, lib: Library, itemId: number): void {
 
 function closeIfDone(tx: Tx, lib: Library, row: number): void {
   const left = (lib.db.prepare("SELECT COUNT(*) AS n FROM editorial_items WHERE request_row = ? AND status = 'pending' AND field != 'flag'").get(row) as { n: number }).n
-  // The item being decided in this step may not be written yet when counted inside the same step; count it out.
-  if (left === 0) {
-    tx.set('editorial_requests', row, 'status', 'closed')
-    tx.set('editorial_requests', row, 'closed_at', new Date().toISOString())
+  if (left === 0) closeRequest(tx, lib, row)
+}
+
+export interface CloseOptions { makeKey: boolean; clear: boolean }
+export const DEFAULT_CLOSE: CloseOptions = { makeKey: true, clear: true }
+
+/** What happens when a request closes (set on the review screen before the last decision; spec D10, D11). */
+export function setCloseOptions(lib: Library, row: number, o: Partial<CloseOptions>): CloseOptions {
+  const r = lib.db.prepare('SELECT spec FROM editorial_requests WHERE id = ?').get(row) as { spec: string } | undefined
+  if (!r) throw new Error('That request no longer exists.')
+  const sp = JSON.parse(r.spec) as Record<string, unknown>
+  const next = { ...DEFAULT_CLOSE, ...(sp.close as Partial<CloseOptions> | undefined), ...o }
+  lib.db.prepare('UPDATE editorial_requests SET spec = ? WHERE id = ?').run(JSON.stringify({ ...sp, close: next }), row)
+  return next
+}
+
+/**
+ * Close a request (1.3 §9.12): the pinned photos of the Stories written become Key and the points and pins are
+ * cleared (as chosen; both on by default; the request folder keeps a copy), and a milestone is made of every Story
+ * and Collection the request changed. Part of the same undoable step as the last decision. [test]
+ */
+export function closeRequest(tx: Tx, lib: Library, row: number): { keyed: number; cleared: number; milestones: number } {
+  const req = lib.db.prepare('SELECT request_id, spec, status FROM editorial_requests WHERE id = ?').get(row) as { request_id: string; spec: string; status: string } | undefined
+  if (!req) throw new Error('That request no longer exists.')
+  if (req.status === 'closed') return { keyed: 0, cleared: 0, milestones: 0 }
+  const sp = JSON.parse(req.spec) as { type: string; seriesId?: number; targets?: number[]; close?: Partial<CloseOptions> }
+  const opts = { ...DEFAULT_CLOSE, ...(sp.close ?? {}) }
+  const type = normaliseType(sp.type)
+  const targets = (type === 'story' || type === 'collection') ? (sp.targets ?? []).filter((id) => lib.db.prepare('SELECT 1 FROM series_parts WHERE id = ? AND deleted = 0').get(id)) : []
+  const f = finishPinsAndPoints(tx, lib, targets, opts)
+  if (type === 'collection' && opts.clear && sp.seriesId) {
+    const b = (lib.db.prepare('SELECT brief FROM series WHERE id = ?').get(sp.seriesId) as { brief: string } | undefined)?.brief ?? ''
+    if (b.trim()) tx.set('series', sp.seriesId, 'brief', '')
   }
+  // Milestones: each Story and Collection with an accepted change from this request.
+  const changed = lib.db.prepare("SELECT DISTINCT obj_kind, obj_id FROM editorial_items WHERE request_row = ? AND status = 'accepted' AND obj_kind IN ('part', 'series')").all(row) as { obj_kind: string; obj_id: number }[]
+  let milestones = 0
+  for (const c of changed) {
+    const kind = c.obj_kind === 'part' ? 'story' : 'collection'
+    const ok = kind === 'story' ? lib.db.prepare('SELECT 1 FROM series_parts WHERE id = ? AND deleted = 0').get(c.obj_id) : lib.db.prepare('SELECT 1 FROM series WHERE id = ? AND deleted = 0').get(c.obj_id)
+    if (!ok) continue
+    makeMilestone(tx, lib, kind, c.obj_id, { made: 'request', requestId: req.request_id })
+    milestones++
+  }
+  tx.set('editorial_requests', row, 'status', 'closed')
+  tx.set('editorial_requests', row, 'closed_at', new Date().toISOString())
+  tx.touchedTables.add('series')
+  return { ...f, milestones }
 }
 
 /**
@@ -486,7 +611,7 @@ export function acceptAll(tx: Tx, lib: Library, row: number, scope: { kind?: str
     if (it.status !== 'pending' || it.field === 'flag') continue
     if (scope.kind && (it.objKind !== scope.kind || it.objId !== scope.id)) continue
     const replaces = it.previous !== null && it.previous.trim() !== '' && it.field !== 'sources'
-    if (replaces || it.field === 'newKeyword' || it.field === 'identity') { skipped++; continue }
+    if (replaces || it.field === 'newKeyword' || it.field === 'identity' || it.field === 'need') { skipped++; continue }
     acceptItem(tx, lib, it.id)
     accepted++
   }
@@ -508,11 +633,24 @@ export function undoImport(tx: Tx, lib: Library, row: number): { restored: numbe
     } else if (it.field === 'identity') {
       kept++
       continue
+    } else if (it.field === 'need') {
+      if (typeof it.extra.needId === 'number' && lib.db.prepare('SELECT id FROM story_needs WHERE id = ?').get(it.extra.needId)) tx.delete('story_needs', it.extra.needId)
+      restored++
     } else {
-      const now = currentText(lib, it.objKind, it.objId, it.field)
+      const now = currentText(lib, it.objKind, it.objId, it.field, it.extra)
       if (now !== it.final) { kept++; continue }
       const prev = it.previous ?? ''
-      if (it.objKind === 'photo') applyRowEdits(tx, [{ id: it.objId, field: it.field as 'title', value: prev }])
+      if (it.objKind === 'part' && it.field === 'headline') updateStory(tx, lib, it.objId, { headline: prev })
+      else if (it.objKind === 'part' && it.field === 'sources') updateStory(tx, lib, it.objId, { sources: sourcesFromLines(prev) })
+      else if (it.objKind === 'part' && (it.field === 'photoTitle' || it.field === 'photoCaption')) {
+        const photo = it.extra.photo as number
+        const col = it.field === 'photoTitle' ? 'title' : 'caption'
+        setStoryPhotoTexts(tx, lib, it.objId, [{ photoId: photo, [col]: prev }])
+        if (it.extra.ownSet) {
+          const own = (lib.db.prepare(`SELECT ${col} AS v FROM photos WHERE id = ?`).get(photo) as { v: string } | undefined)?.v ?? ''
+          if (own === it.final) applyRowEdits(tx, [{ id: photo, field: col, value: '' }])
+        }
+      } else if (it.objKind === 'photo') applyRowEdits(tx, [{ id: it.objId, field: it.field as 'title', value: prev }])
       else if (it.objKind === 'series') updateSeries(tx, lib, it.objId, { [it.field]: prev } as Record<string, string>)
       else if (it.objKind === 'part') {
         const sid = (lib.db.prepare('SELECT series_id FROM series_parts WHERE id = ?').get(it.objId) as { series_id: number }).series_id
@@ -544,16 +682,19 @@ export const seriesOf = (lib: Library, id: number): Series | undefined => readSe
  * Open requests whose response folder now holds an answer that can be read (spec §6.4): response.json that parses,
  * photos.csv / stories.csv / parts.csv, or a zip. Facets checks this every few seconds; import is then one click. [test]
  */
+export const STABLE_MS = 3000
 export function answersReady(lib: Library): { row: number; requestId: string; file: string }[] {
   const out: { row: number; requestId: string; file: string }[] = []
   for (const r of lib.db.prepare("SELECT id, request_id, folder FROM editorial_requests WHERE status = 'open'").all() as { id: number; request_id: string; folder: string }[]) {
     const dir = path.join(r.folder, 'response')
     if (!fs.existsSync(dir)) continue
     const json = path.join(dir, 'response.json')
+    // 1.3: ready only when response.json parses and has not changed for 3 seconds (the writer writes it last).
+    if (fs.existsSync(json) && Date.now() - fs.statSync(json).mtimeMs < STABLE_MS) continue
     if (fs.existsSync(json)) {
       try { const v = JSON.parse(fs.readFileSync(json, 'utf8').replace(/^﻿/, '')) as Resp; if (!v.requestId || v.requestId === r.request_id) { out.push({ row: r.id, requestId: r.request_id, file: json }); continue } } catch { /* still being written */ }
     }
-    const other = fs.readdirSync(dir).find((n) => /^(photos|stories|parts)\.csv$/i.test(n) || /\.zip$/i.test(n))
+    const other = fs.readdirSync(dir).find((n) => (/^(photos|stories|parts|story_photos)\.csv$/i.test(n) || /\.zip$/i.test(n)) && Date.now() - fs.statSync(path.join(dir, n)).mtimeMs >= STABLE_MS)
     if (other) out.push({ row: r.id, requestId: r.request_id, file: path.join(dir, other) })
   }
   return out

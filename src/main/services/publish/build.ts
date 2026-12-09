@@ -9,10 +9,11 @@ import { slugify } from '@shared/naming'
 import { seriesNumber } from '@shared/shortname'
 import { readPhotos, readNodes, readTrees, readShoots } from '../catalog'
 import { readSeriesFull } from '../series'
+import { updateNotes } from '../story'
 import { checkPackage, readArticle, type Article } from '../articles'
 import { readV7Report } from '../../db/library'
 
-export const STANDARD = '1.5'
+export const STANDARD = '1.6'
 export const FORMAT = 'facets-export/1'
 
 // ---------------------------------------------------------------- the site's ledger (standard 10.3)
@@ -81,6 +82,7 @@ export interface SeriesRecord {
   writeup: string
   sources: string
   sortKey: string
+  origin?: string // 1.6: why the Collection was started
 }
 /**
  * A Part of a Series (standard 1.3). `id` "p<no>", `parent` a Part id or null, `depth` 1–3; `members` its own photos,
@@ -114,6 +116,11 @@ export interface PartRecord {
   count: number
   position: Position | null
   dates: { from: string | null; to: string | null }
+  headline?: string // 1.6 (may be empty)
+  perspective?: string // 1.6: "general"
+  texts?: Record<string, { title: string; caption: string }> // 1.6: the Story's own titles and captions, by Photo ID
+  sources?: { text: string; url: string }[] // 1.6
+  updates?: { date: string; note: string }[] // 1.6: public notes of its milestones, newest first
 }
 
 export interface NodeRecord {
@@ -191,7 +198,7 @@ export interface BlockedSeries {
 
 /** A note from the publishing rule (0.9): shown under Warnings, never stops a publish. */
 export interface RuleNote {
-  kind: 'notinstory' | 'noprimary' | 'parent' | 'direct' | 'noarticle' | 'migration' | 'nostories'
+  kind: 'notinstory' | 'noprimary' | 'parent' | 'direct' | 'noarticle' | 'migration' | 'nostories' | 'seed' | 'review' | 'nointention'
   text: string
   photos: number[]
 }
@@ -309,6 +316,8 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     const stories: SeriesPart[] = []
     for (const p of s.parts) {
       if (!p.published) continue
+      // 0.10: a Seed Story has nothing to show yet and never publishes.
+      if (p.stage === 'seed') { notes.push({ kind: 'seed', text: `${storyPath(s, p.id)} is a Seed Story (an idea): it will not publish until it is Growing`, photos: [] }); continue }
       if (!live(p)) { notes.push({ kind: 'parent', text: `${storyPath(s, p.id)} is published, but a Story above it is not, so it will not publish`, photos: [] }); continue }
       stories.push(p)
     }
@@ -353,10 +362,13 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     // Notes: photos left in "Not in a Story", Stories without a Primary Facet, Feature Stories without an article.
     const inAnyStory = new Set(s.parts.flatMap((p) => p.members))
     const loose = s.members.filter((id) => !inAnyStory.has(id))
-    if (loose.length) notes.push({ kind: 'notinstory', text: `${s.title}: ${loose.length} photo${loose.length > 1 ? 's are' : ' is'} not in a Story and will not publish`, photos: loose })
+    if (loose.length) notes.push({ kind: 'notinstory', text: `${s.title}: ${loose.length} photo${loose.length > 1 ? 's are' : ' is'} in the Collection pool (not in a Story) and will not publish`, photos: loose })
+    if (s.reviewChanges > 0) notes.push({ kind: 'review', text: `${s.title}: ${s.reviewChanges} change${s.reviewChanges > 1 ? 's' : ''} to its Stories since its Scope was written (needs review)`, photos: [] })
     for (const p of s.parts) {
       if (!okStories.has(p.id)) continue
       if (p.primaryNodeId === null) notes.push({ kind: 'noprimary', text: `${storyPath(s, p.id)} has no Primary Facet: it publishes but appears in no Album`, photos: [] })
+      if (!p.intention.trim()) notes.push({ kind: 'nointention', text: `${storyPath(s, p.id)} has no Intention ("This Story shows ___")`, photos: [] })
+      if (p.reviewChanges > 0) notes.push({ kind: 'review', text: `${storyPath(s, p.id)}: ${p.reviewChanges} change${p.reviewChanges > 1 ? 's' : ''} below since its narrative was written (needs review)`, photos: [] })
       if (p.kind === 'feature' && !articles.has(p.id)) notes.push({ kind: 'noarticle', text: `${storyPath(s, p.id)} is a Feature Story with no article yet: its photos publish, the article page does not`, photos: [] })
     }
     series.push(s)
@@ -378,7 +390,7 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
 
 /** Why one published Story cannot be sent, or null (texts, Feature article, cover). */
 function storyBlock(lib: Library, s: Series, p: SeriesPart, ok: Set<number>, articles: Map<number, Article>, byId: Map<number, PhotoRow>): string | null {
-  if ([p.name, p.summary, p.writeup].some(hasVerify)) return 'Its text still has a [VERIFY] marker'
+  if ([p.name, p.headline, p.summary, p.writeup, ...Object.values(p.texts).flatMap((t) => [t.title, t.caption])].some(hasVerify)) return 'Its text still has a [VERIFY] marker'
   if (p.kind === 'feature') {
     const a = readArticle(lib, p.id)
     if (a) {
@@ -693,8 +705,14 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
         representative: pid(rep)!,
         members: own.map((id) => pid(id)!),
         count: all.length,
-        position: storyPos(rep, all),
-        dates: dates(all)
+        // 1.6: the Story's own map position when set, else as 1.5.
+        position: part.lat !== null && part.lon !== null ? { lat: round(part.lat, d), lon: round(part.lon, d) } : storyPos(rep, all),
+        dates: dates(all),
+        headline: part.headline,
+        perspective: 'general',
+        texts: Object.fromEntries(all.filter((id) => part.texts[id]).map((id) => [pid(id)!, { title: part.texts[id].title, caption: part.texts[id].caption }])),
+        sources: part.sources,
+        updates: updateNotes(lib, part.id)
       })
       for (const id of [part.primaryNodeId, ...sec, ...kw]) {
         if (id === null || !pubStoryNode(id)) continue
@@ -730,7 +748,8 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       dates: { ...dates(m), label: s.dateLabel },
       writeup: s.writeup,
       sources: s.sources,
-      sortKey: s.publicId
+      sortKey: s.publicId,
+      origin: s.origin
     }
     seriesRecs.push(rec)
     seriesByRow.set(s.id, rec)

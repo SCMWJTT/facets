@@ -28,6 +28,7 @@ import * as Fe from './services/features'
 import * as G from './services/groups'
 import * as ER from './services/editorial/request'
 import * as EV from './services/editorial/response'
+import * as ST from './services/story'
 import { setPhotoEditorial } from './services/editorial/notes'
 import { exportPhotos, type ExportSpec } from './services/exporter'
 import { hasGps } from './services/exif'
@@ -875,8 +876,8 @@ export class Api {
     const { resp, dir, notes } = EV.loadResponse(req.folder, file)
     return EV.importResponse(lib, row, resp, { dir, notes })
   }
-  acceptEditorialItem(itemId: number, value?: string): ActionResult {
-    return this.act('Accept proposal', (tx, lib) => EV.acceptItem(tx, lib, itemId, value), (f) => (f === 'keyword' || f === 'newKeyword' ? 'Keyword accepted' : f === 'identity' ? 'Identity confirmed' : 'Accepted'))
+  acceptEditorialItem(itemId: number, value?: string, opts: { useAsOwn?: boolean } = {}): ActionResult {
+    return this.act('Accept proposal', (tx, lib) => EV.acceptItem(tx, lib, itemId, value, opts), (f) => (f === 'keyword' || f === 'newKeyword' ? 'Keyword accepted' : f === 'identity' ? 'Identity confirmed' : 'Accepted'))
   }
   rejectEditorialItem(itemId: number): ActionResult {
     return this.act('Reject proposal', (tx, lib) => EV.rejectItem(tx, lib, itemId), () => 'Rejected', 0)
@@ -887,8 +888,87 @@ export class Api {
   undoEditorialImport(row: number): ActionResult {
     return this.act('Undo import', (tx, lib) => EV.undoImport(tx, lib, row), (r) => `${r.restored} change${r.restored === 1 ? '' : 's'} undone${r.kept ? `; ${r.kept} kept because you edited them since (or identities)` : ''}`)
   }
-  closeEditorialRequest(row: number): void {
-    this.need().db.prepare("UPDATE editorial_requests SET status = 'closed', closed_at = ? WHERE id = ?").run(new Date().toISOString(), row)
+  /** Close a request by hand (1.3): points and pins as chosen, milestones of what it changed. */
+  closeEditorialRequest(row: number): ActionResult {
+    return this.act('Close request', (tx, lib) => EV.closeRequest(tx, lib, row), (r) => `Request closed${r.keyed ? `; ${r.keyed} pinned photo${r.keyed === 1 ? '' : 's'} made Key` : ''}${r.cleared ? '; points and pins cleared' : ''}${r.milestones ? `; ${r.milestones} milestone${r.milestones === 1 ? '' : 's'}` : ''}`)
+  }
+  setEditorialCloseOptions(row: number, o: Partial<EV.CloseOptions>) {
+    return EV.setCloseOptions(this.need(), row, o)
+  }
+
+  // ---------------------------------------------------------------- the Living Story Tree (0.10)
+
+  updateStory(partId: number, patch: ST.StoryPatch): ActionResult {
+    return this.act('Edit Story', (tx, lib) => ST.updateStory(tx, lib, partId, patch), () => 'Story saved', 0)
+  }
+  setStoryPhotoTexts(partId: number, rows: { photoId: number; title?: string; caption?: string }[]): ActionResult {
+    return this.act("Story's photo texts", (tx, lib) => ST.setStoryPhotoTexts(tx, lib, partId, rows), (n) => `${n} photo text${n === 1 ? '' : 's'} saved for the Story`, 0)
+  }
+  addStoryNeed(partId: number, text: string, kind: 'imagery' | 'context' | 'detail' | 'narrative' = 'imagery'): ActionResult {
+    return this.act('Add need', (tx, lib) => ST.addNeed(tx, lib, partId, text, kind), () => 'Need added', 0)
+  }
+  updateStoryNeed(needId: number, patch: { text?: string; kind?: 'imagery' | 'context' | 'detail' | 'narrative'; met?: boolean }): ActionResult {
+    return this.act('Edit need', (tx, lib) => ST.updateNeed(tx, lib, needId, patch), () => 'Need saved', 0)
+  }
+  deleteStoryNeed(needId: number): ActionResult {
+    return this.act('Remove need', (tx, lib) => ST.deleteNeed(tx, lib, needId), () => 'Need removed', 0)
+  }
+  setPins(partId: number, photoIds: number[], on: boolean): ActionResult {
+    return this.act(on ? 'Pin for writer' : 'Unpin', (tx, lib) => ST.setPins(tx, lib, partId, photoIds, on), (n) => `${n} photo${n === 1 ? '' : 's'} ${on ? 'pinned for the writer' : 'unpinned'}`, 0)
+  }
+  setPinNote(partId: number, photoId: number, note: string): ActionResult {
+    return this.act('Pin note', (tx, lib) => ST.setPinNote(tx, lib, partId, photoId, note), () => 'Pin note saved', 0)
+  }
+  clearPointsAndPins(partIds: number[], makeKey = false): ActionResult {
+    return this.act('Clear points and pins', (tx, lib) => ST.finishPinsAndPoints(tx, lib, partIds, { makeKey, clear: true }), (r) => `Points and pins cleared${r.keyed ? `; ${r.keyed} made Key` : ''}`)
+  }
+  milestones(kind: 'story' | 'collection', id: number) {
+    return ST.listMilestones(this.need(), kind, id)
+  }
+  markMilestone(kind: 'story' | 'collection', id: number, m: { name?: string; note?: string; publicNote?: string }): ActionResult {
+    return this.act('Mark milestone', (tx, lib) => ST.makeMilestone(tx, lib, kind, id, { ...m, made: 'manual' }), () => 'Milestone marked', 0)
+  }
+  updateMilestone(mid: number, patch: { name?: string; note?: string; publicNote?: string }): ActionResult {
+    return this.act('Edit milestone', (tx, lib) => ST.updateMilestone(tx, lib, mid, patch), () => 'Milestone saved', 0)
+  }
+  compareMilestone(mid: number) {
+    return ST.compareMilestone(this.need(), mid)
+  }
+  goBackToMilestone(mid: number): ActionResult {
+    return this.act('Go back to milestone', (tx, lib) => ST.goBackToMilestone(tx, lib, mid), (c) => `Back to the milestone (${c.join(', ')}). Undo brings it forward again.`)
+  }
+  coverage(seriesId: number) {
+    return ST.coverage(this.need(), seriesId)
+  }
+  addIdentityToAll(photoIds: number[], a: ST.IdentityAdd): ActionResult {
+    return this.act("What's in it (several photos)", (tx, lib) => ST.addIdentityToAll(tx, lib, photoIds, a), (r) => `"${a.name}" added to ${r.added} photo${r.added === 1 ? '' : 's'}${r.already ? `; ${r.already} had it already` : ''}`, photoIds.length)
+  }
+  removeIdentityFromAll(photoIds: number[], name: string): ActionResult {
+    return this.act("What's in it (several photos)", (tx, lib) => ST.removeIdentityFromAll(tx, lib, photoIds, name), (n) => `"${name}" removed from ${n} photo${n === 1 ? '' : 's'}`, photoIds.length)
+  }
+  identifyStory(partId: number, withChildren: boolean, a: ST.IdentityAdd): ActionResult {
+    return this.act('Identify every photo', (tx, lib) => ST.identifyStory(tx, lib, partId, withChildren, a), (r) => `"${a.name}" added to ${r.added} of ${r.photos} photo${r.photos === 1 ? '' : 's'}${r.already ? ` (${r.already} had it already)` : ''}`)
+  }
+  async importIdentities(): Promise<ActionResult | null> {
+    const r = await dialog.showOpenDialog(this.win()!, { title: 'Import identities (CSV: ref, name, status, note, keyword)', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] })
+    if (r.canceled || !r.filePaths[0]) return null
+    return this.importIdentitiesText(fs.readFileSync(r.filePaths[0], 'utf8'))
+  }
+  importIdentitiesText(text: string): ActionResult {
+    return this.act('Import identities', (tx, lib) => ST.importIdentitiesCsv(tx, lib, text),
+      (r) => `${r.rows} rows: ${r.added} added, ${r.already} already there, ${r.notFound.length} not found${r.notFound.length ? ` (${r.notFound.slice(0, 8).join(', ')}${r.notFound.length > 8 ? '…' : ''})` : ''}${r.bad.length ? `; ${r.bad.length} could not be read (${r.bad.slice(0, 3).join('; ')})` : ''}`)
+  }
+  perspective() {
+    const r = this.need().db.prepare("SELECT * FROM perspectives WHERE key = 'general'").get() as Record<string, string> | undefined
+    return r ? { id: Number(r.id), key: r.key, name: r.name, reader: r.reader, purpose: r.purpose, voice: r.voice, takeaway: r.takeaway, whatNext: r.what_next } : null
+  }
+  savePerspective(patch: { reader?: string; purpose?: string; voice?: string; takeaway?: string; whatNext?: string }): ActionResult {
+    return this.act('Perspective', (tx, lib) => {
+      const id = S.generalPerspectiveId(lib)
+      const map: Record<string, string> = { reader: 'reader', purpose: 'purpose', voice: 'voice', takeaway: 'takeaway', whatNext: 'what_next' }
+      for (const [k, v] of Object.entries(patch)) if (map[k] && v !== undefined) tx.set('perspectives', id, map[k], String(v).trim())
+      tx.touchedTables.add('series')
+    }, () => 'General Perspective saved', 0)
   }
   openEditorialFolder(row: number, sub = ''): void {
     const req = EV.readRequests(this.need()).find((r) => r.id === row)

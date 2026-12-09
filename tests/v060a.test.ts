@@ -43,11 +43,11 @@ describe('Library format 4', () => {
     lib = Library.open(dir)
     libs.push(lib)
     expect(lib.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(7)
+    expect(SCHEMA_VERSION).toBe(8)
     expect(C.readPhotos(lib, [p])[0].title).toBe('T0')
     for (const t of ['publishes', 'publish_items', 'features', 'photo_features'])
       expect(lib.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t)).toBeTruthy()
-    expect(fs.readdirSync(path.join(dir, 'backups')).some((f) => f.includes('before-upgrade-v3-to-v7'))).toBe(true)
+    expect(fs.readdirSync(path.join(dir, 'backups')).some((f) => f.includes('before-upgrade-v3-to-v8'))).toBe(true)
   })
 })
 

@@ -88,8 +88,8 @@ describe('Library format 7 (spec §3.4, §5.3)', () => {
     const up = Library.open(file)
     libs.push(up)
     expect(up.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(7)
-    expect(fs.readdirSync(path.join(file, 'backups')).some((f) => f.includes('before-upgrade-v6-to-v7'))).toBe(true)
+    expect(SCHEMA_VERSION).toBe(8)
+    expect(fs.readdirSync(path.join(file, 'backups')).some((f) => f.includes('before-upgrade-v6-to-v8'))).toBe(true)
     const A1 = ser(up, a)
     const ibis = A1.parts.find((p) => p.id === pa)!
     expect([ibis.published, ibis.slug, ibis.keyPhotos, ibis.coverPhotoId]).toEqual([true, 'scarlet-ibis', [ids[1]], ids[0]])
@@ -243,7 +243,7 @@ describe('Only published Stories publish (spec §3.1, D1, D2)', () => {
     const c = selectContent(f.lib, f.site)
     expect(c.photos.map((p) => p.id)).toEqual([f.ids[0], f.ids[1], f.ids[2]])
     const loose = c.notes.find((n) => n.kind === 'notinstory')!
-    expect(loose.text).toBe('Caroni birds: 2 photos are not in a Story and will not publish')
+    expect(loose.text).toBe('Caroni birds: 2 photos are in the Collection pool (not in a Story) and will not publish')
     expect(loose.photos).toEqual([f.ids[4], f.ids[5]])
     // The sub-Story publishes only while the Story above it does.
     f.lib.action('t', (tx) => S.setStoryPublished(tx, f.lib, f.sid, [f.p1], false))
@@ -398,7 +398,7 @@ describe('Editorial exchange 1.2 (spec §6)', () => {
     expect(ER.planRequest(f.lib, { ...base, type: 'feature', seriesId: f.sid, partId: f.f1, fields: ['feature'] })).toMatchObject({ type: 'story', features: [f.f1] })
     const w = await ER.writeRequest(f.lib, { ...base, type: 'collection', seriesId: f.sid, fields: ER.DEFAULT_FIELDS.collection }, path.join(f.dir, 'Editorial'), { version: '0.9.0-a', owner: { name: 'W', creator: 'W', copyright: '©' }, library: 'T', style })
     const rq = JSON.parse(fs.readFileSync(path.join(w.folder, 'request.json'), 'utf8'))
-    expect([rq.standard, rq.type]).toEqual(['1.2', 'collection'])
+    expect([rq.standard, rq.type]).toEqual(['1.3', 'collection'])
     expect(rq.style).toMatchObject({ language: 'en-GB', tone: 'Plain', avoid: 'stunning', example: 'We walked in at dawn.' })
     const nodePub = (id: number): string => C.readNodes(f.lib).find((n) => n.id === id)!.publicId
     const her = rq.collection.stories.find((x: { name: string }) => x.name === 'Herons')
@@ -430,6 +430,10 @@ describe('Editorial exchange 1.2 (spec §6)', () => {
     }))
     fs.mkdirSync(path.join(resp, 'feature', 'mangroves'), { recursive: true })
     fs.writeFileSync(path.join(resp, 'feature', 'mangroves', 'index.md'), `---\ntitle: Mangroves\ncover: ${C.readPhotos(f.lib, [f.ids[2]])[0].rawKey}\n---\nLead.\n`)
+    // 1.3: ready only once response.json has not changed for 3 seconds.
+    expect(EV.answersReady(f.lib)).toEqual([])
+    const old = new Date(Date.now() - 5000)
+    fs.utimesSync(path.join(resp, 'response.json'), old, old)
     expect(EV.answersReady(f.lib)).toEqual([{ row: w.row, requestId: w.requestId, file: path.join(resp, 'response.json') }])
     // Editorial state while requested, then to review.
     expect(EV.editorialState(f.lib, f.sid).stories[f.p1]).toBe('requested')

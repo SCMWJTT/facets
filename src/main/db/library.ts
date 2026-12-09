@@ -107,6 +107,25 @@ function slugV7(t: string): string {
  * - Feature tags: merged into the Feature Story of the same slug, or a new unpublished Feature Story in the Collection
  *   holding most of the tag's photos. Photos found only in other Collections are listed for the owner. Tags stay.
  */
+/**
+ * Format 8 (0.10.0): every Story and Collection starts Growing; Seed when it has no photos; Mature when it is live
+ * on a website (spec §4.7). The Story's summary and narrative stay where they are (they are its General texts). [test]
+ */
+export function migrateV8(db: Database.Database): void {
+  const live = new Set((db.prepare("SELECT series_id AS s FROM series_sites WHERE state = 'published'").all() as { s: number }[]).map((r) => r.s))
+  const parts = db.prepare('SELECT id, series_id, parent_id, published FROM series_parts WHERE deleted = 0').all() as { id: number; series_id: number; parent_id: number | null; published: number }[]
+  const own = new Map<number, number>()
+  for (const r of db.prepare('SELECT part_id AS p, COUNT(*) AS n FROM series_part_members GROUP BY part_id').all() as { p: number; n: number }[]) own.set(r.p, r.n)
+  const kids = new Map<number, number[]>()
+  for (const p of parts) if (p.parent_id !== null) kids.set(p.parent_id, [...(kids.get(p.parent_id) ?? []), p.id])
+  const count = (id: number, depth = 0): number => (own.get(id) ?? 0) + (depth > 10 ? 0 : (kids.get(id) ?? []).reduce((a, k) => a + count(k, depth + 1), 0))
+  const upP = db.prepare('UPDATE series_parts SET stage = ? WHERE id = ?')
+  for (const p of parts) upP.run(count(p.id) === 0 ? 'seed' : live.has(p.series_id) && p.published ? 'mature' : 'growing', p.id)
+  const upS = db.prepare('UPDATE series SET stage = ? WHERE id = ?')
+  for (const s of db.prepare('SELECT s.id, (SELECT COUNT(*) FROM series_members m WHERE m.series_id = s.id) AS n FROM series s').all() as { id: number; n: number }[])
+    upS.run(s.n === 0 ? 'seed' : live.has(s.id) ? 'mature' : 'growing', s.id)
+}
+
 export function migrateV7(db: Database.Database): V7Report {
   const rep: V7Report = { at: nowIso(), storiesMade: [], coversChanged: [], storyCovers: 0, features: [] }
   const series = db.prepare('SELECT id, public_id, title, cover_photo_id FROM series WHERE deleted = 0').all() as { id: number; public_id: string; title: string; cover_photo_id: number | null }[]
@@ -474,6 +493,8 @@ export class Library {
       if (current >= 3 && current < 5) migratePartsV5(this.db)
       // Format 7: Collections and Stories (0.9.0).
       if (current > 0 && current < 7) migrateV7(this.db)
+      // Format 8: the Living Story Tree (0.10.0): stages.
+      if (current > 0 && current < 8) migrateV8(this.db)
     })
     run()
     this.log(`Library format upgraded from ${current} to ${SCHEMA_VERSION}`)

@@ -42,7 +42,7 @@ export function setPhotoEditorial(tx: Tx, lib: Library, ids: number[], patch: { 
     let changed = false
     if (patch.brief !== undefined && tx.set('photo_editorial', row.id, 'brief', patch.brief)) changed = true
     if (patch.identity !== undefined && tx.set('photo_editorial', row.id, 'identity', JSON.stringify(cleanIdentity(patch.identity)))) changed = true
-    if (changed) n++
+    if (changed) { n++; tx.touchedPhotos.add(pid) }
   }
   return n
 }

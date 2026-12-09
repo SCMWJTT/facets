@@ -201,7 +201,35 @@ export interface SeriesPart {
   cover: number | null // the cover shown: the chosen one, else the first photo (own, then sub-parts)
   members: number[] // its own photos (not its sub-parts'), in Part order
   count: number // photos in the Part and its sub-parts (each counted once)
+  // 0.10 (library format 8): the Living Story Tree. Base layer:
+  intention: string // "This Story shows ___"
+  stage: Stage
+  sources: StorySource[]
+  lat: number | null // own map position (null = worked out from the cover or the photos)
+  lon: number | null
+  needs: StoryNeed[]
+  pins: StoryPin[] // temporary, for the writer; never published
+  reviewChanges: number // changes below (child Stories) since its narrative was last written; > 0 = needs review
+  // The General Perspective (summary and narrative are `summary` and `writeup` above):
+  headline: string
+  readerNote: string
+  takeaway: string
+  whatNext: string
+  texts: Record<number, { title: string; caption: string }> // the Story's own titles and captions for its photos
 }
+
+/** 0.10: natural stages of a Story or Collection (separate from publishing). */
+export type Stage = 'seed' | 'growing' | 'mature' | 'resting'
+export const STAGES: Stage[] = ['seed', 'growing', 'mature', 'resting']
+export const STAGE_LABEL: Record<Stage, string> = { seed: 'Seed', growing: 'Growing', mature: 'Mature', resting: 'Resting' }
+export interface StorySource { text: string; url: string }
+export type NeedKind = 'imagery' | 'context' | 'detail' | 'narrative'
+export interface StoryNeed { id: number; text: string; kind: NeedKind; met: boolean }
+export interface StoryPin { photoId: number; note: string }
+/** 0.10: a Perspective defined once for the library (only General in 0.10). */
+export interface Perspective { id: number; key: string; name: string; reader: string; purpose: string; voice: string; takeaway: string; whatNext: string }
+/** 0.10: a milestone of a Story or Collection (snapshot in the library). */
+export interface Milestone { id: number; ownerKind: 'story' | 'collection'; ownerId: number; name: string; note: string; publicNote: string; made: 'manual' | 'request' | 'publish'; requestId: string | null; at: string }
 
 /** Deepest level a Part may have below its Series. */
 export const PART_MAX_DEPTH = 3
@@ -241,12 +269,16 @@ export interface Series {
   parts: SeriesPart[] // 0.7.0: the Part tree, depth first, siblings in order (may be empty)
   sites: number[] // 0.6.0: sites the Series is ticked for
   sitesLive: number[] // 0.6.0: sites the Series is live on
+  origin: string // 0.10: why it was started (written once)
+  wanted: string // 0.10: planned Stories
+  stage: Stage // 0.10
+  reviewChanges: number // 0.10: changes to its Stories since its Scope was last written
 }
 
 /** Fields of a Series the editor can change. */
 export type SeriesPatch = Partial<
   Pick<Series, 'title' | 'shortName' | 'slug' | 'summary' | 'narrative' | 'primaryNodeId' | 'themeRationale' | 'privacy' | 'coverPhotoId' |
-    'memberOrder' | 'anchorLat' | 'anchorLon' | 'anchorMode' | 'dateLabel' | 'writeup' | 'sources' | 'status' | 'verified' | 'brief'>
+    'memberOrder' | 'anchorLat' | 'anchorLon' | 'anchorMode' | 'dateLabel' | 'writeup' | 'sources' | 'status' | 'verified' | 'brief' | 'origin' | 'wanted' | 'stage'>
 >
 
 /** A warning that a Series would largely repeat another (requirements 11.3). */
@@ -331,6 +363,7 @@ export interface HouseStyle {
   avoid: string // words to avoid, comma separated
   lengths: string // preferred lengths, free text
   example: string // an example paragraph in the owner's voice
+  approach?: Record<string, string> // 0.10: the owner's approach notes per Facet (subject, activity, event, people, theme, place)
 }
 
 export interface Settings {

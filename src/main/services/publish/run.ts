@@ -11,6 +11,7 @@ import type { FetchFn } from './net'
 import { prepare, deliveryFiles, writeDeliveryFolder, pruneDeliveries, r2Key, publicUrl, checkDelivery, type Prepared, type DeliveryReport, type ReadGps } from './delivery'
 import { lookupImages, makeImages, type Made } from './images'
 import type { Audit, Blocked, BlockedSeries, Ledger, Warning } from './build'
+import { makeMilestone } from '../story'
 
 export type Step = 'checking' | 'images' | 'uploading' | 'sending' | 'processing' | 'building' | 'live' | 'waiting' | 'failed' | 'saved' | 'rollback'
 
@@ -310,6 +311,17 @@ export class Publisher {
       // 0.9: the Stories sent, so their slugs freeze once the publish is live (syncLive).
       for (const s of p.records.series) for (const st of s.parts) ins.run(id, 'story', `${s.id}/${st.id}`, 'same', null)
     })()
+    // 0.10: a milestone of each Story delivered in a new or changed Collection (not when only saving a test folder).
+    if (state !== 'failed') {
+      const touched = new Set([...p.diff.newSeries, ...p.diff.changedSeries])
+      const row = lib.db.prepare('SELECT sp.id FROM series_parts sp JOIN series s ON s.id = sp.series_id WHERE s.public_id = ? AND sp.part_no = ? AND sp.deleted = 0')
+      const ids = p.records.series.filter((s) => touched.has(s.id)).flatMap((s) => s.parts.map((st) => (row.get(s.id, st.no) as { id: number } | undefined)?.id)).filter((x): x is number => x !== undefined)
+      if (ids.length) {
+        try {
+          lib.action('Milestones at publish', (tx) => { for (const sid of ids) makeMilestone(tx, lib, 'story', sid, { made: 'publish', note: `${site.name}: ${p.publishId}` }) }, { undoable: false, source: 'publish' })
+        } catch (e) { lib.log(`Milestones at publish failed: ${(e as Error).message}`) }
+      }
+    }
     return id
   }
 

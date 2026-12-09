@@ -2,7 +2,7 @@
 // A Series is independent of Shoots: it never stores a shoot link, and changing its members
 // never changes a Photo's Shoot or Photo ID. Series IDs are issued outside the undo log.
 import type { Library, Tx } from '../db/library'
-import { PART_MAX_DEPTH, type OverlapWarning, type Series, type SeriesPatch } from '@shared/types'
+import { PART_MAX_DEPTH, STAGES, type OverlapWarning, type Series, type SeriesPatch, type Stage, type StorySource } from '@shared/types'
 import { slugify } from '@shared/naming'
 import { SHORT_MAX, suggestShortName } from '@shared/shortname'
 import { assignNode, nodeDomain } from './catalog'
@@ -28,6 +28,29 @@ interface PartRow {
   slug: string
   published: number
   slug_frozen: number
+  intention: string
+  stage: string
+  sources: string
+  lat: number | null
+  lon: number | null
+  review_changes: number
+}
+
+/** The General Perspective's row id (made by the format 8 upgrade; made again if missing). */
+export function generalPerspectiveId(lib: Library): number {
+  const r = lib.db.prepare("SELECT id FROM perspectives WHERE key = 'general'").get() as { id: number } | undefined
+  if (r) return r.id
+  return Number(lib.db.prepare("INSERT INTO perspectives (key, name, sort_order) VALUES ('general', 'General', 1)").run().lastInsertRowid)
+}
+
+/** A Story's sources: JSON [{ text, url }] (bad data reads as none). */
+export function parseSources(v: unknown): StorySource[] {
+  try {
+    const a = JSON.parse(String(v ?? '[]'))
+    return Array.isArray(a) ? a.map((x) => ({ text: String(x?.text ?? '').trim(), url: String(x?.url ?? '').trim() })).filter((x) => x.text || x.url) : []
+  } catch {
+    return []
+  }
 }
 
 /** Arrange Part rows as a tree: depth first, siblings by sort order (then number). */
@@ -83,6 +106,19 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
   const notes = new Map<number, Record<number, string>>()
   for (const r of lib.db.prepare("SELECT story_id, photo_id, feature_note FROM story_photo_roles WHERE feature_note <> ''").all() as { story_id: number; photo_id: number; feature_note: string }[])
     notes.set(r.story_id, { ...(notes.get(r.story_id) ?? {}), [r.photo_id]: r.feature_note })
+  // 0.10: the Living Story Tree (needs, pins, the General Perspective and the Story's own image texts).
+  const needs = new Map<number, Series['parts'][number]['needs']>()
+  for (const r of lib.db.prepare('SELECT id, part_id, text, kind, met FROM story_needs ORDER BY part_id, sort_order, id').all() as { id: number; part_id: number; text: string; kind: string; met: number }[])
+    needs.set(r.part_id, [...(needs.get(r.part_id) ?? []), { id: r.id, text: r.text, kind: r.kind as 'imagery', met: !!r.met }])
+  const pins = new Map<number, { photoId: number; note: string }[]>()
+  for (const r of lib.db.prepare('SELECT part_id, photo_id, note FROM story_pins ORDER BY part_id, id').all() as { part_id: number; photo_id: number; note: string }[])
+    pins.set(r.part_id, [...(pins.get(r.part_id) ?? []), { photoId: r.photo_id, note: r.note }])
+  const gen = generalPerspectiveId(lib)
+  const persp = new Map<number, { headline: string; reader_note: string; takeaway: string; what_next: string }>()
+  for (const r of lib.db.prepare('SELECT part_id, headline, reader_note, takeaway, what_next FROM story_perspectives WHERE perspective_id = ?').all(gen) as { part_id: number; headline: string; reader_note: string; takeaway: string; what_next: string }[]) persp.set(r.part_id, r)
+  const texts = new Map<number, Record<number, { title: string; caption: string }>>()
+  for (const r of lib.db.prepare("SELECT part_id, photo_id, title, caption FROM story_perspective_photos WHERE perspective_id = ? AND (title <> '' OR caption <> '')").all(gen) as { part_id: number; photo_id: number; title: string; caption: string }[])
+    texts.set(r.part_id, { ...(texts.get(r.part_id) ?? {}), [r.photo_id]: { title: r.title, caption: r.caption } })
   const storySecondary = group("SELECT story_id AS s, node_id AS v FROM story_nodes WHERE role = 'secondary' ORDER BY id")
   const storySupporting = group('SELECT story_id AS s, node_id AS v FROM story_nodes ORDER BY id')
   const secondary = group("SELECT series_id AS s, node_id AS v FROM series_nodes WHERE role = 'secondary' ORDER BY id")
@@ -135,7 +171,20 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
         coverPhotoId: chosen,
         cover: chosen ?? photos[0] ?? null,
         members: own.get(row.id) ?? [],
-        count: photos.length
+        count: photos.length,
+        intention: row.intention ?? '',
+        stage: (STAGES.includes(row.stage as Stage) ? row.stage : 'growing') as Stage,
+        sources: parseSources(row.sources),
+        lat: row.lat ?? null,
+        lon: row.lon ?? null,
+        needs: needs.get(row.id) ?? [],
+        pins: (pins.get(row.id) ?? []).filter((x) => photos.includes(x.photoId)),
+        reviewChanges: row.review_changes ?? 0,
+        headline: persp.get(row.id)?.headline ?? '',
+        readerNote: persp.get(row.id)?.reader_note ?? '',
+        takeaway: persp.get(row.id)?.takeaway ?? '',
+        whatNext: persp.get(row.id)?.what_next ?? '',
+        texts: Object.fromEntries(Object.entries(texts.get(row.id) ?? {}).filter(([k]) => photos.includes(Number(k))))
       }
     })
     const partsOf = new Map<number, number[]>()
@@ -173,7 +222,11 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
       supporting: supporting.get(id) ?? [],
       places: places.get(id) ?? [],
       sites: sites.get(id) ?? [],
-      sitesLive: sitesLive.get(id) ?? []
+      sitesLive: sitesLive.get(id) ?? [],
+      origin: (r.origin as string) ?? '',
+      wanted: (r.wanted as string) ?? '',
+      stage: (STAGES.includes(r.stage as Stage) ? r.stage : 'growing') as Stage,
+      reviewChanges: (r.review_changes as number) ?? 0
     }
   })
 }
@@ -315,7 +368,10 @@ const SERIES_FIELDS: Record<string, string> = {
   sources: 'sources',
   status: 'status',
   verified: 'verified',
-  brief: 'brief'
+  brief: 'brief',
+  origin: 'origin',
+  wanted: 'wanted',
+  stage: 'stage'
 }
 
 export function updateSeries(tx: Tx, lib: Library, id: number, patch: SeriesPatch): number {
@@ -341,10 +397,13 @@ export function updateSeries(tx: Tx, lib: Library, id: number, patch: SeriesPatc
   for (const [k, v] of Object.entries(p)) {
     const col = SERIES_FIELDS[k]
     if (!col) continue
-    const val = typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'string' && k !== 'narrative' && k !== 'brief' ? v.trim() : v
+    const val = typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'string' && !['narrative', 'brief', 'origin', 'wanted'].includes(k) ? v.trim() : v
+    if (k === 'stage' && !STAGES.includes(v as Stage)) throw new Error('Unknown stage.')
     if (tx.set('series', id, col, val)) n++
   }
   if (p.memberOrder === 'capture') reorderByCapture(tx, lib, id)
+  // 0.10: rewriting the Scope clears the review prompt.
+  if ((p.summary !== undefined && p.summary.trim() !== cur.summary) || (p.narrative !== undefined && p.narrative !== cur.narrative)) tx.set('series', id, 'review_changes', 0)
   tx.touchedTables.add('series')
   return n
 }
@@ -518,6 +577,20 @@ export function nextPartNo(lib: Library, sid: number): number {
   return Math.max(a, 1) + 1
 }
 
+/**
+ * 0.10 review prompts (spec §4.9): a change below a Collection or parent Story (a child Story added, removed, renamed,
+ * moved, or its narrative accepted from a request) counts against the parent until its Scope or narrative is rewritten.
+ */
+export function noteChangeBelow(tx: Tx, lib: Library, sid: number, parentId: number | null): void {
+  if (parentId === null) {
+    const r = lib.db.prepare('SELECT review_changes AS n FROM series WHERE id = ?').get(sid) as { n: number } | undefined
+    if (r) tx.set('series', sid, 'review_changes', (r.n ?? 0) + 1)
+  } else {
+    const r = lib.db.prepare('SELECT review_changes AS n FROM series_parts WHERE id = ?').get(parentId) as { n: number } | undefined
+    if (r) tx.set('series_parts', parentId, 'review_changes', (r.n ?? 0) + 1)
+  }
+}
+
 const DEPTH_MSG = `Stories go at most ${PART_MAX_DEPTH} levels deep (Collection › Story › Story › Story).`
 
 /** A Story's web name: lower-case words from its name, unique among its siblings ("-2", "-3"… when taken). */
@@ -544,9 +617,11 @@ export function createPart(tx: Tx, lib: Library, sid: number, parentId: number |
     parent_id: parentId,
     sort_order: 1,
     slug: freeStorySlug(lib, sid, parentId, label),
-    published: 0
+    published: 0,
+    stage: 'seed'
   })
   sibs.forEach((p, i) => tx.set('series_parts', p, 'sort_order', i + 2))
+  noteChangeBelow(tx, lib, sid, parentId)
   tx.touchedTables.add('series')
   return id
 }
@@ -577,7 +652,7 @@ export function updatePart(tx: Tx, lib: Library, sid: number, partId: number, pa
   if (patch.name !== undefined) {
     const n = patch.name.trim()
     if (!n) throw new Error('A Story needs a name.')
-    tx.set('series_parts', partId, 'label', n)
+    if (tx.set('series_parts', partId, 'label', n)) noteChangeBelow(tx, lib, sid, row.parent_id)
     // The slug follows the name while it is still the automatic one and the Story has never been live.
     if (!cur.slug_frozen && patch.slug === undefined && (!cur.slug || cur.slug === slugify(cur.label) || /-\d+$/.test(cur.slug) && cur.slug.replace(/-\d+$/, '') === slugify(cur.label)))
       slug = slugify(n)
@@ -591,8 +666,10 @@ export function updatePart(tx: Tx, lib: Library, sid: number, partId: number, pa
     tx.set('series_parts', partId, 'kind', kind)
     tx.set('series_parts', partId, 'slug', slug)
   }
-  if (patch.summary !== undefined) tx.set('series_parts', partId, 'summary', patch.summary.trim())
-  if (patch.writeup !== undefined) tx.set('series_parts', partId, 'writeup', patch.writeup)
+  let rewritten = false
+  if (patch.summary !== undefined && tx.set('series_parts', partId, 'summary', patch.summary.trim())) rewritten = true
+  if (patch.writeup !== undefined && tx.set('series_parts', partId, 'writeup', patch.writeup)) rewritten = true
+  if (rewritten) tx.set('series_parts', partId, 'review_changes', 0)
   if (patch.dateLabel !== undefined) tx.set('series_parts', partId, 'date_label', patch.dateLabel.trim())
   if (patch.notes !== undefined) tx.set('series_parts', partId, 'notes', patch.notes)
   if (patch.brief !== undefined) tx.set('series_parts', partId, 'brief', patch.brief)
@@ -710,7 +787,8 @@ export function movePart(tx: Tx, lib: Library, sid: number, partId: number, pare
     if (parentId === partId || descendants(lib, partId).includes(parentId)) throw new Error('A Story cannot be moved inside itself.')
   }
   if (partDepth(lib, parentId) + height(lib, partId) > PART_MAX_DEPTH) throw new Error(DEPTH_MSG)
-  tx.set('series_parts', partId, 'parent_id', parentId)
+  const was = (lib.db.prepare('SELECT parent_id AS p FROM series_parts WHERE id = ?').get(partId) as { p: number | null }).p
+  if (tx.set('series_parts', partId, 'parent_id', parentId)) { noteChangeBelow(tx, lib, sid, was); noteChangeBelow(tx, lib, sid, parentId) }
   const sibs = siblings(lib, sid, parentId, partId)
   const at = beforeId !== null ? sibs.indexOf(beforeId) : -1
   if (at >= 0) sibs.splice(at, 0, partId)
@@ -736,6 +814,7 @@ export function deletePart(tx: Tx, lib: Library, sid: number, partId: number): {
   for (const k of kids) tx.set('series_parts', k, 'parent_id', p.parent_id)
   sibs.forEach((x, i) => tx.set('series_parts', x, 'sort_order', i + 1))
   tx.set('series_parts', partId, 'deleted', 1)
+  noteChangeBelow(tx, lib, sid, p.parent_id)
   tx.touchedTables.add('series')
   return { photos: own.length, subparts: kids.length }
 }
@@ -756,8 +835,15 @@ export function addToPart(tx: Tx, lib: Library, sid: number, partId: number, ids
   for (const id of fresh) tx.insert('series_part_members', { part_id: partId, photo_id: id, sort_order: ++pos })
   // A Story always has a cover from its own photos once it has any (spec D1).
   if (fresh.length) {
-    const cov = (lib.db.prepare('SELECT cover_photo_id AS c FROM series_parts WHERE id = ?').get(partId) as { c: number | null }).c
-    if (cov === null) tx.set('series_parts', partId, 'cover_photo_id', fresh[0])
+    const cov = (lib.db.prepare('SELECT cover_photo_id AS c, stage FROM series_parts WHERE id = ?').get(partId) as { c: number | null; stage: string })
+    if (cov.c === null) tx.set('series_parts', partId, 'cover_photo_id', fresh[0])
+    // 0.10: a Seed Story starts Growing once it has photos (it and the Stories above it).
+    for (let id: number | null = partId; id !== null; ) {
+      const r = lib.db.prepare('SELECT stage, parent_id FROM series_parts WHERE id = ?').get(id) as { stage: string; parent_id: number | null } | undefined
+      if (!r) break
+      if (r.stage === 'seed') tx.set('series_parts', id, 'stage', 'growing')
+      id = r.parent_id
+    }
   }
   tx.touchedTables.add('series')
   return fresh.length

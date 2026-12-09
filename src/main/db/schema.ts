@@ -646,6 +646,89 @@ export const MIGRATIONS: string[] = [
     words INTEGER NOT NULL DEFAULT 0,
     problems TEXT NOT NULL DEFAULT '[]'          -- JSON list of plain-language problems found by the import checks
   );
+  `,
+  // ---- 8 (0.10.0): the Living Story Tree (Facets_0.10_Spec.md §4). Story base layer, the General Perspective with the
+  //   Story's own titles and captions for its photos, needs, pins, stages, milestones, review prompts, Collection origin
+  //   and wanted. Adds only. The Story's summary and narrative stay in series_parts (they are the General Perspective's
+  //   summary and narrative until a second Perspective exists, 0.11); its brief is shown as Points.
+  `
+  ALTER TABLE series_parts ADD COLUMN intention TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series_parts ADD COLUMN stage TEXT NOT NULL DEFAULT 'growing';     -- seed | growing | mature | resting
+  ALTER TABLE series_parts ADD COLUMN sources TEXT NOT NULL DEFAULT '[]';        -- JSON [{ text, url }]
+  ALTER TABLE series_parts ADD COLUMN lat REAL;                                  -- own map position (NULL = worked out)
+  ALTER TABLE series_parts ADD COLUMN lon REAL;
+  ALTER TABLE series_parts ADD COLUMN origin_story INTEGER;                      -- branching (0.11); set nowhere yet
+  ALTER TABLE series_parts ADD COLUMN origin_milestone INTEGER;
+  ALTER TABLE series_parts ADD COLUMN review_changes INTEGER NOT NULL DEFAULT 0; -- changes below since its narrative was written
+  ALTER TABLE series ADD COLUMN origin TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series ADD COLUMN wanted TEXT NOT NULL DEFAULT '';
+  ALTER TABLE series ADD COLUMN stage TEXT NOT NULL DEFAULT 'growing';
+  ALTER TABLE series ADD COLUMN review_changes INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE story_needs (
+    id INTEGER PRIMARY KEY,
+    part_id INTEGER NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    text TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'imagery',        -- imagery | context | detail | narrative
+    met INTEGER NOT NULL DEFAULT 0,
+    created TEXT NOT NULL
+  );
+  CREATE INDEX story_needs_part ON story_needs(part_id);
+  CREATE TABLE story_pins (
+    id INTEGER PRIMARY KEY,
+    part_id INTEGER NOT NULL,
+    photo_id INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created TEXT NOT NULL,
+    UNIQUE (part_id, photo_id)
+  );
+  CREATE TABLE perspectives (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    reader TEXT NOT NULL DEFAULT '',
+    purpose TEXT NOT NULL DEFAULT '',
+    voice TEXT NOT NULL DEFAULT '',
+    takeaway TEXT NOT NULL DEFAULT '',
+    what_next TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT INTO perspectives (key, name, reader, purpose, takeaway, what_next, sort_order)
+    VALUES ('general', 'General', 'Visitors and nature lovers who may know little about the subject or the place', 'Show what is there and why it matters', 'knowledge', 'See more in the Albums and on the Atlas', 1);
+  CREATE TABLE story_perspectives (
+    id INTEGER PRIMARY KEY,
+    part_id INTEGER NOT NULL,
+    perspective_id INTEGER NOT NULL,
+    headline TEXT NOT NULL DEFAULT '',
+    reader_note TEXT NOT NULL DEFAULT '',
+    takeaway TEXT NOT NULL DEFAULT '',
+    what_next TEXT NOT NULL DEFAULT '',
+    updated TEXT,
+    UNIQUE (part_id, perspective_id)
+  );
+  CREATE TABLE story_perspective_photos (
+    id INTEGER PRIMARY KEY,
+    part_id INTEGER NOT NULL,
+    perspective_id INTEGER NOT NULL,
+    photo_id INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    caption TEXT NOT NULL DEFAULT '',
+    UNIQUE (part_id, perspective_id, photo_id)
+  );
+  CREATE INDEX story_perspective_photos_photo ON story_perspective_photos(photo_id);
+  CREATE TABLE milestones (
+    id INTEGER PRIMARY KEY,
+    owner_kind TEXT NOT NULL,                    -- story | collection
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    public_note TEXT NOT NULL DEFAULT '',
+    made TEXT NOT NULL DEFAULT 'manual',         -- manual | request | publish
+    request_id TEXT,
+    at TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}'              -- the snapshot (base layer, General texts, image texts, members, children)
+  );
+  CREATE INDEX milestones_owner ON milestones(owner_kind, owner_id);
   `
 ]
 
