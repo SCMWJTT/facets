@@ -1,6 +1,6 @@
 {
   "format": "facets-export/1",
-  "standard": "1.5",
+  "standard": "1.6",
   "publishId": "P-0001",
   "previousPublishId": null,
   "site": {
@@ -53,8 +53,8 @@
     "photo:NRES-00003": "sha256:bf3add6a7d54c64446f6688c9c6a4f04c42ec63beb3714bdd47d5d627cd5c5fe",
     "photo:NRES-00004": "sha256:db4f027edb658f82267362af7f1f4830991cedf25979fbe06de6d990157fd77c",
     "photo:NRES-00005": "sha256:6f2ef2f8a094b427ce34f5646187581ca9b53109079ce41e932db85eb1629807",
-    "series:SER-000001": "sha256:56e38f4476654201e4da25702b3943059adc7e6cce9258edf2d06e28c5fd034b",
-    "series:SER-000002": "sha256:bda3efe3c10db82d4e181da8eae31432db5e3960aa4bf7da3e00a3b4aaafe0ba"
+    "series:SER-000001": "sha256:df59d95ad8d049c1e86d8689bbf47d15fb1c95cca7ae894bbab17c1b58bc25ac",
+    "series:SER-000002": "sha256:a4e5ff40654fb42092a249baee6a81e215b306c8df25540b16382da7954d9cf0"
   },
   "privacyAudit": {
     "passed": true,

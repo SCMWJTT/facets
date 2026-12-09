@@ -71,7 +71,27 @@
         "dates": {
           "from": "2013-01-15",
           "to": "2013-01-15"
-        }
+        },
+        "headline": "Cocoa in the dry season",
+        "perspective": "general",
+        "texts": {
+          "NRES-00001": {
+            "title": "The estate house",
+            "caption": "The estate house above the drying racks, as the Story tells it."
+          }
+        },
+        "sources": [
+          {
+            "text": "Cocoa Research Centre, UWI",
+            "url": "https://sta.uwi.edu/cru/"
+          }
+        ],
+        "updates": [
+          {
+            "date": "2026-12-09",
+            "note": "Updated December 2026: the return visit"
+          }
+        ]
       },
       {
         "id": "p4",
@@ -111,7 +131,12 @@
         "dates": {
           "from": "2013-01-15",
           "to": "2013-01-15"
-        }
+        },
+        "headline": "",
+        "perspective": "general",
+        "texts": {},
+        "sources": [],
+        "updates": []
       },
       {
         "id": "p2",
@@ -156,7 +181,12 @@
         "dates": {
           "from": "2013-01-15",
           "to": "2016-03-01"
-        }
+        },
+        "headline": "",
+        "perspective": "general",
+        "texts": {},
+        "sources": [],
+        "updates": []
       }
     ],
     "places": [
@@ -170,7 +200,8 @@
     },
     "writeup": "",
     "sources": "",
-    "sortKey": "SER-000001"
+    "sortKey": "SER-000001",
+    "origin": "Started on a first visit to the estate in 2013."
   },
   {
     "id": "SER-000002",
@@ -228,7 +259,12 @@
         "dates": {
           "from": "2016-03-01",
           "to": "2016-03-01"
-        }
+        },
+        "headline": "",
+        "perspective": "general",
+        "texts": {},
+        "sources": [],
+        "updates": []
       }
     ],
     "places": [],
@@ -240,6 +276,7 @@
     },
     "writeup": "",
     "sources": "",
-    "sortKey": "SER-000002"
+    "sortKey": "SER-000002",
+    "origin": ""
   }
 ]

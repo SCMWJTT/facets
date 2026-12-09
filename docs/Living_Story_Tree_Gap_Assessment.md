@@ -140,3 +140,7 @@ The risk is a tool that is too much to learn. The rule for every item above: **i
 | 4 | Perspectives (format 8, Web Content 1.6, Editorial 1.3, Fotografia update) | Largest; touches the websites |
 | 5 | Branch, split, merge, promote | Builds on milestones and Perspectives |
 | 6 | Documentation site pages for each concept (facets.cynmark.app) | Alongside each step |
+
+---
+
+**Status after Facets 0.10.0 (9 Dec 2026):** steps 2 and 3 of section 6 are built, and step 4 with one Perspective (*General*) only (Web Content 1.6, Editorial 1.3; Fotografia's update is `docs/10` in `SCMWJTT/photo`). Remaining: a second Perspective and the switch, selection, order and roles per Perspective (0.11), and step 5 (branch, split, merge, promote). Small loose end: a stage filter in the Collections left tree.

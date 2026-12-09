@@ -10,6 +10,7 @@ import * as C from '../src/main/services/catalog'
 import * as S from '../src/main/services/series'
 import * as W from '../src/main/services/sites'
 import * as A from '../src/main/services/articles'
+import * as ST from '../src/main/services/story'
 import { runImport } from '../src/main/services/importer'
 import { selectContent } from '../src/main/services/publish/build'
 import { prepare, deliveryFiles, writeDeliveryFolder, r2Key } from '../src/main/services/publish/delivery'
@@ -107,6 +108,11 @@ run('sample delivery', () => {
       const bay = S.storyFromPhotos(tx, lib, coast, [ids[4]], 'Maracas Bay')
       S.updatePart(tx, lib, coast, bay, { primaryNodeId: n.maracas, summary: 'The bay from the lookout at dusk.' })
       S.setStoryPublished(tx, lib, coast, [bay], true)
+      // 1.6 (Facets 0.10): the Story's headline, its own photo texts, sources, an update note; the Collection's origin.
+      ST.updateStory(tx, lib, first, { headline: 'Cocoa in the dry season', sources: [{ text: 'Cocoa Research Centre, UWI', url: 'https://sta.uwi.edu/cru/' }], intention: 'Never delivered: this is a working note.' })
+      ST.setStoryPhotoTexts(tx, lib, first, [{ photoId: ids[0], title: 'The estate house', caption: 'The estate house above the drying racks, as the Story tells it.' }])
+      ST.makeMilestone(tx, lib, 'story', first, { name: 'Return visit added', publicNote: 'Updated December 2026: the return visit' })
+      S.updateSeries(tx, lib, ser, { origin: 'Started on a first visit to the estate in 2013.' })
     })
     // A Story that was live under another slug: its old address redirects (redirects.json).
     lib.db.prepare("UPDATE series_parts SET slug = 'first-trip', slug_frozen = 1 WHERE id = ?").run(first)
@@ -127,7 +133,8 @@ run('sample delivery', () => {
     if (!p.audit.passed) throw new Error(p.audit.problems.join('; '))
     const { files } = deliveryFiles(p, { appVersion: '0.9.0-a', note: 'Sample delivery made by the Facets tests', createdAt: '2026-12-07T09:00:00-04:00' }, images)
     const out = path.resolve(__dirname, '..', 'samples', 'P-0001')
-    fs.rmSync(path.resolve(__dirname, '..', 'samples'), { recursive: true, force: true })
+    // Only the generated parts: samples/ also holds the owner's own sample Collections (e.g. birdsoftt).
+    for (const d of ['P-0001', 'r2']) fs.rmSync(path.resolve(__dirname, '..', 'samples', d), { recursive: true, force: true })
     writeDeliveryFolder(out, files)
     // The images as they would be in R2, for local preview: samples/r2/<site folder>/<size>/<id>-<hash8>.jpg
     for (const ph of p.content.photos) {
@@ -139,13 +146,14 @@ run('sample delivery', () => {
         fs.copyFileSync(m.files[size], target)
       }
     }
-    fs.writeFileSync(path.resolve(__dirname, '..', 'samples', 'README.md'), `# Sample delivery (Web Content Standard 1.5)
+    fs.writeFileSync(path.resolve(__dirname, '..', 'samples', 'README.md'), `# Sample delivery (Web Content Standard 1.6)
 
-Made by Facets' tests (\`tests/sample.test.ts\`, run with \`FACETS_SAMPLE=1\`), Facets 0.9.0-a. © Cynmark Systems Limited.
+Made by Facets' tests (\`tests/sample.test.ts\`, run with \`FACETS_SAMPLE=1\`), Facets 0.10.0. © Cynmark Systems Limited.
 
 - \`P-0001/\`: a complete first delivery for **Fotografia** with image store \`r2\`. It is what Facets commits to \`incoming/P-0001/\`:
   - 5 photos (one Shoot \`NRES\`), all in **published Stories** (1.5: only those are delivered).
   - Two Public **Collections** (\`series.json\`; labels \`COL-1\`, \`COL-2\`). \`COL-1\` has a Story tree: "First visit" with the sub-Story "Drying the beans", and "2016 visit", a **Feature Story** (\`kind: feature\`, slug \`cocoa-from-pod-to-bean\`) with photo **roles** (cover, key, supporting). One photo is in two Stories. Every Story has its own slug, \`path\`, cover and Facets (Primary and Secondary from any Facet, not its Collection's). \`COL-2\` has one Story, "Maracas Bay".
+  - 1.6: "First visit" has a \`headline\`, \`perspective: "general"\`, its own title and caption for one photo (\`texts\`, by Photo ID: show it on the Story page, the photo's own text elsewhere), \`sources\` and an \`updates\` note; \`COL-1\` has an \`origin\`. Its Intention is a working note and is not in the delivery.
   - Albums in Subject, Activity and Place; \`facets.json\` nodes list the Stories classified under them (\`stories\`, \`storyCount\`).
   - \`redirects.json\`: \`/series/…\` to \`/collections/…\` for both Collections, and one earlier Story slug (\`first-trip\` → \`first-visit\`).
   - \`features.json\` and \`features/cocoa-from-pod-to-bean/\`: the Feature article as stored in Facets (photo refs already turned into Photo IDs; \`briefs.md\` left out), with an SVG diagram.

@@ -313,6 +313,17 @@ describe('Web Content Standard 1.6 (spec §7)', () => {
   })
 })
 
+describe('Acceptance test material (spec §12)', () => {
+  it('website/editorial/identities.csv (made from the eight editorials) imports into the Birds sample', () => {
+    const { lib } = birds('v0100idcsv')
+    const rep = lib.action('t', (tx) => ST.importIdentitiesCsv(tx, lib, fs.readFileSync(path.resolve(__dirname, '..', 'website', 'editorial', 'identities.csv'), 'utf8'))).value
+    expect(rep.bad).toEqual([])
+    expect(rep.notFound).toEqual([])
+    expect(rep.added).toBeGreaterThanOrEqual(75)
+    console.log(`identities.csv: ${rep.rows} rows, ${rep.added} added, not found: ${rep.notFound.join(', ')}`)
+  })
+})
+
 describe("The owner's workflow end to end (spec §1, §12) on Birds of Trinidad and Tobago", () => {
   it('Stories › intention and points › pins › identities › request › AI answer in the folder › Answer ready › import, review, accept › close (Key, clear, milestone) › publish', async () => {
     const { lib, dir, sid, stories } = birds('v0100e2e')

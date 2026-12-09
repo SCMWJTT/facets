@@ -184,3 +184,7 @@ A Collection holds Stories and has its own baseline properties, offered to its S
 | A child's pool is drawn from its parent's | |
 | Collections' scope grows; their properties must show it | |
 | Milestones to track a Story's evolution | |
+
+---
+
+**Built in Facets 0.10.0 (9 Dec 2026):** the Story base layer (intention, needs, stage, sources, map position), one Perspective (*General*: headline, summary, narrative, reader note, takeaway, what next, and the Story's own photo titles and captions), Collection origin / Scope / Coverage / Wanted / stage and the Collection pool, milestones (automatic at request close and publish, by hand; compare; go back) and review prompts. Still open as listed in B6; branching, split, merge, promote and a second Perspective are 0.11.

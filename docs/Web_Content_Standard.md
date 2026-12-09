@@ -1,6 +1,6 @@
 # Facets Web Content Standard
 
-**Version 1.5, 7 December 2026.** Export format `facets-export/1`. Version 1.1 added the **image store** choice (section 7.1). Version 1.2 added the site's **position accuracy and elevation** settings (section 4), camera details in images and sidecars (sections 7 and 8), Feature tags (section 6.8) and the duplicate check (section 5.3). Version 1.3 added the tree of named Parts with write-ups, photos in several Parts and redirects for merged keywords. Version 1.4 added Feature Parts and key photos and holds back text still marked `[VERIFY` (section 5.3). **Version 1.5 (Facets 0.9) renames Series to Collections and Parts to Stories, and gives every Story its own identity**: its own slug, address, Facets, cover and publish status (section 6.3); **only photos in published Stories are delivered** (section 5.2); Collections and Stories live at `/collections/…` with redirects from `/series/…` (sections 3 and 6.9); Albums list the Stories classified under them (section 6.4); and **Feature articles are delivered by Facets** in `features/<slug>/` (sections 6.8 and 9). File and field names that 1.4 sites read stay the same (`series.json`, `parts`, `series`, `part`). All additive: a 1.0–1.4 site still works, though it shows Collections at the old addresses until it is updated. © Cynmark Systems Limited.
+**Version 1.6, 9 December 2026.** Export format `facets-export/1`. Version 1.1 added the **image store** choice (section 7.1). Version 1.2 added the site's **position accuracy and elevation** settings (section 4), camera details in images and sidecars (sections 7 and 8), Feature tags (section 6.8) and the duplicate check (section 5.3). Version 1.3 added the tree of named Parts with write-ups, photos in several Parts and redirects for merged keywords. Version 1.4 added Feature Parts and key photos and holds back text still marked `[VERIFY` (section 5.3). **Version 1.5 (Facets 0.9) renames Series to Collections and Parts to Stories, and gives every Story its own identity**: its own slug, address, Facets, cover and publish status (section 6.3); **only photos in published Stories are delivered** (section 5.2); Collections and Stories live at `/collections/…` with redirects from `/series/…` (sections 3 and 6.9); Albums list the Stories classified under them (section 6.4); and **Feature articles are delivered by Facets** in `features/<slug>/` (sections 6.8 and 9). File and field names that 1.4 sites read stay the same (`series.json`, `parts`, `series`, `part`). All additive: a 1.0–1.4 site still works, though it shows Collections at the old addresses until it is updated. **Version 1.6 (Facets 0.10, the Living Story Tree)** adds to each Story its `headline`, the `perspective` it is told for (`general`), its **own titles and captions for its photos** (`texts`), its `sources`, its public **update notes** (`updates`) and its own map `position` when set; Collections gain `origin`. A 1.5 site ignores the new fields and keeps working (section 6.3). © Cynmark Systems Limited.
 
 This file is identical in two repositories: `SCMWJTT/facets` (the app that writes the content) and `SCMWJTT/photo` (Fotografia, the first site that reads it). If one copy changes, change the other in the same session.
 
@@ -182,7 +182,7 @@ incoming/P-0007/
 ```json
 {
   "format": "facets-export/1",
-  "standard": "1.5",
+  "standard": "1.6",
   "publishId": "P-0007",
   "previousPublishId": "P-0006",
   "site": { "key": "fotografia", "name": "Fotografia", "url": "https://fotografia.cynmark.app" },
@@ -273,7 +273,11 @@ One entry per delivered Collection. The file and its field names keep their 1.4 
       "cover": "ASHW-00004", "key": ["ASHW-00004"],
       "no": 3, "label": "First visit", "notes": "", "representative": "ASHW-00004",
       "members": ["ASHW-00001", "ASHW-00004"], "count": 3,
-      "position": { "lat": 10.72, "lon": -61.29 }, "dates": { "from": "2013-01-15", "to": "2013-01-15" } },
+      "position": { "lat": 10.72, "lon": -61.29 }, "dates": { "from": "2013-01-15", "to": "2013-01-15" },
+      "headline": "Cocoa in the dry season", "perspective": "general",
+      "texts": { "ASHW-00004": { "title": "Pods in the shade", "caption": "Ripe pods under the immortelle trees that shade the estate." } },
+      "sources": [{ "text": "Cocoa Research Centre, UWI", "url": "https://sta.uwi.edu/cru/" }],
+      "updates": [{ "date": "2026-12-09", "note": "Updated December 2026: the return visit" }] },
     { "id": "p7", "parent": "p3", "name": "Drying the beans", "summary": "", "writeup": "", "order": 1, "depth": 2,
       "kind": "feature", "slug": "drying-the-beans", "previousSlugs": [], "path": ["cocoa-estates-of-the-northern-range", "first-visit", "drying-the-beans"],
       "primary": "act-0077", "secondary": [], "keywords": [], "published": true,
@@ -286,7 +290,8 @@ One entry per delivered Collection. The file and its field names keep their 1.4 
   "dates": { "from": "2013-01-15", "to": "2016-03-01", "label": "" },
   "writeup": "",
   "sources": "",
-  "sortKey": "SER-000014"
+  "sortKey": "SER-000014",
+  "origin": "Started on a first visit to the estates in 2013."
 }
 ```
 
@@ -300,10 +305,17 @@ One entry per delivered Collection. The file and its field names keep their 1.4 
   - `members` lists the Story's **own** delivered photos in the Story's order (not its sub-Stories'); `count` includes its sub-Stories' photos, each once. A photo can be in several Stories (section 6.2).
   - `cover` (required, 1.5) is the Story's cover, one of its own or its sub-Stories' delivered photos; `representative` (1.3) is the same photo. `key` lists its key photos.
   - **Roles (1.5, Feature Stories only).** `roles` gives each photo of the Feature Story its role in that Story only: `cover` (one; the Story's cover), `key` or `supporting`. The same photo can have another role, or none, in other Stories.
-  - `position` (1.5) is the cover's published position, else the centre of the Story's photos that have one, else `null`. It is no longer the Collection anchor.
+  - `position` (1.5) is the cover's published position, else the centre of the Story's photos that have one, else `null`. It is no longer the Collection anchor. **1.6:** when the owner has set the Story's own map position, that position is used (rounded to the site's accuracy).
+  - **The Story's own words (1.6, the Living Story Tree).** A Story is told for a **Perspective** (a reader); in Facets 0.10 there is one, `"general"`, given in `perspective`. Its `summary` and `writeup` are that Perspective's summary and narrative (same field names). `headline` (may be empty) is a line written for the reader; when empty the site shows the Story's `name`.
+  - **`texts` (1.6)** holds the Story's **own title and caption for some of its photos**, by Photo ID, only for photos that have one. **Display rule:** on the Story's page, in its Atlas pop-ups and in its Feature, show the Story's `texts` for a photo when present, else the photo's own `title` and `caption` (`photos.json`). Everywhere else (photo page, Albums, search) show the photo's own text.
+  - `sources` (1.6): `[{ "text", "url" }]` for the Story, shown at the end of its page.
+  - `updates` (1.6): the Story's public update notes (from its milestones), newest first, `{ "date": "YYYY-MM-DD", "note": "…" }`. Show them on the Story page ("Updated March 2027: the return visit").
+  - **Never delivered (1.6):** the Story's intention, needs, stage, the author's points and pins, and milestones' private notes. They are working notes in Facets.
+  - **Seed Stories (1.6)** (an idea with nothing to show yet) never publish.
   - Kept for 1.2 sites: `no` (the Story's number), `label` (= `name`) and `notes` (always empty: Story notes are private and never published).
 - **Atlas markers**: one per Story entry with a `position`, and the Collection's `anchor` as before.
 - `anchor` is `null` when the anchor is hidden or absent.
+- `origin` (1.6): why the Collection was started (may be empty). Its `summary` and `narrative` are its **Scope**: what it covers now. Coverage, wanted Stories and stage stay in Facets.
 
 ### 6.4 `facets.json`
 
@@ -579,6 +591,7 @@ Features delivered by Facets (1.5) are restored with the content like everything
 
 | Version | Date | Change |
 |---|---|---|
+| 1.6 | 9 Dec 2026 | Facets 0.10, the Living Story Tree: Stories gain `headline`, `perspective` (`general`), `texts` (the Story's own titles and captions for its photos, by Photo ID, with the display rule: Story text in the Story's context, else the photo's own), `sources`, `updates` (public milestone notes) and use their own `position` when set; Seed Stories never publish; Collections gain `origin` (summary and narrative are its Scope). Intention, needs, stage, points, pins and private milestone notes are never delivered. A 1.5 site keeps working |
 | 1.5 | 7 Dec 2026 | Facets 0.9: **Series → Collections, Parts → Stories** (words only; file and field names stay). **Only photos in published Stories are delivered**; no `p0` entry. Story entries gain `slug`, `previousSlugs`, `path`, `secondary`, `keywords`, `published`, `cover` (required), `kind` `story`/`feature` (1.4's `part` still accepted) and, for Feature Stories, `roles`; Story `position` is its cover's or the centre of its photos. Collections: `label` `COL-14: …`, `address`, `cover` must be delivered. Addresses `/collections/<slug>/<story>/…` with `redirects.json` (complete; from `/series/…` and earlier slugs). `facets.json` nodes gain `stories` and `storyCount`. `features.json` entries are Feature Stories with `roles`, `published`, `package`, `summary`; Feature articles delivered in `features/<slug>/`. Manifest counts gain `stories`. Checks: Collection and Story covers required (Blocked), Story without a Primary Facet and photos not in a Story are Warnings, a Feature article with problems is Blocked. A 1.4 site keeps working |
 | 1.4 | 6 Dec 2026 | Feature Parts: `series.json` › `parts[]` gains `kind` (`part` or `feature`), `slug` (Feature Parts only) and `key` (key photos); `features.json` entries may carry `series`, `part` and `key`. Text containing `[VERIFY` is never sent: a photo's title, caption or alt text blocks that photo; a Series or Part text blocks the Series; an Album intro is sent empty with a warning. All additive: 1.3 sites keep working |
 | 1.3 | 6 Dec 2026 | Series Part tree (`parts[]` gains `id`, `parent`, `name`, `summary`, `writeup`, `order`, `depth`, `primary`; Part `members` are its own photos, `count` includes sub-parts; photos in no Part come first as entry `p0`; Part notes are never published); `photos.json` › `series[]` gains `parts`; `withdrawn.json` gains `"type": "node"` for merged keywords; Subject › Unsorted (keywords waiting to be sorted) is never published as an Album. All additive: 1.2 sites keep working |

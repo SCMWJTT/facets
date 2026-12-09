@@ -495,17 +495,19 @@ export function importIdentitiesCsv(tx: Tx, lib: Library, text: string): Identit
   const rows = parseCsv(text)
   const rep: IdentityImportReport = { rows: rows.length, added: 0, already: 0, notFound: [], bad: [] }
   if (rows.length && !('ref' in rows[0] && 'name' in rows[0])) throw new Error('The file needs a header row with at least the columns ref and name (also status, note, keyword).')
-  const byRef = new Map<string, number>()
-  for (const r of lib.db.prepare('SELECT id, raw_key, variant_no FROM photos WHERE retired = 0').all() as { id: number; raw_key: string; variant_no: number }[]) {
-    const k = r.raw_key.toLowerCase()
-    if (!byRef.has(k) || r.variant_no === 1) byRef.set(k, r.id)
-    if (r.variant_no > 1) byRef.set(`${k}-v${r.variant_no}`, r.id)
-  }
+  // A raw name with a doubled date ("20130821-20130821-GZ3A4713", from some Lightroom exports) matches its single-date
+  // form, and the other way round: both sides are compared in the single-date form.
   const norm = (ref: string): string => {
     let t = ref.trim().replace(/\.(jpe?g|cr2|cr3|nef|arw|dng|tif+)$/i, '').toLowerCase()
     const m = /^(\d{8})-\1-(.+)$/.exec(t)
     if (m) t = `${m[1]}-${m[2]}`
     return t
+  }
+  const byRef = new Map<string, number>()
+  for (const r of lib.db.prepare('SELECT id, raw_key, variant_no FROM photos WHERE retired = 0').all() as { id: number; raw_key: string; variant_no: number }[]) {
+    const k = norm(r.raw_key)
+    if (!byRef.has(k) || r.variant_no === 1) byRef.set(k, r.id)
+    if (r.variant_no > 1) byRef.set(`${k}-v${r.variant_no}`, r.id)
   }
   rows.forEach((r, i) => {
     const line = i + 2

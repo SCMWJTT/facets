@@ -120,6 +120,22 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.10.0: the Living Story Tree, and the editorial workflow end to end
+
+Built from [docs/Facets_0.10_Spec.md](docs/Facets_0.10_Spec.md) in one build. Library format 8 (your library is backed up and upgraded the first time; nothing is lost).
+
+- **The Story first.** Every Story now has an **Intention** ("This Story shows ___"), **Needs** (what it still wants: a shot, a fact), a **Stage** (Seed, Growing, Mature, Resting), **Sources** and an optional **map position**. A Story can start with no photos (a Seed; it never publishes).
+- **Its own words.** The **Text** tab holds the Story's headline, summary, narrative, and its **own titles and captions for its photos** (shown in that Story on the website; the photo's own text shows everywhere else). Paste them from Excel if you like.
+- **Working notes for the writer** (never published): **Points** (what you want the write-up to say) in the **Editorial** tab, and **pins** on the photos that show the Story best (hover a tile in a Story › the pin, or right-click › Editorial › Pin for writer), each with an optional note.
+- **What's in the photos, faster:** the Writers tab works on many photos at once ("on 4 of 10", Add to all selected); **Identify every photo…** on a Story; **File › Import Identities (CSV)…** (`ref, name, status, note, keyword`).
+- **Editorial requests (standard 1.3):** a Story request takes two clicks; it sends the Story's intention, needs, points, pins, every photo with its facts, the reader it is written for (Settings › Editorial › General Perspective), your approach notes per Facet, and the new **Editorial Approach Guide**. Claude follows a fixed working protocol and checklist. **Answer ready** shows only once the answer is complete. On import, raw file names in the text become Photo IDs (the website refuses camera names).
+- **Review and close:** the Story's photo titles and captions show beside each photo, with **"Also use as the photo's own"** (ticked when the photo has none). Before the last decision you choose: **make the pinned photos Key** and **clear the points and pins** (both on). Closing makes a **milestone**.
+- **Milestones:** made when a request closes, at each publish, and by hand. Compare with now; Go back in one step (Undo brings you forward again). A public note ("Updated March 2027: the return visit") is published with the Story.
+- **Review prompts:** a Collection or parent Story is marked when its Stories change after its Scope or narrative was written; **Ask a writer** makes a `scope` request.
+- **Collections grow:** Origin, Scope (the summary and narrative), a worked-out **Coverage** panel, Wanted, Stage. "Not in a Story" is now the **Collection pool**.
+- **Publishing (Web Content Standard 1.6):** Stories carry their headline, own photo texts, sources, update notes and own position; Collections their origin. Nothing private (intention, needs, points, pins) is ever sent. Fotografia keeps working; its small update is `docs/10` in the site repository.
+- **New Story…** asks three things: what it is about, why it exists, who it is for.
+
 ## Version 0.9.1: edit Stories from where you work
 
 - In the Collections module, clicking a Story's heading (or anywhere in its section) now shows **that Story** in the right-hand panel; the tab reads **Story** and its heading shows `COL-9: Birds › Birds of Tobago`. Click the Collection's name there to go back to the Collection. Only the small arrow folds a section; the pencil on a heading also opens the Story.
