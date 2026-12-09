@@ -11,7 +11,7 @@ import { Icon } from './Icon'
 import { confirm, Dialog, openMenuAt } from './ui'
 import * as cmd from '../commands'
 
-type RequestType = 'identify' | 'photos' | 'story' | 'collection' | 'album' | 'part' | 'series' | 'feature'
+type RequestType = 'identify' | 'photos' | 'story' | 'scope' | 'collection' | 'album' | 'part' | 'series' | 'feature'
 
 interface EdRequest {
   id: number
@@ -40,16 +40,19 @@ interface EdItem {
 }
 
 /** For a Claude session that has the editorial folder added (Claude desktop app › + › Add folder), spec §6.4. */
-const INSTRUCTION = (id: string, folder: string): string =>
-  `Complete editorial request ${id} in the folder ${folder.split(/[\\/]/).pop() ?? id} of this folder, following its REQUEST.md and the standards in its standards folder. Write your answer into its response folder.`
+const INSTRUCTION = (id: string, folder: string): string => {
+  const f = folder.split(/[\\/]/).pop() ?? id
+  return `Complete Facets editorial request ${id} in the folder ${f} of this folder. Start by reading ${f}\\REQUEST.md and follow the working protocol in ${f}\\standards\\Editorial_Exchange_Standard.md section 8.`
+}
 /** For anyone who prefers attaching the zip to a chat. */
 const ZIP_INSTRUCTION = (id: string): string =>
-  `Please complete editorial request ${id} in the attached zip, following REQUEST.md and the standards in its standards folder (Facets Editorial Exchange Standard 1.2). Write response/response.json (and any Feature package in response/feature/<slug>/) and give it back to me as a file or zip.`
+  `Please complete Facets editorial request ${id} in the attached zip, following REQUEST.md and the working protocol in section 8 of standards/Editorial_Exchange_Standard.md (1.3). Write response/response.json (and any Feature package in response/feature/<slug>/) and give it back to me as a file or zip.`
 
-const TYPE_WORD: Record<string, string> = { identify: 'identify', photos: 'photos', story: 'Story', part: 'Story', feature: 'Story', collection: 'Collection', series: 'Collection', album: 'Album intros' }
+const TYPE_WORD: Record<string, string> = { identify: 'identify', photos: 'photos', story: 'Story', scope: 'Scope', part: 'Story', feature: 'Story', collection: 'Collection', series: 'Collection', album: 'Album intros' }
 
 const FIELD_LABEL: Record<string, string> = {
-  title: 'Title', caption: 'Caption', alt: 'Alt text', note: 'Note', summary: 'Summary', writeup: 'Write-up', narrative: 'Narrative',
+  title: "Photo's own title", caption: "Photo's own caption", alt: 'Alt text', note: 'Note', summary: 'Summary', writeup: 'Narrative', narrative: 'Narrative',
+  headline: 'Headline', photoTitle: 'Title in this Story', photoCaption: 'Caption in this Story', need: 'Suggested need',
   description: 'Album intro', sources: 'Sources', keyword: 'Keyword', newKeyword: 'New keyword', identity: 'Identity suggestion', flag: 'Note from the writer'
 }
 
@@ -189,10 +192,11 @@ function RequestView({ r, reload, ready }: { r: EdRequest; reload: () => void; r
             <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, [
               { label: 'Import the response again…', icon: 'import', onClick: () => void imp(true) },
               { label: 'Undo this import…', icon: 'undo', disabled: !r.accepted, onClick: async () => { if (await confirm(`Undo ${r.requestId}?`, 'Every accepted change that you have not edited since goes back to what it was, and accepted keywords are taken off. You can then review again.', 'Undo import', true)) { await act('undoEditorialImport', r.id); after() } } },
-              { label: 'Close the request', disabled: r.status === 'closed', onClick: async () => { await call('closeEditorialRequest', r.id); after() } },
+              { label: 'Close the request now', disabled: r.status === 'closed', onClick: async () => { await act('closeEditorialRequest', r.id); after() } },
               ...(rep.feature ? [{ label: 'Open the Feature package', icon: 'book', onClick: () => void call('openEditorialFolder', r.id, `response/feature/${rep.feature!.split(/[\\/]/).pop()}`) }] : [])
             ])}><Icon name="more" size={13} /></button>
           </div>
+          {r.status !== 'closed' && (r.type === 'story' || r.type === 'collection' || r.type === 'part' || r.type === 'series') && <CloseOptions row={r.id} />}
           {(rep.features ?? []).length > 0 && <div className="ed-note"><Icon name="book" size={12} /> Feature article{rep.features!.length > 1 ? 's' : ''} stored in Facets and published with the Story: {rep.features!.join(' · ')}</div>}
           {rep.flags.length > 0 && <div className="ed-flags"><b>Notes from the writer</b>{rep.flags.map((f, i) => <div key={i}>• {f.text}</div>)}</div>}
           {rep.notes && <details className="ed-flags"><summary>NOTES.md from the writer</summary><pre>{rep.notes}</pre></details>}
@@ -208,6 +212,22 @@ function RequestView({ r, reload, ready }: { r: EdRequest; reload: () => void; r
         {rep && !groups.length && <div className="muted" style={{ padding: 20 }}>{show === 'pending' ? 'Nothing left to review.' : 'No proposals.'}</div>}
         {groups.map(([k, list]) => <ObjectCard key={k} reqId={r.id} items={list} after={after} />)}
       </div>
+    </div>
+  )
+}
+
+/** What happens when the last proposal is decided (spec D10, D11): set before, so closing needs no extra step. */
+function CloseOptions({ row }: { row: number }) {
+  const [o, setO] = useState<{ makeKey: boolean; clear: boolean } | null>(null)
+  useEffect(() => { void call<{ makeKey: boolean; clear: boolean }>('setEditorialCloseOptions', row, {}).then(setO) }, [row])
+  if (!o) return null
+  const save = (p: Partial<typeof o>): void => { void call<typeof o>('setEditorialCloseOptions', row, p).then(setO) }
+  return (
+    <div className="ed-close">
+      <b>When the last proposal is decided:</b>
+      <label className="check"><input type="checkbox" checked={o.makeKey} onChange={(e) => save({ makeKey: e.target.checked })} />Make the pinned photos Key</label>
+      <label className="check"><input type="checkbox" checked={o.clear} onChange={(e) => save({ clear: e.target.checked })} />Clear the points and pins (the request folder keeps a copy)</label>
+      <span className="muted">A milestone is made of every Story it changed.</span>
     </div>
   )
 }
@@ -245,7 +265,7 @@ function ObjectCard({ reqId, items, after }: { reqId: number; items: EdItem[]; a
     const st = useStore.getState()
     if (kind === 'photo') { if (!st.selected.has(id) || st.selected.size !== 1) st.select([id], id) }
     else if (kind === 'series') { st.set({ seriesTarget: id, partFocus: null }); st.openInspector('collection') }
-    else if (kind === 'part') { const sx = series.find((x) => x.parts.some((p) => p.id === id)); if (sx) { st.set({ seriesTarget: sx.id, partFocus: id }); st.openInspector('collection') } }
+    else if (kind === 'part') { const sx = series.find((x) => x.parts.some((p) => p.id === id)); if (sx) { st.set({ seriesTarget: sx.id, partFocus: id, storyEdit: id }); st.openInspector('text') } }
     else st.set({ explorerNode: id })
   }
   return (
@@ -292,9 +312,12 @@ function Diff({ a, b }: { a: string; b: string }) {
 function ItemRow({ it, after }: { it: EdItem; after: () => void }) {
   const [edit, setEdit] = useState<string | null>(null)
   const ctx = useCtx()
+  const photoText = it.field === 'photoTitle' || it.field === 'photoCaption'
+  const [asOwn, setAsOwn] = useState<boolean>(!!it.extra.useAsOwn)
+  const ph = useStore((s) => (photoText ? s.byId.get(it.extra.photo as number) : undefined))
   const label = FIELD_LABEL[it.field] ?? it.field
   const done = it.status !== 'pending'
-  const accept = async (value?: string): Promise<void> => { await act('acceptEditorialItem', it.id, value); setEdit(null); after() }
+  const accept = async (value?: string): Promise<void> => { await act('acceptEditorialItem', it.id, value, photoText ? { useAsOwn: asOwn } : {}); setEdit(null); after() }
   const reject = async (): Promise<void> => { await act('rejectEditorialItem', it.id); after() }
   const replaces = !!it.previous && it.previous.trim() !== '' && it.field !== 'sources'
   const verify = it.proposed.includes('[VERIFY')
@@ -316,10 +339,18 @@ function ItemRow({ it, after }: { it: EdItem; after: () => void }) {
   }
   return (
     <div className={'ed-item ' + it.status}>
-      <div className="ed-lab">{label}{replaces && !done && <span className="tag warn" title="This would replace text you wrote; it needs its own accept">replaces yours</span>}{verify && <span className="tag bad" title="Will not be published until the [VERIFY] marker is removed">VERIFY</span>}</div>
+      <div className="ed-lab">
+        {photoText && ph && <img className="ed-mini" src={thumbUrl(ph.id, ph.thumbVer) ?? undefined} alt="" title={`${ph.rawKey}${ph.title ? ` · its own title: ${ph.title}` : ''}`} />}
+        {label}{photoText && ph && <span className="muted" style={{ fontWeight: 400 }}> · {ph.publicId ?? ph.rawKey}</span>}{replaces && !done && <span className="tag warn" title="This would replace text you wrote; it needs its own accept">replaces yours</span>}{verify && <span className="tag bad" title="Will not be published until the [VERIFY] marker is removed">VERIFY</span>}</div>
       <div className="ed-body">
         {body}
         {replaces && !done && edit === null && it.field !== 'keyword' && <div className="ed-prev muted">Yours now: {it.previous}</div>}
+        {photoText && !done && ph && (
+          <label className="check ed-own" title="The Story's text shows in this Story; the photo's own text shows everywhere else (photo page, Albums, search)">
+            <input type="checkbox" checked={asOwn} disabled={!!(it.field === 'photoTitle' ? ph.title : ph.caption).trim()} onChange={(e) => setAsOwn(e.target.checked)} />
+            {(it.field === 'photoTitle' ? ph.title : ph.caption).trim() ? `The photo keeps its own ${it.field === 'photoTitle' ? 'title' : 'caption'}` : `Also use as the photo's own ${it.field === 'photoTitle' ? 'title' : 'caption'}`}
+          </label>
+        )}
       </div>
       <div className="ed-acts">
         {done ? <span className={'ed-done ' + it.status}>{it.status}</span> : edit !== null ? (
@@ -341,7 +372,7 @@ function ItemRow({ it, after }: { it: EdItem; after: () => void }) {
 const SIZES = [1024, 1568, 2048]
 const FIELD_NAMES: Record<string, string> = {
   'photo.title': 'Photo titles', 'photo.caption': 'Photo captions', 'photo.alt': 'Alt text', 'photo.note': 'Photo notes', 'photo.keywords': 'Keywords', 'photo.identity': 'Identify subjects',
-  'story.summary': 'Story summaries', 'story.writeup': 'Story write-ups', 'collection.title': 'Collection title', 'collection.summary': 'Collection summary', 'collection.narrative': 'Collection narrative',
+  'story.headline': 'Story headlines', 'story.summary': 'Story summaries', 'story.writeup': 'Story narratives', 'story.photos': "The Story's photo titles and captions", 'story.needs': 'Suggested needs', 'story.sources': 'Story sources', 'collection.title': 'Collection title', 'collection.summary': 'Collection summary', 'collection.narrative': 'Collection narrative',
   'node.description': 'Album intros', feature: 'Feature articles'
 }
 const QUALITIES = [60, 70, 80]
@@ -358,16 +389,17 @@ export function EditorialRequestDialog({ close, props }: { close: () => void; pr
   const [sheets, setSheets] = useState(false)
   const [vocab, setVocab] = useState<'related' | 'all'>('related')
   const [length, setLength] = useState('1200-3000')
-  const [plan, setPlan] = useState<{ title: string; photos: number[]; excluded: { label: string; reason: string }[]; unconfirmed: number; marked: number; targets: number[]; features: number[]; nodes: number[] } | null>(null)
+  const [textsFor, setTextsFor] = useState<'pinned' | 'pinnedAndKey' | 'all' | 'none' | undefined>(undefined)
+  const [plan, setPlan] = useState<{ title: string; photos: number[]; excluded: { label: string; reason: string }[]; unconfirmed: number; marked: number; targets: number[]; features: number[]; nodes: number[]; textsFor: 'pinned' | 'pinnedAndKey' | 'all' | 'none'; pinned: number } | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const progress = useStore((s) => s.progress)
   useEffect(() => { void call<typeof defs>('editorialDefaults').then((d) => { setDefs(d); setLongEdge(d!.images.longEdge); setQuality(d!.images.quality) }) }, [])
   useEffect(() => { if (defs) setFields(defs.fields[type] ?? []) }, [type, defs])
-  const spec = { type, photoIds: props.photoIds as number[] | undefined, seriesId: props.seriesId as number | undefined, partId: props.partId as number | undefined, nodeIds: props.nodeIds as number[] | undefined, fields, brief, longEdge, quality, marked, sheets, vocab, length }
-  useEffect(() => { setErr(''); void call<typeof plan>('planEditorialRequest', spec).then(setPlan).catch((e) => { setPlan(null); setErr((e as Error).message) }) }, [type, fields.join()]) // eslint-disable-line react-hooks/exhaustive-deps
-  const kinds: RequestType[] = props.photoIds ? ['photos', 'identify'] : props.nodeIds ? ['album'] : props.partId ? ['story'] : ['collection']
-  const writes = type === 'story' || type === 'collection'
+  const spec = { type, photoIds: props.photoIds as number[] | undefined, seriesId: props.seriesId as number | undefined, partId: props.partId as number | undefined, nodeIds: props.nodeIds as number[] | undefined, fields, brief, longEdge, quality, marked, sheets, vocab, length, textsFor }
+  useEffect(() => { setErr(''); void call<typeof plan>('planEditorialRequest', spec).then((p) => { setPlan(p); if (p && textsFor === undefined) setTextsFor(p.textsFor) }).catch((e) => { setPlan(null); setErr((e as Error).message) }) }, [type, fields.join()]) // eslint-disable-line react-hooks/exhaustive-deps
+  const kinds: RequestType[] = props.photoIds ? ['photos', 'identify'] : props.nodeIds ? ['album'] : props.type === 'scope' ? ['scope'] : props.partId ? ['story'] : ['collection', 'scope']
+  const writes = type === 'story' || type === 'collection' || type === 'scope'
   const create = async (): Promise<void> => {
     setBusy(true)
     try {
@@ -397,15 +429,27 @@ export function EditorialRequestDialog({ close, props }: { close: () => void; pr
         <div>
           <div className="label">Fields to fill</div>
           <div className="ed-fieldgrid">
-            {(defs?.all ?? []).filter((f) => (writes || (f !== 'feature' && !f.startsWith('story.') && !f.startsWith('collection.'))) && (type === 'collection' || !f.startsWith('collection.'))).map((f) => (
+            {[...(defs?.all ?? [])].sort((a, b) => (writes ? Number(a.startsWith('photo.')) - Number(b.startsWith('photo.')) : 0)).filter((f) => (writes || (f !== 'feature' && !f.startsWith('story.') && !f.startsWith('collection.'))) && (type === 'collection' || (type === 'scope' && !props.partId) || !f.startsWith('collection.')) && (type !== 'scope' || ['collection.summary', 'collection.narrative', 'story.summary', 'story.writeup'].includes(f))).map((f) => (
               <label key={f} className="check"><input type="checkbox" checked={fields.includes(f)} onChange={(e) => setFields(e.target.checked ? [...fields, f] : fields.filter((x) => x !== f))} />{FIELD_NAMES[f] ?? f}</label>
             ))}
           </div>
         </div>
+        {fields.includes('story.photos') && plan && (
+          <div>
+            <div className="label">Which photos get the Story's titles and captions <span className="hint">every photo of the Story is sent, so the writer sees the whole Story</span></div>
+            <div className="seg">
+              {([['pinned', `Pinned (${plan.pinned})`], ['pinnedAndKey', 'Pinned and key'], ['all', 'All photos'], ['none', 'None']] as const).map(([k, l]) => (
+                <button key={k} className={textsFor === k ? 'on' : ''} disabled={k === 'pinned' && !plan.pinned} onClick={() => setTextsFor(k)}>{l}</button>
+              ))}
+            </div>
+          </div>
+        )}
         <div>
-          <div className="label">Brief for the writer <span className="hint">facts, the story, what to stress; the Collection, Story and photo briefs are sent too</span></div>
-          <textarea className="field" rows={5} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="e.g. Shot off Crown Point, near the airport. Pelicans fish freely here; other birds feed where the waves break." />
+          <div className="label">Notes for this request <span className="hint">optional: the Story's Intention, Points and pinned photos go with it already (Story and Editorial tabs)</span></div>
+          <textarea className="field" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="e.g. Write it straight away. Or: keep it short, this is a first pass." />
         </div>
+        <details className="ed-more">
+          <summary>▸ Images and keywords ({longEdge} px, quality {quality}{marked ? ', marked areas' : ''}{sheets ? ', contact sheets' : ''})</summary>
         <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
           <div>
             <div className="label">Image size (long side)</div>
@@ -428,6 +472,7 @@ export function EditorialRequestDialog({ close, props }: { close: () => void; pr
           <label className="check"><input type="checkbox" checked={sheets} onChange={(e) => setSheets(e.target.checked)} />Contact sheets</label>
           {writes && fields.includes('feature') && (plan?.features.length ?? 0) > 0 && <label className="check">Feature article length (words) <input className="field" style={{ width: 110 }} value={length} onChange={(e) => setLength(e.target.value)} /></label>}
         </div>
+        </details>
         {plan && writes && (
           <div className="ed-note"><Icon name="info" size={12} /> Asks for {[
             `${plan.photos.length} photo${plan.photos.length === 1 ? '' : 's'}`,
@@ -437,7 +482,8 @@ export function EditorialRequestDialog({ close, props }: { close: () => void; pr
           ].filter(Boolean).join(', ')}. Untick what you do not want. The house style (Settings › Editorial) and the standards go with it.</div>
         )}
         {plan && plan.unconfirmed > 0 && type !== 'identify' && type !== 'album' && (
-          <div className="ed-note warn"><Icon name="alert" size={12} /> {plan.unconfirmed} of {plan.photos.length} photos have no confirmed identity. Writers will describe them neutrally. Set "What's in it" in Details, or ask for an Identify request first.</div>
+          <div className="ed-note warn"><Icon name="alert" size={12} /> {plan.unconfirmed} of {plan.photos.length} photos have no confirmed identity. Writers will describe them neutrally.
+            {props.partId ? <> <button className="linkbtn" onClick={() => useStore.getState().openDialog('identifyStory', { seriesId: props.seriesId, partId: props.partId, back: props })}>Identify every photo…</button></> : null} Or set "What's in it" in the Writers tab, or File › Import › Identities.</div>
         )}
         {plan && plan.excluded.length > 0 && <div className="ed-note"><Icon name="info" size={12} /> Left out: {plan.excluded.map((x) => `${x.label} (${x.reason})`).join(', ')}</div>}
         {err && <div className="ed-note warn"><Icon name="alert" size={12} /> {err}</div>}

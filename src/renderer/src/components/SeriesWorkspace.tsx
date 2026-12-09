@@ -7,7 +7,7 @@
 //  Right:  the Inspector (its Collection tab edits the Collection or the Story clicked on the left).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PhotoRow, Series, SeriesPart } from '@shared/types'
-import { PART_MAX_DEPTH } from '@shared/types'
+import { PART_MAX_DEPTH, STAGE_LABEL } from '@shared/types'
 import { seriesNumber } from '@shared/shortname'
 import { act, call, thumbUrl } from '../api'
 import { editedStory, useStore } from '../store'
@@ -183,6 +183,7 @@ function collectionMenu(s: Series): MenuItem[] {
     { label: 'New Story', icon: 'plus', onClick: () => { choose(); void newPart(s, null) } },
     { label: 'Websites', icon: 'globe', sub: () => { const m = cmd.seriesSitesMenu(s.id); return m.length ? m : [{ label: 'No websites yet (Settings › Sites)', disabled: true }] } },
     { label: 'Editorial request (everything)…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'collection', seriesId: s.id }) },
+    { label: s.reviewChanges > 0 ? `Ask a writer to review the Scope (${s.reviewChanges} change${s.reviewChanges === 1 ? '' : 's'})…` : 'Ask a writer to rewrite the Scope…', icon: 'quill', disabled: !s.parts.length, onClick: () => st.openDialog('editorialRequest', { type: 'scope', seriesId: s.id }) },
     { label: 'More', icon: 'more', sub: () => [
       { label: 'Duplicate structure', icon: 'copy', onClick: async () => { const r = await act('duplicateSeriesStructure', s.id); if (r?.data) st.set({ seriesTarget: r.data as number, partFocus: null }) } },
       { label: 'Retire…', onClick: () => void retireSeries(s) }
@@ -201,7 +202,9 @@ function storyMenu(s: Series, p: SeriesPart): MenuItem[] {
     { label: 'Select its photos', icon: 'check', onClick: () => st.select(partPhotos(s, p.id, true)) },
     { label: p.kind === 'feature' ? 'Make it an ordinary Story' : 'Make it a Feature Story', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
     { label: 'Websites', icon: 'globe', sub: () => [{ head: 'Only photos in a published Story publish' }, { label: p.published ? 'Do not publish this Story' : 'Publish this Story', icon: 'globe', onClick: () => void act('setStoryPublished', s.id, [p.id], !p.published) }] },
-    { label: 'Editorial request…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'story', seriesId: s.id, partId: p.id }) }
+    { label: 'Editorial request…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'story', seriesId: s.id, partId: p.id }) },
+    { label: 'Identify every photo…', icon: 'eye', onClick: () => st.openDialog('identifyStory', { seriesId: s.id, partId: p.id }) },
+    ...(p.reviewChanges > 0 && s.parts.some((x) => x.parentId === p.id) ? [{ label: 'Ask a writer to review its narrative…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'scope', seriesId: s.id, partId: p.id }) }] : [])
   ], [{ label: 'Delete Story…', icon: 'trash', onClick: () => void deletePart(s, p) }])
 }
 
@@ -209,7 +212,7 @@ function storyMenu(s: Series, p: SeriesPart): MenuItem[] {
 function restMenu(s: Series): MenuItem[] {
   const st = useStore.getState()
   return [
-    { head: 'Not in a Story' },
+    { head: 'Collection pool (not in a Story)' },
     { label: 'Select all', icon: 'check', onClick: () => st.select(notInPart(s)) },
     { label: 'New Story from these…', icon: 'plus', onClick: () => { st.select([...st.selected].filter((id) => notInPart(s).includes(id)).length ? [...st.selected] : notInPart(s)); makeStoryMenu(s, null)[0].onClick?.() } },
     { label: 'Make Stories from keywords…', icon: 'tag', sub: () => makeStoryMenu(s, null)[1].sub!() }
@@ -319,9 +322,9 @@ function CollectionRow({ s, on, byId }: { s: Series; on: boolean; byId: Map<numb
             onContextMenu={(e) => { choose('none'); openMenu(e, restMenu(s)) }}
             onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); showBadge(e); setDrop({ id: 'none', where: 'in' }) } }} onDragLeave={() => setDrop(null)}
             onDrop={(e) => { setDrop(null); hideBadge(); dropPhotos(e, null) }}
-            title="Photos of the Collection in no Story. They never publish. Drop photos here to take them out of the Story they came from.">
+            title="The Collection pool: photos gathered for the Collection but not yet in a Story. They never publish. Drop photos here to take them out of the Story they came from.">
             <span className="st-thumb ghost"><Icon name="image" size={12} /></span>
-            <span className="st-name muted">Not in a Story</span>
+            <span className="st-name muted">Collection pool</span>
             <span className="st-n">{rest}</span>
           </div>
           {visibleParts.map((p) => {
@@ -416,7 +419,7 @@ function Sections({ s }: { s: Series }) {
   const cols = Math.max(1, Math.floor((width - 28) / tileW))
   const w = Math.min(Math.round(tileW * 1.25), Math.floor((width - 28) / cols))
   const h = tileHeight(w, profile)
-  const label = part ? partPath(s, part.id) : focus === 'none' ? 'Not in a Story' : s.title
+  const label = part ? partPath(s, part.id) : focus === 'none' ? 'Collection pool' : s.title
   const edPart = useStore((st) => editedStory(st)?.part)
   const edKey: Sec | null = edPart ? edPart.id : null
   const selIn = allIds.filter((id) => selected.has(id)).length
@@ -463,7 +466,8 @@ function Sections({ s }: { s: Series }) {
               const stt = useStore.getState()
               stt.set({ storyEdit: sec.part ? sec.part.id : 'collection' })
               if (!isOpen(sec)) setUi({ seriesOpen: { ...ui.seriesOpen, [openKey(sec.key)]: true } })
-              stt.openInspector('collection')
+              // 0.10: a Story heading brings the Story tab forward; the Collection pool the Collection tab.
+              stt.openInspector(sec.part ? 'story' : 'collection')
             }}
             onToggle={() => setUi({ seriesOpen: { ...ui.seriesOpen, [openKey(sec.key)]: !isOpen(sec) } })}
             w={w} h={h} byId={byId} ctx={ctx} shared={shared} />
@@ -511,9 +515,10 @@ function Section({ s, sec, open, active, edited, onActivate, onEdit, onToggle, w
         title={p ? 'Click to edit this Story on the right · the arrow folds it' : 'The arrow folds this section'}>
         <span className="caret" onClick={(e) => { e.stopPropagation(); onToggle() }}><Icon name={open ? 'down' : 'right'} size={12} stroke={2} /></span>
         {p ? <span className="st-thumb">{cu ? <img src={cu} alt="" /> : null}</span> : <span className="st-thumb ghost"><Icon name="image" size={12} /></span>}
-        <span className={'sec-name' + (p ? '' : ' muted')}>{p ? partPath(s, p.id) : 'Not in a Story'}</span>
+        <span className={'sec-name' + (p ? '' : ' muted')}>{p ? partPath(s, p.id) : 'Collection pool'}</span>
         {p && <StoryMarks p={p} />}
-        {!p && sec.ids.length > 0 && <span className="muted" style={{ fontSize: 11 }}>never publishes</span>}
+        {p && p.pins.length > 0 && <span className="sec-pins" title={`${p.pins.length} photo${p.pins.length === 1 ? '' : 's'} pinned for the writer (never published)`}><Icon name="pushpin" size={11} fill />{p.pins.length}</span>}
+        {!p && sec.ids.length > 0 && <span className="muted" style={{ fontSize: 11 }}>not in a Story yet · never publishes</span>}
         <span className="st-n">{sec.ids.length}</span>
         <span className="grow" />
         {p && <button className="iconbtn small sec-edit" title="Edit this Story (Story tab on the right)" onClick={(e) => { e.stopPropagation(); onEdit() }}><Icon name="pencil" size={12} /></button>}
@@ -525,6 +530,12 @@ function Section({ s, sec, open, active, edited, onActivate, onEdit, onToggle, w
           {list.map((ph) => (
             <PhotoTile key={ph.id} p={ph} w={w} h={h} place="collections" ctx={ctx} className={mark === ph.id ? 'drop-before' : undefined}
               extras={{ ...shared.extras(ph), roles: rolesIn(ph, s, p) }}
+              pin={p ? { on: p.pins.some((x) => x.photoId === ph.id), note: p.pins.find((x) => x.photoId === ph.id)?.note ?? '', toggle: () => {
+                const st = useStore.getState()
+                const on = p.pins.some((x) => x.photoId === ph.id)
+                const ids = st.selected.has(ph.id) ? [...st.selected].filter((id) => sec.ids.includes(id)) : [ph.id]
+                void act('setPins', p.id, ids, !on)
+              } } : undefined}
               dnd={{
                 draggable: true,
                 onDragStart: (e) => { startDrag(e, ph.id); e.dataTransfer.setData(FROM_PART, raw); try { dragCount = JSON.parse(e.dataTransfer.getData(DRAG_TYPE)).length } catch { dragCount = 1 } },
@@ -602,6 +613,7 @@ function gridMenu(s: Series, part: SeriesPart | undefined): MenuItem[] {
         ...(part.kind === 'feature' ? [{ label: 'Feature note… (Collection tab)', icon: 'pencil', disabled: n !== 1, onClick: () => useStore.getState().openInspector('collection') }] : [])
       ]
     }] : []),
+    ...(part ? [{ label: ids.every((id) => part.pins.some((x) => x.photoId === id)) ? 'Editorial › Unpin' : 'Editorial › Pin for writer', icon: 'pushpin', disabled: !n, onClick: () => void act('setPins', part.id, ids, !ids.every((id) => part.pins.some((x) => x.photoId === id))) }] : []),
     { label: 'Make a Story from these…', icon: 'plus', disabled: !n, onClick: () => makeStoryMenu(s, part && part.depth < PART_MAX_DEPTH ? part.id : null)[0].onClick?.() },
     { label: 'Make the Collection cover', icon: 'image', disabled: n !== 1, onClick: () => void act('updateSeries', s.id, { coverPhotoId: ids[0] }) }
   ]
@@ -622,6 +634,8 @@ function StoryMarks({ p }: { p: SeriesPart }) {
     <>
       <span className="st-facet" title={tip} style={{ color: t ? facetColor(t.key) : 'var(--muted)' }}>{t ? <Icon name={treeIcon(t.key, t.icon)} size={11} /> : <span className="st-nofacet">?</span>}</span>
       {p.published && <span className="st-has" title="Published (with its Collection)"><Icon name="globe" size={10} /></span>}
+      {p.stage !== 'growing' && <span className={'st-stage ' + p.stage} title={`Stage: ${STAGE_LABEL[p.stage]}${p.stage === 'seed' ? ' (an idea; never publishes)' : ''}`}>{STAGE_LABEL[p.stage][0]}</span>}
+      {p.reviewChanges > 0 && <span className="st-review" title={`Needs review: ${p.reviewChanges} change${p.reviewChanges === 1 ? '' : 's'} below since its narrative was written`} />}
     </>
   )
 }

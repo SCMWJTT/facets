@@ -72,10 +72,12 @@ export interface TileProps {
   onDoubleClick?: () => void
   onContextMenu?: (e: React.MouseEvent) => void
   dnd?: Pick<React.HTMLAttributes<HTMLDivElement>, 'draggable' | 'onDragStart' | 'onDragOver' | 'onDragLeave' | 'onDrop' | 'onDragEnd'>
+  /** 0.10: the writer's pin for the Story this tile is shown in (Collections module, Story sections only). */
+  pin?: { on: boolean; note: string; toggle: () => void }
 }
 
 /** The tile. Selection and focus come from the store, so a change redraws only the tiles it touches. */
-export const PhotoTile = memo(function PhotoTile({ p, w, h, place, ctx, extras, className, onMouseDown, onDoubleClick, onContextMenu, dnd }: TileProps) {
+export const PhotoTile = memo(function PhotoTile({ p, w, h, place, ctx, extras, className, onMouseDown, onDoubleClick, onContextMenu, dnd, pin }: TileProps) {
   const selected = useStore((s) => s.selected.has(p.id))
   const focus = useStore((s) => s.focusId === p.id)
   const profile = useStore((s) => s.ui.tiles[place])
@@ -128,6 +130,12 @@ export const PhotoTile = memo(function PhotoTile({ p, w, h, place, ctx, extras, 
           {m.ring && <span className="missing-ring" title={m.ring.title} />}
           {m.corner.length > 0 && <div className="tcorner">{m.corner.map((b) => <BitView key={b.key} b={b} />)}</div>}
           {m.roles.length > 0 && <div className="troles">{m.roles.map((b, i) => <BitView key={b.key + i} b={b} />)}</div>}
+          {pin && (
+            <button className={'tpin' + (pin.on ? ' on' : '')} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); pin.toggle() }}
+              title={pin.on ? `Pinned for the writer${pin.note ? `: ${pin.note}` : ''} (click to unpin). Never published.` : 'Pin for the writer: "this photo shows the Story best" (never published)'}>
+              <Icon name="pushpin" size={12} fill={pin.on} />
+            </button>
+          )}
         </div>
         {rows > 0 && (
           <div className="meta">

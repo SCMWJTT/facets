@@ -582,12 +582,13 @@ export function nextPartNo(lib: Library, sid: number): number {
  * moved, or its narrative accepted from a request) counts against the parent until its Scope or narrative is rewritten.
  */
 export function noteChangeBelow(tx: Tx, lib: Library, sid: number, parentId: number | null): void {
+  // Only a Scope or narrative already written can go out of date.
   if (parentId === null) {
-    const r = lib.db.prepare('SELECT review_changes AS n FROM series WHERE id = ?').get(sid) as { n: number } | undefined
-    if (r) tx.set('series', sid, 'review_changes', (r.n ?? 0) + 1)
+    const r = lib.db.prepare("SELECT review_changes AS n, summary || narrative AS t FROM series WHERE id = ?").get(sid) as { n: number; t: string } | undefined
+    if (r && (r.t ?? '').trim()) tx.set('series', sid, 'review_changes', (r.n ?? 0) + 1)
   } else {
-    const r = lib.db.prepare('SELECT review_changes AS n FROM series_parts WHERE id = ?').get(parentId) as { n: number } | undefined
-    if (r) tx.set('series_parts', parentId, 'review_changes', (r.n ?? 0) + 1)
+    const r = lib.db.prepare("SELECT review_changes AS n, summary || writeup AS t FROM series_parts WHERE id = ?").get(parentId) as { n: number; t: string } | undefined
+    if (r && (r.t ?? '').trim()) tx.set('series_parts', parentId, 'review_changes', (r.n ?? 0) + 1)
   }
 }
 

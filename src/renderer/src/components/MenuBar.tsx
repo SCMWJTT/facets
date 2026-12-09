@@ -70,6 +70,7 @@ function fileMenu(): MenuItem[] {
       ]
     },
     { label: 'Import Tree File (JSON)…', icon: 'tree', onClick: () => void startTaxonomyImport() },
+    { label: 'Import Identities (CSV)…', icon: 'eye', onClick: async () => { const r = await act('importIdentities'); void r } },
     { label: 'Export All Trees (JSON)…', onClick: async () => { const p = await call<string | null>('exportTaxonomy', null); if (p) st().toast(`Saved ${p}`) } },
     { label: 'Read Filter Manifest…', onClick: () => void act('readFilterManifest') },
     { sep: true },

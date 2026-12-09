@@ -178,6 +178,7 @@ describe('Milestones and review prompts (spec §4.8, §4.9)', () => {
   it('a child added, renamed, moved or removed (or its narrative accepted) marks the parent and the Collection; rewriting clears it', () => {
     const { lib, sid, stories } = birds('v0100rev')
     const egret = stories.get('Snowy Egret')!
+    expect(ser(lib, sid).reviewChanges).toBe(0) // Stories made before any Scope was written are not "changes"
     act(lib, (tx) => { S.updatePart(tx, lib, sid, egret, { writeup: 'Egrets.' }); S.updateSeries(tx, lib, sid, { narrative: 'Birds.' }) })
     expect([story(lib, sid, egret).reviewChanges, ser(lib, sid).reviewChanges]).toEqual([0, 0])
     const kid = act(lib, (tx) => S.createPart(tx, lib, sid, egret, 'Roosting'))

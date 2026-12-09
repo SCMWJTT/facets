@@ -4,12 +4,17 @@
 export type InspectorKey =
   | 'describe' | 'keywords' | 'locate' | 'collection' | 'shoot' | 'websites' | 'writers' | 'camera' | 'history' | 'preview'
   | 'keyword' | 'publishItem' | 'idRecord'
+  | 'story' | 'text' | 'editorial' | 'milestones'
 
 export const INSPECTORS: { key: InspectorKey; label: string; works: string }[] = [
   { key: 'describe', label: 'Describe', works: 'photos' },
   { key: 'keywords', label: 'Keywords', works: 'photos' },
   { key: 'locate', label: 'Locate', works: 'photos' },
-  { key: 'collection', label: 'Collection', works: 'photos, Collection or Story' },
+  { key: 'collection', label: 'Collection', works: 'photos, or the Collection shown' },
+  { key: 'story', label: 'Story', works: 'the Story in focus (0.10)' },
+  { key: 'text', label: 'Text', works: "the Story in focus: its headline, summary, narrative and its own photo titles and captions (0.10)" },
+  { key: 'editorial', label: 'Editorial', works: 'the Story or Collection in focus: points, pins, requests (0.10)' },
+  { key: 'milestones', label: 'Milestones', works: 'the Story or Collection in focus (0.10)' },
   { key: 'shoot', label: 'Shoot', works: 'photos' },
   { key: 'websites', label: 'Websites', works: 'photos' },
   { key: 'writers', label: 'Writers', works: 'photos' },
@@ -27,8 +32,8 @@ export type ModuleKey = 'library' | 'map' | 'series' | 'editorial' | 'publish' |
 export const MODULE_TABS: Record<ModuleKey, InspectorKey[]> = {
   library: ['describe', 'keywords', 'locate', 'collection'],
   map: ['locate', 'describe'],
-  series: ['collection', 'describe', 'keywords', 'locate'],
-  editorial: ['writers', 'describe', 'collection'],
+  series: ['collection', 'story', 'text', 'editorial', 'milestones', 'writers', 'describe', 'keywords', 'locate'],
+  editorial: ['writers', 'describe', 'collection', 'text'],
   publish: ['publishItem', 'websites'],
   hierarchies: ['keyword', 'describe'],
   registry: ['idRecord'],
@@ -56,7 +61,12 @@ export const FIELD_HOME: Record<string, InspectorKey> = {
   // Shoot
   shootChoice: 'shoot', photoId: 'shoot', shootDetails: 'shoot',
   // Collection (the old Series tab)
-  photoCollections: 'collection', collectionEditor: 'collection', storyEditor: 'collection', featureNote: 'collection',
+  photoCollections: 'collection', collectionEditor: 'collection', storyEditor: 'story', featureNote: 'story',
+  // 0.10: the Living Story Tree
+  intention: 'story', needs: 'story', stage: 'story', storySources: 'story', storyPosition: 'story',
+  headline: 'text', storySummary: 'text', narrative: 'text', storyPhotoTexts: 'text', readerNote: 'text',
+  points: 'editorial', pins: 'editorial', editorialRequest: 'editorial',
+  milestoneList: 'milestones',
   // New read-only and history views
   cameraBody: 'camera', lens: 'camera', exposure: 'camera', pixelSize: 'camera', filePath: 'camera', dates: 'camera', variant: 'camera',
   changes: 'history'

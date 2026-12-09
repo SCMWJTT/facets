@@ -845,7 +845,7 @@ export class Api {
   }
   planEditorialRequest(spec: ER.RequestSpec) {
     const p = ER.planRequest(this.need(), spec)
-    return { type: p.type, title: p.title, photos: p.photos.map((x) => x.id), excluded: p.excluded, targets: p.targets, features: p.features, nodes: p.nodes.map((n) => n.id), unconfirmed: p.unconfirmed, marked: p.marked }
+    return { type: p.type, title: p.title, photos: p.photos.map((x) => x.id), excluded: p.excluded, targets: p.targets, features: p.features, nodes: p.nodes.map((n) => n.id), unconfirmed: p.unconfirmed, marked: p.marked, textsFor: p.textsFor, pinned: p.pinned, scopeTarget: p.scopeTarget }
   }
   async createEditorialRequest(spec: ER.RequestSpec) {
     const lib = this.need()

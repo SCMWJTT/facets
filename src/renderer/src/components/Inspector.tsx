@@ -11,7 +11,8 @@ import { Stars, confirm, openMenu } from './ui'
 import { INSPECTORS, tabsFor, toggleTab, moveTab, type InspectorKey, type ModuleKey } from '../inspectors'
 import { openPicker } from './NodePicker'
 import { MapPanel, distanceM } from './MapPanel'
-import { PartEditor, PhotoSeriesTab, SeriesEditor } from './SeriesEditor'
+import { PhotoSeriesTab, SeriesEditor } from './SeriesEditor'
+import { EditorialTab, MilestonesTab, StoryTab, TextTab } from './StoryTabs'
 import * as cmd from '../commands'
 
 function shared<T>(photos: PhotoRow[], get: (p: PhotoRow) => T): { value: T | null; mixed: boolean } {
@@ -40,7 +41,6 @@ export function Inspector({ seriesModule, custom }: { seriesModule?: number | nu
   const photos = useMemo(() => [...selected].map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p), [selected, byId])
   const active = useActiveSeries(photos)
   const seriesId = inModule ? seriesModule : active
-  const storyOn = useStore((st) => inModule && !!editedStory(st)?.part)
 
   const tabs = tabsFor(workspace, chosen)
   const cur = tabs.includes(curByModule[workspace] as InspectorKey) ? (curByModule[workspace] as InspectorKey) : tabs[0]
@@ -69,7 +69,13 @@ export function Inspector({ seriesModule, custom }: { seriesModule?: number | nu
   )
   const body = (): React.ReactNode => {
     if (custom && cur in custom) return custom[cur]
-    if (cur === 'collection') return inModule ? <SeriesFocusTab seriesId={seriesId} /> : photos.length || seriesId !== null ? <PhotoSeriesTab photos={photos} seriesId={seriesId} /> : null
+    // 0.10: in the Collections module the Collection tab edits the Collection; the Story, Text, Editorial and
+    // Milestones tabs work on the Story in focus (or the Collection).
+    if (cur === 'collection') return inModule ? (seriesId !== null ? <SeriesEditor key={seriesId} id={seriesId} noMembers /> : <div className="muted">Choose a Collection on the left.</div>) : photos.length || seriesId !== null ? <PhotoSeriesTab photos={photos} seriesId={seriesId} /> : null
+    if (cur === 'story') return <StoryTab seriesId={seriesId} />
+    if (cur === 'text') return <TextTab seriesId={seriesId} />
+    if (cur === 'editorial') return <EditorialTab seriesId={seriesId} />
+    if (cur === 'milestones') return <MilestonesTab seriesId={seriesId} />
     if (cur === 'keyword' || cur === 'publishItem' || cur === 'idRecord') return <div className="muted">This Inspector works in its own module ({cur === 'keyword' ? 'Hierarchies' : cur === 'publishItem' ? 'Publish' : 'Registry'}).</div>
     if (!photos.length) return null
     switch (cur) {
@@ -90,7 +96,7 @@ export function Inspector({ seriesModule, custom }: { seriesModule?: number | nu
     <>
       <div className="insp-tabs small">
         {tabs.map((k) => (
-          <button key={k} className={cur === k ? 'on' : ''} onClick={() => choose(k)} onContextMenu={(e) => { choose(k); tabMenu(e) }}>{k === 'collection' && storyOn ? 'Story' : INSPECTORS.find((i) => i.key === k)?.label}</button>
+          <button key={k} className={cur === k ? 'on' : ''} onClick={() => choose(k)} onContextMenu={(e) => { choose(k); tabMenu(e) }}>{INSPECTORS.find((i) => i.key === k)?.label}</button>
         ))}
         <button className="iconbtn small" title="Show or hide Inspectors in this module" onClick={tabMenu}><Icon name="plus" size={12} /></button>
         <span className="grow" />
@@ -142,12 +148,6 @@ function ModuleTarget() {
   return <>{story ? 'Editing the Story in focus' : 'Editing the whole Collection'}</>
 }
 
-function SeriesFocusTab({ seriesId }: { seriesId: number | null }) {
-  const s = useStore((st) => st.series.find((x) => x.id === seriesId))
-  const part = useStore((st) => editedStory(st)?.part)
-  if (!s) return <div className="muted">Choose a Collection on the left.</div>
-  return part ? <PartEditor key={part.id} s={s} part={part} /> : <SeriesEditor key={s.id} id={s.id} noMembers />
-}
 
 /** Which Series the Series tab edits: the one chosen last if the selection is in it, otherwise the selection's first Series,
  *  otherwise the Series being shown. It does not change when you click photos inside the same Series. */
@@ -463,6 +463,7 @@ function ForWriters({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
           <button className="btn small ghost" onClick={() => setIdentity([...one.identity, { name: '', status: 'confirmed', node: null, note: '', box: null }])}><Icon name="plus" size={13} />Add a subject</button>
         </div>
       )}
+      {!one && photos.length > 1 && <SharedIdentities photos={photos} />}
       {paths.length > 0 && (
         <div className="kw-paths">
           <div className="label">Keyword paths in the text <span className="hint">click to add as keywords</span></div>
@@ -471,6 +472,49 @@ function ForWriters({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * "What's in it" for several photos (0.10, spec §3.3): the entries they have, "on 4 of 10" for those only some have;
+ * add one entry to all selected (name, status, optional Subject keyword path) or remove one from all.
+ */
+function SharedIdentities({ photos }: { photos: PhotoRow[] }) {
+  const [name, setName] = useState('')
+  const [status, setStatus] = useState<Identity['status']>('confirmed')
+  const [kw, setKw] = useState('')
+  const ids = photos.map((p) => p.id)
+  const counts = new Map<string, { name: string; n: number; confirmed: number }>()
+  for (const p of photos) for (const x of p.identity) {
+    if (!x.name.trim()) continue
+    const k = x.name.trim().toLowerCase()
+    const c = counts.get(k) ?? { name: x.name.trim(), n: 0, confirmed: 0 }
+    c.n++
+    if (x.status === 'confirmed') c.confirmed++
+    counts.set(k, c)
+  }
+  const none = photos.filter((p) => !p.identity.some((x) => x.status === 'confirmed')).length
+  const add = (): void => { if (name.trim()) { void act('addIdentityToAll', ids, { name: name.trim(), status, keyword: kw.trim() || undefined }); setName(''); setKw('') } }
+  return (
+    <div>
+      <div className="label">What's in them <span className="hint">{photos.length} photos selected{none ? ` · ${none} without a confirmed identity` : ''}</span></div>
+      {[...counts.values()].sort((a, b) => b.n - a.n).map((c) => (
+        <div key={c.name} className="ident-row">
+          <span className="grow">{c.name}</span>
+          <span className="muted" style={{ fontSize: 12 }}>{c.n === photos.length ? 'on all' : `on ${c.n} of ${photos.length}`}{c.confirmed < c.n ? ` (${c.confirmed} confirmed)` : ''}</span>
+          {c.n < photos.length || c.confirmed < c.n ? <button className="linkbtn" title="Add it (confirmed) to every selected photo" onClick={() => void act('addIdentityToAll', ids, { name: c.name, status: 'confirmed' })}>Add to all</button> : null}
+          <button className="iconbtn small" title="Remove it from every selected photo" onClick={() => void act('removeIdentityFromAll', ids, c.name)}><Icon name="x" size={12} /></button>
+        </div>
+      ))}
+      <div className="row" style={{ gap: 6, marginTop: 4 }}>
+        <input className="field grow" placeholder="e.g. Trinidad Motmot" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <select className="field" style={{ width: 100 }} value={status} onChange={(e) => setStatus(e.target.value as Identity['status'])}><option value="confirmed">Confirmed</option><option value="probable">Probable</option><option value="unknown">Unknown</option></select>
+      </div>
+      <div className="row" style={{ gap: 6, marginTop: 4 }}>
+        <input className="field grow" placeholder="Subject keyword too (optional), e.g. Birds > Motmots > Trinidad Motmot" value={kw} onChange={(e) => setKw(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <button className="btn small" disabled={!name.trim()} onClick={add}>Add to all selected</button>
+      </div>
     </div>
   )
 }

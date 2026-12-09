@@ -10,6 +10,7 @@ import { fmtCaptured, notInPart, partPath, partPhotos, partsOfPhoto, pathLabel, 
 import { Icon, facetColor, treeIcon } from './Icon'
 import { openPicker } from './NodePicker'
 import { Commit } from './Inspector'
+import { CollectionGrowth } from './StoryTabs'
 import { confirm, openMenuAt, type MenuItem } from './ui'
 import * as cmd from '../commands'
 import { SHORT_MAX, seriesLabel, seriesNumber } from '@shared/shortname'
@@ -24,9 +25,11 @@ export function SeriesEditor({ id, compact = false, noMembers = false }: { id: n
     <div className="series-editor col">
       <Header s={s} />
       <Primary s={s} ctx={ctx} />
-      <Commit label={`Summary ${s.summary.length > 240 ? `(${s.summary.length} of 240 — consider trimming)` : `(${s.summary.length} of 240)`}`} value={s.summary} multiline rows={3}
+      {noMembers && <CollectionGrowth s={s} />}
+      <div className="label" style={{ marginTop: 4 }}><b>Scope</b> <span className="hint">what the Collection covers now; rewrite it as the Collection grows</span></div>
+      <Commit label={`Scope summary ${s.summary.length > 240 ? `(${s.summary.length} of 240 — consider trimming)` : `(${s.summary.length} of 240)`}`} value={s.summary} multiline rows={3}
         onCommit={(v) => void act('updateSeries', s.id, { summary: v })} />
-      <Commit label="Narrative (paragraphs; *italic*, **bold**, # headings, links)" value={s.narrative} multiline rows={compact ? 6 : 10}
+      <Commit label="Scope narrative (paragraphs; *italic*, **bold**, ## headings, links)" value={s.narrative} multiline rows={compact ? 6 : 10}
         onCommit={(v) => void act('updateSeries', s.id, { narrative: v })} />
       {!noMembers && <Members s={s} members={members} ctx={ctx} />}
       {noMembers && <MemberOrder s={s} />}
@@ -43,7 +46,7 @@ export function SeriesEditor({ id, compact = false, noMembers = false }: { id: n
           <div className="hname">For writers <span className="meta">private: sent in editorial requests</span><span className="grow" />
             <button className="btn small" onClick={() => useStore.getState().openDialog('editorialRequest', { type: 'series', seriesId: s.id })}><Icon name="quill" size={13} />Editorial request…</button>
           </div>
-          <Commit label="Brief for the whole Collection" value={s.brief} multiline rows={3} onCommit={(v) => void act('updateSeries', s.id, { brief: v })} />
+          <Commit label="Points for the writer about the whole Collection" value={s.brief} multiline rows={3} onCommit={(v) => void act('updateSeries', s.id, { brief: v })} />
         </div>
       )}
       <Readiness s={s} ctx={ctx} />
@@ -333,20 +336,11 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
           </div>
         </div>
       </div>
-      <Commit label={`Summary (one or two sentences${part.summary.length ? `, ${part.summary.length} characters` : ''})`} value={part.summary} multiline rows={2}
-        onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { summary: v })} />
-      <Commit label="Narrative (paragraphs; *italic*, **bold**, # headings, links)" value={part.writeup} multiline rows={10}
-        onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { writeup: v })} />
+      <div className="muted" style={{ fontSize: 12 }}>Headline, summary, narrative and the Story's photo texts: <button className="linkbtn" onClick={() => useStore.getState().openInspector('text')}>Text tab</button> · Points and pins for writers: <button className="linkbtn" onClick={() => useStore.getState().openInspector('editorial')}>Editorial tab</button></div>
       <Commit label="Date label (optional, e.g. March 2016)" value={part.dateLabel} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { dateLabel: v })} />
       <StoryFacets s={s} part={part} pickPrimary={pickPrimary} prim={prim} />
       <Commit label="Notes (private, never published)" value={part.notes} multiline rows={2} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { notes: v })} />
-      <div className="hsec for-writers">
-        <div className="hname">For writers <span className="meta">private: sent in editorial requests</span><span className="grow" />
-          <button className="btn small" onClick={() => useStore.getState().openDialog('editorialRequest', { type: 'story', seriesId: s.id, partId: part.id })}><Icon name="quill" size={13} />Editorial request…</button>
-        </div>
-        <Commit label="Brief (the story, facts, what to stress)" value={part.brief} multiline rows={3} onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { brief: v })} />
-        <div className="muted" style={{ fontSize: 12 }}>{part.keyPhotos.length ? `${part.keyPhotos.length} key photo${part.keyPhotos.length === 1 ? '' : 's'}` : 'No key photos'}: right-click photos in the grid › Role in this Story.</div>
-      </div>
+      <div className="muted" style={{ fontSize: 12 }}>{part.keyPhotos.length ? `${part.keyPhotos.length} key photo${part.keyPhotos.length === 1 ? '' : 's'} (published; featured by the website)` : 'No key photos'}: right-click photos › Role in this Story, or let a closing request make the pinned photos Key.</div>
       <div className="hsec">
         <div className="hname">Feature Story <span className="meta">a long article with its own page; its photos can come from other Collections (they are added to this one)</span></div>
         <label className="check"><input type="checkbox" checked={part.kind === 'feature'} onChange={(e) => void act('updateSeriesPart', s.id, part.id, { kind: e.target.checked ? 'feature' : 'part' })} />This Story is a Feature Story</label>
@@ -364,9 +358,8 @@ export function PartEditor({ s, part }: { s: Series; part: SeriesPart }) {
 
 /** A new Part (at the top of its level), named straight away in the Structure. */
 export async function newPart(s: Series, parentId: number | null): Promise<void> {
-  const r = await act('createSeriesPart', s.id, parentId, 'New Story')
-  const id = r?.data as number | undefined
-  if (id) useStore.getState().set({ partFocus: id, partRename: id })
+  // 0.10: a small window asks what it is about, why it exists and who it is for (spec §8.2).
+  useStore.getState().openDialog('newStory', { seriesId: s.id, parentId })
 }
 
 export async function deletePart(s: Series, part: SeriesPart): Promise<void> {

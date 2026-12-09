@@ -1,0 +1,57 @@
+// Makes the screenshot library (only when FACETS_MAKE_SHOT is set): the owner's Birds sample, with the Mot Mot Story
+// part way through the 0.10 workflow (intention, points, pins, identities, a request answered and waiting for review).
+import fs from 'fs'
+import path from 'path'
+import { describe, expect, it } from 'vitest'
+import { Library } from '../src/main/db/library'
+import * as C from '../src/main/services/catalog'
+import * as S from '../src/main/services/series'
+import * as ST from '../src/main/services/story'
+import * as ER from '../src/main/services/editorial/request'
+import * as EV from '../src/main/services/editorial/response'
+import { addSamplePhotos, buildBirdsCollection } from './birds'
+
+const OUT = process.env.FACETS_MAKE_SHOT
+
+describe.skipIf(!OUT)('screenshot library', () => {
+  it('makes it', async () => {
+    const dir = path.join(OUT!, 'Birds.facetslib')
+    fs.rmSync(OUT!, { recursive: true, force: true })
+    fs.mkdirSync(OUT!, { recursive: true })
+    const lib = Library.create(dir)
+    C.ensureDefaultTrees(lib)
+    const ids = addSamplePhotos(lib)
+    const { sid, stories } = buildBirdsCollection(lib, ids)
+    const act = <T>(fn: (tx: import('../src/main/db/library').Tx) => T): T => lib.action('shot', fn).value
+    const mot = stories.get('Mot Mot')!
+    const m = S.readSeriesFull(lib, [sid])[0].parts.find((p) => p.id === mot)!
+    act((tx) => {
+      ST.updateStory(tx, lib, mot, { intention: 'This Story shows the motmot of Tobago, a forest bird visitors rarely see.', points: 'It lives in the forest of the Main Ridge.\nThe tail rackets are made by the bird itself.' })
+      ST.setPins(tx, lib, mot, m.members.slice(0, 3), true)
+      ST.setPinNote(tx, lib, mot, m.members[0], 'The crown in good light')
+      ST.addNeed(tx, lib, mot, 'A frame of the bird in flight', 'imagery')
+      ST.identifyStory(tx, lib, mot, true, { name: 'Trinidad Motmot', status: 'confirmed', keyword: 'Birds > Motmots > Trinidad Motmot' })
+      ST.identifyStory(tx, lib, stories.get('Scarlet Ibis')!, true, { name: 'Scarlet Ibis', status: 'confirmed' })
+      S.updateSeries(tx, lib, sid, { origin: 'Started in 2012 to gather the birds of Trinidad and Tobago from many trips.' })
+    })
+    lib.db.prepare("UPDATE settings SET value = ? WHERE key = 'editorialFolder'").run(path.join(OUT!, 'Editorial'))
+    const root = path.join(OUT!, 'Editorial')
+    const w = await ER.writeRequest(lib, { type: 'story', seriesId: sid, partId: mot, fields: ER.DEFAULT_FIELDS.story, brief: '', longEdge: 1024, quality: 60, vocab: 'related', marked: false, sheets: false }, root, { version: '0.10.0', owner: { name: 'Wilmark', creator: 'Wilmark', copyright: '©' }, library: 'Birds' })
+    const rq = JSON.parse(fs.readFileSync(path.join(w.folder, 'request.json'), 'utf8'))
+    const t = rq.collection.stories.find((x: { target?: boolean }) => x.target)
+    const answer = {
+      format: 'facets-editorial-response/1', standard: '1.3', requestId: rq.requestId, perspective: 'general', writer: { name: 'Claude', kind: 'ai', model: 'claude-opus-5-5' },
+      stories: [{ collection: rq.collection.id, story: t.id, headline: 'The motmot of the Main Ridge', summary: 'The Trinidad Motmot keeps to the shaded forest of Tobago\'s Main Ridge, where it sits still on open perches.',
+        writeup: `## A forest bird\n\nThe *Motmot on a Vine* (${t.pins[0].ref}) shows the turquoise crown in good light.\n\n## The tail\n\nThe two rackets at the end of its tail form as the bird preens away the barbs [VERIFY: confirm from a field guide].`,
+        photos: t.pins.map((p: { ref: string }, i: number) => ({ ref: p.ref, title: ['Motmot on a Vine', 'Long Tail Hanging', 'Two Motmots'][i], caption: ['A Trinidad Motmot on a slanting vine, its crown catching the light.', 'The same perch turned upright, so the whole racket-tipped tail fits.', 'A pair, one bird perched above the other in a tangle of branches.'][i] })),
+        needs: [{ text: 'A frame of the bird in flight', kind: 'imagery' }, { text: 'The local name used in Tobago', kind: 'context' }], sources: ['s1'] }],
+      photos: t.members.map((r: string) => ({ ref: r, alt: 'A Trinidad Motmot perched in the forest.' })),
+      sources: [{ id: 's1', text: 'IOC World Bird List', url: 'https://www.worldbirdnames.org' }]
+    }
+    fs.writeFileSync(path.join(w.folder, 'response', 'response.json'), JSON.stringify(answer, null, 2))
+    const { resp, dir: rdir, notes } = EV.loadResponse(w.folder)
+    EV.importResponse(lib, w.row, resp, { dir: rdir, notes })
+    lib.close()
+    expect(fs.existsSync(path.join(dir, 'library.sqlite'))).toBe(true)
+  }, 120000)
+})

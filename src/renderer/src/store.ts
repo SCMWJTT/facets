@@ -148,7 +148,7 @@ const DEFAULT_PREFS: UiPrefs = {
   hierW: [380, 340],
   hierLeft: ['facets'],
   hierDetailW: 380,
-  prefsVer: 7
+  prefsVer: 8
 }
 
 function loadPrefs(): UiPrefs {
@@ -168,10 +168,15 @@ function loadPrefs(): UiPrefs {
       // 0.9: one footer and icon list for the whole app becomes the Library profile; other places get their own.
       ui.tiles = { ...DEFAULT_PROFILES, library: profileFromOld(stored.footer, stored.icons, stored.thumbSize) }
     }
+    if ((stored.prefsVer ?? 0) < 8 && ui.inspTabs?.series?.length) {
+      // 0.10: the Collections module gains the Story, Text, Editorial and Milestones tabs (all kept, the owner hides what he wants).
+      const cur = ui.inspTabs.series
+      ui.inspTabs = { ...ui.inspTabs, series: [...cur.slice(0, 1), ...['story', 'text', 'editorial', 'milestones'].filter((k) => !cur.includes(k)), ...cur.slice(1)] }
+    }
     const t = (ui.tiles ?? {}) as Partial<Record<Place, Profile>>
     ui.tiles = { library: cleanProfile(t.library, DEFAULT_PROFILES.library), collections: cleanProfile(t.collections, DEFAULT_PROFILES.collections), strip: cleanProfile(t.strip, DEFAULT_PROFILES.strip), map: cleanProfile(t.map, DEFAULT_PROFILES.map) }
     ui.thumbSize = ui.tiles.library.size
-    ui.prefsVer = 7
+    ui.prefsVer = 8
     return ui
   } catch {
     return DEFAULT_PREFS

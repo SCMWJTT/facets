@@ -18,6 +18,7 @@ import * as D2 from './Dialogs2'
 import { PastePreviewDialog } from './EditTable'
 import { SitesPage, SiteGuideDialog } from './Websites'
 import { DeliveryCheckDialog } from './Publish'
+import { IdentifyStoryDialog, NewStoryDialog } from './StoryTabs'
 
 export function Dialogs() {
   const d = useStore((s) => s.dialog)
@@ -44,6 +45,8 @@ export function Dialogs() {
     case 'upgrade09': return <Upgrade09Dialog close={close} />
     case 'workflow': return <WorkflowDialog close={close} />
     case 'paste': return <PasteDialog close={close} />
+    case 'identifyStory': return <IdentifyStoryDialog close={close} props={d.props ?? {}} />
+    case 'newStory': return <NewStoryDialog close={close} props={d.props ?? {}} />
     case 'shortcuts': return <ShortcutsDialog close={close} />
     case 'editorialRequest': return <EditorialRequestDialog close={close} props={d.props ?? {}} />
     case 'marks': return <MarksDialog close={close} id={d.props!.id as number} index={(d.props!.index as number) ?? 0} />
@@ -396,6 +399,14 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
               <div><div className="label">Words to avoid (commas between)</div><input className="field" value={hs.avoid} onChange={(e) => upHs({ avoid: e.target.value })} /></div>
               <div><div className="label">Preferred lengths (empty = the standard's)</div><input className="field" value={hs.lengths} placeholder="e.g. captions under 160 characters; Story write-ups about 300 words" onChange={(e) => upHs({ lengths: e.target.value })} /></div>
               <div><div className="label">An example paragraph in your voice (optional)</div><textarea className="field" rows={4} value={hs.example} onChange={(e) => upHs({ example: e.target.value })} /></div>
+            </div>
+            <GeneralPerspective />
+            <div className="hsec">
+              <div className="hname">Approach notes per Facet <span className="meta">your own notes for Stories whose Primary Facet is in it; they go with the request and win over the built-in Editorial Approach Guide</span></div>
+              {(['subject', 'activity', 'event', 'people', 'theme', 'place'] as const).map((k) => (
+                <div key={k}><div className="label">{k[0].toUpperCase() + k.slice(1)}</div>
+                  <textarea className="field" rows={2} value={hs.approach?.[k] ?? ''} placeholder={k === 'subject' ? 'e.g. Give the IOC English name the first time, with the local name in brackets.' : ''} onChange={(e) => upHs({ approach: { ...(hs.approach ?? {}), [k]: e.target.value } })} /></div>
+              ))}
             </div>
           </>
         )
@@ -759,5 +770,26 @@ function Upgrade09Dialog({ close }: { close: () => void }) {
         <div className="muted">This list also stays under Publish › Warnings.</div>
       </div>
     </Dialog>
+  )
+}
+
+/** Settings › Editorial › the General Perspective (0.10): who the Stories are told for, unless a Story says otherwise. */
+function GeneralPerspective() {
+  const [p, setP] = useState<{ reader: string; purpose: string; voice: string; takeaway: string; whatNext: string } | null>(null)
+  useEffect(() => { void call<typeof p>('perspective').then(setP) }, [])
+  if (!p) return null
+  const save = (k: keyof NonNullable<typeof p>, v: string): void => { setP({ ...p, [k]: v }); void call('savePerspective', { [k]: v }) }
+  const field = (k: keyof NonNullable<typeof p>, label: string, ph: string) => (
+    <div><div className="label">{label}</div><input className="field" defaultValue={p[k]} placeholder={ph} onBlur={(e) => { if (e.target.value !== p[k]) save(k, e.target.value) }} /></div>
+  )
+  return (
+    <div className="hsec">
+      <div className="hname">Who your Stories are for <span className="meta">the "General" Perspective, sent with every request; a Story can add its own reader in its Text tab</span></div>
+      {field('reader', 'Reader', 'e.g. Visitors and nature lovers who know little about Trinidad and Tobago')}
+      {field('purpose', 'Purpose', 'e.g. Show what is there and why it matters')}
+      {field('takeaway', 'What the reader leaves with', 'knowledge, appreciation, understanding, an experience, a discovery, a connection')}
+      {field('whatNext', 'What next for the reader', 'e.g. Visit; follow the Album; read the next Story')}
+      {field('voice', 'Voice (beyond the house style)', 'optional')}
+    </div>
   )
 }
