@@ -227,7 +227,7 @@ const NO_POSITION = new Set(['hidden', 'not_retained', 'unknown', 'missing_gps',
 export function photoBlock(p: PhotoRow, fileExists: (f: string) => boolean = () => true): string | null {
   if (p.privacy === 'private') return 'The photo is Private'
   if (p.privacy === 'internal') return 'The photo is Internal'
-  if (!p.publicId) return 'No Photo ID yet'
+  if (!p.publicId) return 'No Photo ID yet (put it in a Shoot, then Organise › Assign Photo IDs)'
   if (p.fileOffline || !fileExists(p.filePath)) return 'The file is missing (drive not connected?)'
   if ([p.title, p.caption, p.alt].some(hasVerify)) return 'Its text still has a [VERIFY] marker'
   return null
@@ -402,7 +402,12 @@ function storyBlock(lib: Library, s: Series, p: SeriesPart, ok: Set<number>, art
     }
   }
   const branch = storyBranch(s, p.id).filter((id) => ok.has(id))
-  if (!branch.length) return 'None of its photos can be published'
+  if (!branch.length) {
+    const all = storyBranch(s, p.id).map((id) => byId.get(id)).filter((x): x is PhotoRow => !!x)
+    const noId = all.filter((x) => !x.publicId).length
+    if (noId && noId === all.length) return `None of its ${all.length} photos has a Photo ID yet. In the Library, select them, Organise › New Shoot from Selection (if they have no Shoot), then Organise › Assign Photo IDs`
+    return 'None of its photos can be published (see the photos in Blocked for why)'
+  }
   if (p.coverPhotoId === null) return 'It has no cover (choose one of its photos as Cover)'
   if (!branch.includes(p.coverPhotoId)) return 'Its cover cannot be published (Private, missing or not in the Story)'
   return null
@@ -505,6 +510,12 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   const okPhoto = new Map(c.photos.map((p) => [p.id, p]))
   const pid = (id: number): string | null => okPhoto.get(id)?.publicId ?? null
   const includedTrees = c.trees.filter((t) => c.included.has(t.id)).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+  // 0.10.1: a writer may cite a photo by its raw name; if the photo had no Photo ID when the text was imported, the raw
+  // name is still in the text. At publish every raw name of a photo with a Photo ID becomes that Photo ID.
+  const toPub = new Map<string, string>()
+  const norm = (k: string): string => { const t = k.toLowerCase().replace(/\.jpe?g$/, ''); const m = /^(\d{8})-\1-(.+)$/.exec(t); return m ? `${m[1]}-${m[2]}` : t }
+  for (const r of lib.db.prepare('SELECT raw_key, public_id FROM photos WHERE public_id IS NOT NULL AND retired = 0').all() as { raw_key: string; public_id: string }[]) toPub.set(norm(r.raw_key), r.public_id)
+  const pub = (t: string): string => (t ? t.replace(/\b\d{8}-(?:\d{8}-)?[A-Za-z0-9]{4}\d{4}(?:\.jpe?g)?\b/g, (m0) => toPub.get(norm(m0)) ?? m0) : t)
 
   // Previous names and slugs.
   const hist = (kind: string): Map<number, string[]> => {
@@ -556,7 +567,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       roles,
       published: true,
       package: c.articles.has(part.id),
-      summary: part.summary
+      summary: pub(part.summary)
     })
     for (const id of photos) photoFeatures.set(id, [...(photoFeatures.get(id) ?? []), f.slug])
   }
@@ -684,8 +695,8 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
         id: `p${part.no}`,
         parent: parent ? `p${parent.no}` : null,
         name: part.name,
-        summary: part.summary,
-        writeup: part.writeup,
+        summary: pub(part.summary),
+        writeup: pub(part.writeup),
         order: part.order,
         depth: part.depth,
         primary,
@@ -710,7 +721,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
         dates: dates(all),
         headline: part.headline,
         perspective: 'general',
-        texts: Object.fromEntries(all.filter((id) => part.texts[id]).map((id) => [pid(id)!, { title: part.texts[id].title, caption: part.texts[id].caption }])),
+        texts: Object.fromEntries(all.filter((id) => part.texts[id]).map((id) => [pid(id)!, { title: part.texts[id].title, caption: pub(part.texts[id].caption) }])),
         sources: part.sources,
         updates: updateNotes(lib, part.id)
       })
@@ -733,8 +744,8 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       previousSlugs: (prevSlugs.get(s.id) ?? []).filter((x) => x !== s.slug),
       address: `/collections/${s.slug || slugify(s.title)}/`,
       title: s.title,
-      summary: s.summary,
-      narrative: s.narrative,
+      summary: pub(s.summary),
+      narrative: pub(s.narrative),
       primary: c.nodes.get(s.primaryNodeId!)!.publicId,
       secondary: s.secondary.filter((id) => pubSeriesNode(s.id, id)).map((id) => c.nodes.get(id)!.publicId),
       supporting: s.supporting.filter((id) => pubSeriesNode(s.id, id)).map((id) => c.nodes.get(id)!.publicId),

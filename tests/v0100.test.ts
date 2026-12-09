@@ -324,6 +324,31 @@ describe('Acceptance test material (spec §12)', () => {
   })
 })
 
+describe('0.10.1: raw names left in text become Photo IDs at publish', () => {
+  it('a narrative imported before its photo had a Photo ID still publishes with the Photo ID, and the Story tab reason says how to fix a missing ID', () => {
+    const { lib, sid, stories } = birds('v01001')
+    const sId = act(lib, (tx) => W.createSite(tx, lib, 'Fotografia', { config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo', imageStore: 'repository' } as never }))
+    const mot = stories.get('Mot Mot')!
+    const m = story(lib, sid, mot)
+    const raw = C.readPhotos(lib, [m.members[0]])[0]
+    act(lib, (tx) => {
+      W.tickSeries(tx, lib, sId, [sid], true)
+      S.setStoryPublished(tx, lib, sid, [mot], true)
+      S.updatePart(tx, lib, sid, mot, { writeup: `The *Motmot on a Vine* (${raw.rawKey}.jpg) shows the crown.` })
+      ST.setStoryPhotoTexts(tx, lib, mot, [{ photoId: m.members[1], caption: `As in ${raw.rawKey}.` }])
+      S.updateSeries(tx, lib, sid, { coverPhotoId: m.members[0] })
+    })
+    const site = W.readSites(lib).find((x) => x.id === sId)!
+    const rec = buildRecords(lib, selectContent(lib, site), new Map()).series[0].parts.find((p) => p.name === 'Mot Mot')!
+    expect(rec.writeup).toBe(`The *Motmot on a Vine* (${raw.publicId}) shows the crown.`)
+    expect(JSON.stringify(rec)).not.toContain(raw.rawKey)
+    // Without Photo IDs the Story is held back with a reason that says what to do.
+    lib.db.prepare('UPDATE photos SET public_id = NULL WHERE id IN (' + m.members.join(',') + ')').run()
+    const c = selectContent(lib, site)
+    expect(c.blockedSeries.find((b) => b.storyId === mot)?.reason).toMatch(/has a Photo ID yet.*Assign Photo IDs/)
+  })
+})
+
 describe("The owner's workflow end to end (spec §1, §12) on Birds of Trinidad and Tobago", () => {
   it('Stories › intention and points › pins › identities › request › AI answer in the folder › Answer ready › import, review, accept › close (Key, clear, milestone) › publish', async () => {
     const { lib, dir, sid, stories } = birds('v0100e2e')

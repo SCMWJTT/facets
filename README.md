@@ -120,6 +120,12 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.10.1: clearer publish blocks
+
+- A Story whose photos have **no Photo ID** now says so on its Story tab (with **Select them**) and in Publish › Blocked, with what to do: put them in a Shoot (Organise › New Shoot from Selection), then Organise › Assign Photo IDs.
+- The publish headline says when a Collection or Story is held back ("see Blocked").
+- Raw file names left in a Story's text (imported before its photos had Photo IDs) become the Photo IDs when you publish.
+
 ## Version 0.10.0: the Living Story Tree, and the editorial workflow end to end
 
 Built from [docs/Facets_0.10_Spec.md](docs/Facets_0.10_Spec.md) in one build. Library format 8 (your library is backed up and upgraded the first time; nothing is lost).

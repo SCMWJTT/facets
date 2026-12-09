@@ -177,7 +177,9 @@ export class Publisher {
       counts.changedSeries && `${plural(counts.changedSeries, 'Collection', 'Collections')} changed`,
       (counts.removedPhotos || counts.removedSeries) && `${counts.removedPhotos + counts.removedSeries} to remove`
     ].filter(Boolean)
-    const summary = `${parts.length ? parts.join(', ') : 'No changes'}; ${plural(counts.photos, 'photo')}, ${plural(counts.series, 'Collection', 'Collections')} and ${plural(counts.albums, 'Album')} in all${p.warnings.length ? `; ${plural(p.warnings.length, 'warning')}` : ''}.`
+    // 0.10.1: say plainly when something you published is held back, so the first place to look is the Blocked tab.
+    const held = p.content.blockedSeries.length
+    const summary = `${parts.length ? parts.join(', ') : 'No changes'}; ${plural(counts.photos, 'photo')}, ${plural(counts.series, 'Collection', 'Collections')} and ${plural(counts.albums, 'Album')} in all${held ? `; ${held} Collection${held === 1 ? '' : 's'} or Stor${held === 1 ? 'y' : 'ies'} held back (see Blocked)` : ''}${p.warnings.length ? `; ${plural(p.warnings.length, 'warning')}` : ''}.`
     return {
       siteId: site.id,
       publishId: p.publishId,

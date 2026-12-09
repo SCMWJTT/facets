@@ -63,6 +63,7 @@ export function StoryTab({ seriesId }: { seriesId: number | null }) {
   return (
     <div className="series-editor col" key={part.id}>
       <Head s={s} part={part} />
+      <NoPhotoIds s={s} part={part} />
       {part.reviewChanges > 0 && (
         <div className="ed-note warn"><Icon name="alert" size={12} /> {part.reviewChanges} change{part.reviewChanges === 1 ? '' : 's'} below since its narrative was written (child Stories added, renamed, moved or rewritten).
           <button className="linkbtn" onClick={() => useStore.getState().openDialog('editorialRequest', { type: 'scope', seriesId: s.id, partId: part.id })}>Ask a writer…</button></div>
@@ -451,5 +452,16 @@ export function NewStoryDialog({ close, props }: { close: () => void; props: Rec
           : <div className="muted" style={{ fontSize: 12 }}>No photos selected: it starts as a <b>Seed</b> (an idea). Add photos when you have them; its Needs can say what is wanted.</div>}
       </div>
     </Dialog>
+  )
+}
+
+/** 0.10.1: photos without a Photo ID never publish; say so where the Story is edited, with the way to fix it. */
+function NoPhotoIds({ s, part }: { s: Series; part: SeriesPart }) {
+  const byId = useStore((st) => st.byId)
+  const ids = partPhotos(s, part.id, true).filter((id) => { const p = byId.get(id); return p && !p.publicId })
+  if (!ids.length) return null
+  return (
+    <div className="ed-note warn"><Icon name="alert" size={12} /> {ids.length} of its photos {ids.length === 1 ? 'has' : 'have'} no Photo ID, so {ids.length === 1 ? 'it' : 'they'} cannot publish.
+      <button className="linkbtn" onClick={() => useStore.getState().select(ids, ids[0])}>Select them</button>, then Organise › New Shoot from Selection (if they have no Shoot) and Organise › Assign Photo IDs.</div>
   )
 }

@@ -589,7 +589,7 @@ export interface SiteState {
 export function publishBlock(p: PhotoRow): string | null {
   if (p.privacy === 'private') return 'The photo is Private'
   if (p.privacy === 'internal') return 'The photo is Internal'
-  if (!p.publicId) return 'No Photo ID yet'
+  if (!p.publicId) return 'No Photo ID yet (Shoot, then Assign Photo IDs)'
   if (p.fileOffline) return 'The file is offline'
   return null
 }
