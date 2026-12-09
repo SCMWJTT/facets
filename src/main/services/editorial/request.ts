@@ -657,12 +657,15 @@ function requestMd(r: RequestJson, plan: Plan, folderName: string): string {
       if (x.headline || x.summary || x.writeup) L.push(`- **Current text:** ${[x.headline && 'headline', x.summary && 'summary', x.writeup && 'narrative'].filter(Boolean).join(', ')} (in \`request.json\`; keep or improve it).`)
       L.push('')
       if (x.target !== false && x.members.length) {
-        L.push('| Photo (ref) | What is in it (status) | Place | Date |', '|---|---|---|---|')
+        L.push('Name a subject in published text **only when it is confirmed**; otherwise describe it and put your suggestion in `identity`. 📌 = pinned.', '')
+        L.push('| Photo (ref) | Mark | Subject | Status | Place | Date |', '|---|---|---|---|---|---|')
         for (const ref of x.members) {
           const p = byRef.get(ref)
           if (!p) continue
-          const id = p.identity.length ? p.identity.map((i) => `${i.name || '(no name)'} (${i.status})`).join('; ') : '(not identified)'
-          L.push(`| ${ref}${x.pins?.some((pn) => pn.ref === ref) ? ' 📌' : ''} | ${id} | ${p.locationPath || ''} | ${(p.captured ?? '').slice(0, 10)} |`)
+          const pin = x.pins?.some((pn) => pn.ref === ref) ? ' 📌' : ''
+          const tail = `${p.locationPath || ''} | ${(p.captured ?? '').slice(0, 10)} |`
+          if (!p.identity.length) L.push(`| ${ref}${pin} | | (not identified) | unknown | ${tail}`)
+          for (const i of p.identity) L.push(`| ${ref}${pin} | ${i.box ? i.mark : ''} | ${i.name || '(no name)'} | ${i.status} | ${tail}`)
         }
         L.push('')
       }

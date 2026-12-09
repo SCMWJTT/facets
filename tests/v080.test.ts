@@ -183,7 +183,7 @@ describe('the editorial exchange', () => {
     expect(p0.identity[1]).toMatchObject({ mark: 2, name: 'gull', status: 'probable' })
     expect(p0.brief).toBe('Diving, frame 3 of 5')
     expect(p0.collections[0].key).toEqual([`p${S.readSeriesFull(lib, [sid])[0].parts[0].no}`])
-    expect(rq.collection.stories[0]).toMatchObject({ name: 'Pelicans', target: true, brief: 'Off Crown Point, near the airport.', key: [ref] })
+    expect(rq.collection.stories[0]).toMatchObject({ name: 'Pelicans', target: true, points: 'Off Crown Point, near the airport.', key: [ref] })
     expect(rq.vocabulary.nodes.some((n: { label: string }) => n.label === 'Brown Pelican')).toBe(true)
     const md = fs.readFileSync(f('REQUEST.md'), 'utf8')
     expect(md).toContain('The pelican story.')

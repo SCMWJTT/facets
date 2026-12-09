@@ -260,9 +260,13 @@ export function importResponse(lib: Library, row: number, resp0: Resp, extra: { 
   const ignored: string[] = []
   const tooLong: string[] = []
   const items: { kind: EdItem['objKind']; id: number; field: string; proposed: string; previous: string | null; extra?: Record<string, unknown> }[] = []
+  // 0.10: a writer cites a photo by its ref (raw name); a raw name must never reach a website (privacy check), so
+  // every ref in the text becomes the photo's Photo ID on import, as in Feature articles.
+  const refPattern = byRef.size ? new RegExp(`\\b(${[...byRef.keys()].filter((k) => /^\d{8}-/.test(k)).sort((x, y) => y.length - x.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?:\\.jpe?g)?\\b`, 'g') : null
+  const publicRefs = (t: string): string => (refPattern ? t.replace(refPattern, (m0, r: string) => byRef.get(r)?.publicId ?? m0) : t)
   const text = (kind: EdItem['objKind'], id: number, field: string, value: unknown, previous: string, where: string): void => {
     if (value === undefined || value === null) return
-    const v = String(value)
+    const v = ['writeup', 'narrative', 'summary', 'description', 'note', 'caption'].includes(field) ? publicRefs(String(value)) : String(value)
     const key = `${levelOf(kind)}.${field}`
     if (!fields.has(key)) { ignored.push(`${where}: ${field} was not asked for`); return }
     if (HTML.test(v)) { ignored.push(`${where}: ${field} holds HTML`); return }
