@@ -5,7 +5,7 @@ import { Library } from '../src/main/db/library'
 import * as C from '../src/main/services/catalog'
 import * as S from '../src/main/services/series'
 import * as W from '../src/main/services/sites'
-import { selectContent } from '../src/main/services/publish/build'
+import { selectContent, makeCleaner, newTally } from '../src/main/services/publish/build'
 import { readJobs, takeJobs, dropJob } from '../src/main/services/publish/jobs'
 import { freshDir } from './helpers'
 import { addSamplePhotos, buildBirdsCollection } from './birds'
@@ -62,5 +62,17 @@ describe('the publish job queue', () => {
     lib.db.prepare("UPDATE series_sites SET state = 'published' WHERE series_id = ? AND site_id = ?").run(sid, site)
     act(lib, (tx) => W.tickSeries(tx, lib, site, [sid], false))
     expect(readJobs(lib, site).find((j) => j.kind === 'remove')!.label).toBe('Birds of Trinidad and Tobago')
+  })
+})
+
+describe('0.10.4: cleaning keeps the layout of a text', () => {
+  it('swapping a name or removing a marker never changes indentation or other spacing', () => {
+    const { lib } = setup('v0104c')
+    const ph = lib.db.prepare('SELECT raw_key, public_id FROM photos WHERE public_id IS NOT NULL LIMIT 1').get() as { raw_key: string; public_id: string }
+    const clean = makeCleaner(lib)
+    const md = `---\ntopics:\n  series: [SER-1]\nsources:\n  - id: s1\n    text: "A  B"\n---\n\nSee ${ph.raw_key} and 20990101-ZZZZ9999 (20990101-ZZZZ9998) here [VERIFY: check].\n\n    code  block\n`
+    const t = newTally()
+    expect(clean(md, t)).toBe(`---\ntopics:\n  series: [SER-1]\nsources:\n  - id: s1\n    text: "A  B"\n---\n\nSee ${ph.public_id} and here.\n\n    code  block\n`)
+    expect([t.swapped, t.removed.length, t.verify.length]).toEqual([1, 2, 1])
   })
 })

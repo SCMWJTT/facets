@@ -240,14 +240,16 @@ export function makeCleaner(lib: Library): (t: string, tally?: CleanTally) => st
   return (t, tally) => {
     if (!t || typeof t !== 'string') return t
     let out = t
-    if (out.includes('[VERIFY')) out = out.replace(/\s?\[VERIFY[^\]]*\]/g, (m0) => { tally?.verify.push(m0.trim().slice(0, 120)); return '' })
+    if (out.includes('[VERIFY')) out = out.replace(/ ?\[VERIFY[^\]]*\]/g, (m0) => { tally?.verify.push(m0.trim().slice(0, 120)); return '' })
     out = out.replace(/\b\d{8}-(?:\d{8}-)?[A-Za-z0-9]{4}\d{4}(?:\.jpe?g)?\b/g, (m0) => {
       const id = toPub.get(norm(m0))
       if (id) { if (tally) tally.swapped++; return id }
       tally?.removed.push(m0)
-      return ''
+      return '\u0000'
     })
-    if (out !== t) out = out.replace(/\(\s*\)/g, '').replace(/ {2,}/g, ' ').replace(/ +([.,;:])/g, '$1')
+    // 0.10.4: tidy only where a name was taken out ("(name)" or " name"). 0.10.3 tidied spaces in the whole text, which
+    // flattened the indentation of a Feature article's front matter and broke the site's build.
+    if (out.includes('\u0000')) out = out.replace(/ ?\(\s*\u0000\s*\)/g, '').replace(/ ?\u0000/g, '')
     return out
   }
 }
