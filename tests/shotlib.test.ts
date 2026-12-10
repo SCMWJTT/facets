@@ -60,6 +60,20 @@ describe.skipIf(!OUT)('screenshot library', () => {
     const c0 = selectContent(lib, W.readSites(lib)[0])
     const row = Number(lib.db.prepare("INSERT INTO publishes (site_id, publish_id, created_at, state, counts, note) VALUES (?, 'P-0001', ?, 'live', ?, 'Mot Mot, first version')").run(site, new Date(Date.now() - 86400000).toISOString(), JSON.stringify({ photos: 6, series: 1, added: 6 })).lastInsertRowid)
     takeJobs(lib, site, row, [], c0.notes)
+    lib.db.prepare("UPDATE publishes SET error = 'Website build failed (Cloudflare Pages: Building). The delivery is in the site''s repository; the live site still shows the previous version. Open the build log for the reason.' WHERE id = ?").run(row)
+    const key = W.readSites(lib)[0].key
+    fs.mkdirSync(path.join(lib.dir, 'exports', 'sites', key, 'logs'), { recursive: true })
+    fs.writeFileSync(path.join(lib.dir, 'exports', 'sites', key, 'logs', 'P-0001.log'), [
+      '==== P-0001 · Fotografia · Facets 0.10.4 · started 2026-12-09T13:43:02.120Z',
+      '2026-12-09T13:43:02.120Z  Publish to Fotografia (SCMWJTT/photo, main; images: r2); note: Mot Mot, first version',
+      '2026-12-09T13:43:03.410Z  Site: read (latest live: none)',
+      '2026-12-09T13:43:09.002Z  Content: 26 photos, 1 Collections, 1 Stories, 0 Feature articles',
+      ...c0.notes.map((n) => `2026-12-09T13:43:09.003Z  NOTE  ${n.text}`),
+      '2026-12-09T13:43:09.100Z  JOB   taken #1 collection "Birds of Trinidad and Tobago" (1 note)',
+      '2026-12-09T13:43:09.100Z  JOB   taken #2 story "Mot Mot · Birds of Trinidad and Tobago"',
+      '2026-12-09T13:43:21.551Z  Commit cc6a99f07e4ae06f4bb6686c7ce89b1b8aa33da1 https://github.com/SCMWJTT/photo/commit/cc6a99f',
+      '2026-12-09T13:44:30.900Z  WEBSITE failed: Website build failed (Cloudflare Pages: Building).'
+    ].join('\n') + '\n')
     const owls = act((tx) => S.createPart(tx, lib, sid, null, 'Owls'))
     act((tx) => S.setStoryPublished(tx, lib, sid, [stories.get('Scarlet Ibis')!, owls], true))
     lib.close()

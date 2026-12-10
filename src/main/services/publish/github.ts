@@ -49,6 +49,19 @@ export class GitHub {
     return (await res.json()) as T
   }
 
+  /** 0.10.4: the site's own commit for a publish ("Publish P-0012: …", made by its receiving job), newest first. */
+  async siteCommitFor(publishId: string): Promise<{ sha: string; url: string } | null> {
+    const r = await this.json<{ sha: string; html_url: string; commit: { message: string } }[]>('GET', `/repos/${this.repo}/commits?sha=${encodeURIComponent(this.branch)}&per_page=30`)
+    const c = r.find((x) => x.commit.message.startsWith(`Publish ${publishId}:`) || x.commit.message.startsWith(`Publish ${publishId} `))
+    return c ? { sha: c.sha, url: c.html_url } : null
+  }
+
+  /** 0.10.4: the checks on a commit (Cloudflare Pages reports its website build here). */
+  async checkRuns(sha: string): Promise<{ name: string; status: string; conclusion: string | null; title: string; url: string }[]> {
+    const r = await this.json<{ check_runs: { name: string; status: string; conclusion: string | null; output?: { title?: string | null }; details_url?: string; html_url?: string }[] }>('GET', `/repos/${this.repo}/commits/${sha}/check-runs`)
+    return r.check_runs.map((c) => ({ name: c.name, status: c.status, conclusion: c.conclusion, title: c.output?.title ?? '', url: c.details_url || c.html_url || '' }))
+  }
+
   /** A file's text from the branch, or null when it does not exist. */
   async readText(file: string): Promise<string | null> {
     const res = await this.req('GET', `/repos/${this.repo}/contents/${encodePath(file)}?ref=${encodeURIComponent(this.branch)}`, undefined, 'application/vnd.github.raw')

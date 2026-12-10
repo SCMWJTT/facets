@@ -1492,3 +1492,16 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .job-log { padding: 6px 12px 9px 18px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; color: var(--text2); }
 .chip.notes { color: var(--warn); }
 .chip.waiting { color: var(--accent); }
+
+/* 0.10.4: logs, jobs in past publishes, selectable text on the Publish page */
+.pub-mod .pub-mid, .pub-mod .insp, .pub-mod .pub-hist, .sel { user-select: text; }
+.pub-mod .job-line, .pub-mod .hist-job { user-select: text; }
+.logbox { margin: 0; max-height: 240px; overflow: auto; background: var(--bg1); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 11px; line-height: 1.45; color: var(--text2); white-space: pre-wrap; word-break: break-word; user-select: text; cursor: text; }
+.logbox.tall { max-height: 520px; }
+.hist-jobs { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding-left: 4px; border-left: 2px solid var(--bg4); }
+.hist-job { font-size: 11.5px; padding: 2px 6px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-job:hover { background: var(--bg2); }
+.hist-job .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--good, #4caf50); }
+.hist-job .dot.notes { background: var(--warn); }
+.hist-job .dot.failed { background: var(--bad, #e05a4f); }
+.hist-job .dot.waiting { background: var(--accent); }

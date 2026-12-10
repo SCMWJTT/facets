@@ -120,6 +120,14 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.10.4: publish logs, website build status, details on the right
+
+- **Fix:** 0.10.3 flattened the spacing of a Feature article when it swapped a camera file name, which broke Fotografia's build (P-0012 and P-0013 reached the site's repository, but the site did not rebuild). Only the spot where a name is taken out is tidied now.
+- **A log for every publish:** `exports\sites\<site>\logs\P-xxxx.log` in the library folder (a publish that stops before it has a number: `stopped-<date>.log`). It lists what was read from the site, the content and changes, every item held and why, every note, the jobs taken, the commit, the site's answer and the website build.
+- **Website build:** after the site receives a publish, Facets waits for the website build (Cloudflare Pages, read from GitHub) and says plainly when it failed. Jobs then show **Site build failed**. Opening Publish checks the latest publish again.
+- Expanding a job shows its notes and its publish's log. Each past publish on the left lists the jobs it took. The right-hand **Details** panel shows the job or publish picked: status, notes, website build (Check again, Open the build page), the log with **Copy** and **Open the logs folder**.
+- Text on the Publish page and in the logs can be selected and copied.
+
 ## Version 0.10.3: the Publish page is a job queue; warn, never block
 
 - Ticking **Publish this Story** (or a Feature Story), or ticking a Collection for a site, adds a **job**. Unticking something already on the site adds a **Remove from site** job; unticking before it went takes the job back. Undo removes a job with its tick.

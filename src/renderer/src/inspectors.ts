@@ -22,7 +22,7 @@ export const INSPECTORS: { key: InspectorKey; label: string; works: string }[] =
   { key: 'history', label: 'History', works: 'photos' },
   { key: 'preview', label: 'Preview', works: 'photos' },
   { key: 'keyword', label: 'Keyword', works: 'the keyword in focus (Hierarchies)' },
-  { key: 'publishItem', label: 'Publish item', works: 'the item picked in Publish' },
+  { key: 'publishItem', label: 'Details', works: 'the job or publish picked in Publish, with its log' },
   { key: 'idRecord', label: 'ID record', works: 'the ID picked in the Registry' }
 ]
 

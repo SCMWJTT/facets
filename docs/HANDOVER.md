@@ -2,11 +2,11 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-**CURRENT RELEASE: 0.10.3 (10 Dec 2026; section 10.13: the Publish job queue, warn never block; library format 9)**. Before it 0.10.1–0.10.2 (sections 10.11–10.12). 0.10.0 (9 Dec 2026), built in ONE build from `docs/Facets_0.10_Spec.md` (the owner asked for one or two stages; Build 1 and Build 2 were merged). See section 10.10.** Library format 8; standards: Editorial Exchange 1.3, Editorial Approach Guide 1.0, Web Content 1.6, Feature 1.2 (note). **NEXT:** the owner's acceptance test of section 12 of the spec on *Birds of Trinidad and Tobago* (identities from `website/editorial/identities.csv`, then the Mot Mot pilot through Claude, then publish), then his notes decide 0.11 (spec §11: more Perspectives, branching, split/merge/promote). The site's small 1.6 update is `docs/10_Site_Update_for_Standard_1.6.md` in `SCMWJTT/photo` (PR #2 there holds the standards copy and samples).
+**CURRENT RELEASE: 0.10.4 (10 Dec 2026; section 10.14: publish logs, website build status, Details panel; fix for flattened Feature text)**. 0.10.3 (section 10.13: the Publish job queue, warn never block; library format 9). Before it 0.10.1–0.10.2 (sections 10.11–10.12). 0.10.0 (9 Dec 2026), built in ONE build from `docs/Facets_0.10_Spec.md` (the owner asked for one or two stages; Build 1 and Build 2 were merged). See section 10.10.** Library format 8; standards: Editorial Exchange 1.3, Editorial Approach Guide 1.0, Web Content 1.6, Feature 1.2 (note). **NEXT:** the owner's acceptance test of section 12 of the spec on *Birds of Trinidad and Tobago* (identities from `website/editorial/identities.csv`, then the Mot Mot pilot through Claude, then publish), then his notes decide 0.11 (spec §11: more Perspectives, branching, split/merge/promote). The site's small 1.6 update is `docs/10_Site_Update_for_Standard_1.6.md` in `SCMWJTT/photo` (PR #2 there holds the standards copy and samples).
 
 **0.9 is complete (0.9.0, 7 Dec 2026).** Build 1 (0.9.0-a) changed the model; Build 2 (0.9.0) changed the interface (section 10.8). **Next:** the owner uses 0.9.0 on his library and publishes to Fotografia for the first time (after the website session has brought the site to standard 1.5); his notes decide the next build. Loose ends Build 2 left are listed in section 10.8.
 
-Last updated: 10 December 2026, after release **0.10.3** (section 10.13). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
+Last updated: 10 December 2026, after release **0.10.4** (section 10.14). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
 © Cynmark Systems Limited.
 
 ---
@@ -47,7 +47,7 @@ All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.
 
 Publishing to websites (0.6.0) is specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md` (now 1.4); 0.7.0 in `docs/Facets_0.7_Spec.md`; 0.8.0 in `docs/Editorial_Exchange_Standard.md` (1.1) and `docs/Feature_Standard.md` (1.1). See section 10.
 
-Tests: **161 automated tests, all passing** (0.10.3, with `tests/v0103.test.ts` for the job queue; 0.10.0: `tests/v0100.test.ts` holds the 0.10 tests and the end-to-end workflow on `samples/birdsoftt`) (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **163 automated tests, all passing** (0.10.4; 0.10.3 with `tests/v0103.test.ts` for the job queue; 0.10.0: `tests/v0100.test.ts` holds the 0.10 tests and the end-to-end workflow on `samples/birdsoftt`) (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -447,6 +447,15 @@ Owner's note from using 0.9.0: clicking a Story in the middle pane never changed
 - The tab reads **Story** when a Story is edited; the Story editor's heading is `COL-9: Birds › Birds of Tobago`, and clicking the Collection part goes back to the Collection. The status bar's Editing line follows.
 - The Story's "Write-up" is labelled **Narrative**, as on Collections (field unchanged).
 - Discussed, not built yet: Sources and an optional map position for Stories (needs format 8 and standard 1.6), one shared layout for the Collection and Story editors.
+
+### 10.14 0.10.4 (10 Dec 2026): publish logs and the website build
+
+**What went wrong with 0.10.3:** the cleaner (`makeCleaner` in `build.ts`) collapsed double spaces in any text it changed; the Scarlet Ibis Feature `index.md` had a raw name swapped, so its YAML front matter lost its indentation and Fotografia's Astro build failed (P-0012, P-0013 committed and received, Cloudflare Pages failed; the live site stayed at P-0011). Facets said Published because it only watched the receiving job. Fixed: removed names leave a marker and only that spot is tidied; test in `tests/v0103.test.ts`. **Site note (not done, owner to decide):** one bad Feature file stops Fotografia's whole build; the site could skip a Feature it cannot read instead (its build already skips Features with `[VERIFY` etc.).
+
+- **Log file per Publish ID:** `exports/sites/<key>/logs/<P-id>.log` (`Publisher.lg`, lines buffered until the ID is known; a later try with the same ID appends; early stop → `stopped-<stamp>.log`). Lines: site read, content and diff counts, HELD, NOTE, PRIVACY, JOB taken/held, step changes, commit, site answer, WEBSITE. `readLog`, `openLogs`; API `publishLog`, `openPublishLogs`.
+- **Website build:** `GitHub.siteCommitFor(publishId)` (the site's own "Publish P-…" commit) and `GitHub.checkRuns(sha)`; `Publisher.webStatus` keeps a failed build in `publishes.error` (state stays live) and clears it when built. `watch()` waits up to 5 minutes after the site receives a publish. `refreshPublishes` checks the latest live publish. Jobs of a live publish with an error show **Site build failed**. A fine-grained GitHub key needs read access to Checks; without it the status is "Not known" with that hint.
+- **Publish page:** a job's expanded line shows its notes and the publish log; each past publish lists its jobs; the Inspector tab "Details" (key `publishItem`) shows the job or publish, website build and log (Copy, Open the logs folder). Text on the page is selectable (`.sel`, `.logbox`).
+- **Error codes:** none yet in Facets (messages are plain text). Owner asked to consider them for the next build.
 
 ### 10.13 0.10.3 (10 Dec 2026): the Publish page rebuilt as a job queue; warn, never block
 

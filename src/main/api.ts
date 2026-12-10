@@ -1231,6 +1231,21 @@ export class Api {
     dropJob(this.need(), jobId)
   }
 
+  /** 0.10.4: the log of one publish (empty when there is none). */
+  publishLog(siteId: number, publishId: string): string {
+    return this.publisher.readLog(siteId, publishId)
+  }
+
+  openPublishLogs(siteId: number): void {
+    void shell.openPath(this.publisher.openLogs(siteId))
+  }
+
+  /** 0.10.4: did the website build for this publish (Cloudflare Pages, read from GitHub)? */
+  async publishWebStatus(siteId: number, publishId: string) {
+    keys()
+    return this.publisher.webStatus(siteId, publishId)
+  }
+
   publishHistory(siteId: number) {
     return this.publisher.history(siteId)
   }
@@ -1238,6 +1253,9 @@ export class Api {
   async refreshPublishes(siteId: number) {
     keys()
     await this.publisher.refresh(siteId)
+    // 0.10.4: the latest live publish's website build, so a failed build shows on its jobs without opening it.
+    const last = this.publisher.history(siteId).find((h) => h.state === 'live' && !h.rollbackOf)
+    if (last && !this.publisher.running) await this.publisher.webStatus(siteId, last.publishId).catch(() => null)
     return this.publisher.history(siteId)
   }
 

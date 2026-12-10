@@ -288,7 +288,7 @@ describe('Images, sidecars and privacy (standard 7–8)', () => {
 
 // ---------------------------------------------------------------- a fake GitHub + R2 + image host
 
-interface FakeOpts { receiver?: boolean; refuse?: boolean; failPut?: boolean; moveBranchOnce?: boolean }
+interface FakeOpts { receiver?: boolean; refuse?: boolean; webFail?: boolean; failPut?: boolean; moveBranchOnce?: boolean }
 
 function fakeWorld(opts: FakeOpts = {}) {
   let n = 0
@@ -313,11 +313,13 @@ function fakeWorld(opts: FakeOpts = {}) {
   function siteProcess(commitSha: string): void {
     // What the site's receiving job does (standard 10.3), in brief.
     const fsx = new Map(files())
+    let pid = ''
     const dirs = [...new Set([...fsx.keys()].filter((k) => k.startsWith('incoming/')).map((k) => k.split('/')[1]))]
     for (const d of dirs) {
       const man = fsx.get(`incoming/${d}/manifest.json`)
       if (!man) continue
       const m = JSON.parse(man)
+      pid = m.publishId
       for (const k of [...fsx.keys()]) if (k.startsWith(`incoming/${d}/`)) fsx.delete(k)
       if (opts.refuse) {
         fsx.set(`reports/${d}-refused.md`, `# Refused\nRefused: a coordinate has too many decimals. Nothing was published.\n`)
@@ -329,7 +331,7 @@ function fakeWorld(opts: FakeOpts = {}) {
     const t = 't' + ++n
     trees.set(t, fsx)
     const c = 'c' + ++n
-    commits.set(c, { tree: t, parents: [head], message: 'site' })
+    commits.set(c, { tree: t, parents: [head], message: pid ? `Publish ${pid}: done` : 'site' })
     head = c
     runs.push({ head_sha: commitSha, path: '.github/workflows/receive.yml', status: 'completed', conclusion: opts.refuse ? 'failure' : 'success', html_url: `https://github.com/run/${n}`, id: n, created_at: 'now' })
   }
@@ -399,6 +401,9 @@ function fakeWorld(opts: FakeOpts = {}) {
     }
     m = /^\/contents\/(.+)$/.exec(p)
     if (m) { const f = files().get(decodeURIComponent(m[1])); return f === undefined ? J({ message: 'Not Found' }, 404) : new Response(f) }
+    if (p === '/commits' && method === 'GET') { const out: unknown[] = []; for (let c: string | undefined = head; c && commits.has(c); c = commits.get(c)!.parents[0]) out.push({ sha: c, html_url: 'https://github.com/c/' + c, commit: { message: commits.get(c)!.message } }); return J(out) }
+    m = /^\/commits\/(.+)\/check-runs$/.exec(p)
+    if (m) return J({ check_runs: [{ name: 'Cloudflare Pages', status: 'completed', conclusion: opts.webFail ? 'failure' : 'success', output: { title: opts.webFail ? 'Building' : 'Deployed' }, details_url: 'https://dash.cloudflare/x' }] })
     if (p === '/actions/runs') return J({ workflow_runs: runs.filter((r) => r.head_sha === u.searchParams.get('head_sha')) })
     if (p === '/actions/workflows/rollback.yml/dispatches') { dispatches.push(body); return J(null, 204) }
     return J({ message: 'Not Found ' + p }, 404)
@@ -481,6 +486,29 @@ describe('Publishing (fake GitHub and R2)', () => {
     await pub.rollback(fx.site.id, 'P-0001')
     expect(world.dispatches).toEqual([{ ref: 'main', inputs: { to: 'P-0001' } }])
     expect(pub.history(fx.site.id)[0]).toMatchObject({ state: 'rollback', rollbackOf: 'P-0001' })
+  }, 120000)
+
+  it('0.10.4: every publish writes a log; a failed website build is said plainly and kept on the publish', async () => {
+    const fx = await fixture('v060pub7')
+    const world = fakeWorld({ receiver: true })
+    const pub = publisherFor(fx, world)
+    const r = await pub.publish(fx.site.id, 'first')
+    expect(r.message).toMatch(/website is rebuilt/)
+    const log = pub.readLog(fx.site.id, 'P-0001')
+    expect(log).toMatch(/==== P-0001 · /)
+    expect(log).toMatch(/Commit c\d+/)
+    expect(log).toMatch(/WEBSITE ok: Website built \(Cloudflare Pages\)/)
+    expect(pub.history(fx.site.id)[0].hasLog).toBe(true)
+    const fx2 = await fixture('v060pub8')
+    const bad = fakeWorld({ receiver: true, webFail: true })
+    const events: Progress[] = []
+    const p2 = publisherFor(fx2, bad, events)
+    const r2 = await p2.publish(fx2.site.id, '')
+    expect(r2.state).toBe('live')
+    expect(r2.message).toMatch(/website build failed/)
+    expect(events.at(-1)).toMatchObject({ step: 'failed', finished: true })
+    expect(p2.history(fx2.site.id)[0].error).toMatch(/^Website build failed \(Cloudflare Pages: Building\)/)
+    expect(p2.readLog(fx2.site.id, 'P-0001')).toMatch(/WEBSITE failed/)
   }, 120000)
 
   it('a refused delivery is shown with the site\'s reason and nothing is marked live', async () => {
