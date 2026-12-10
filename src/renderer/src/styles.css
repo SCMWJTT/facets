@@ -1478,3 +1478,17 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .ed-more summary { cursor: pointer; font-size: 12.5px; color: var(--text2); margin-bottom: 6px; }
 .ed-state { font-size: 12px; padding: 3px 8px; border-radius: 5px; align-self: flex-start; background: rgba(255,255,255,.06); }
 .ed-state.needs { color: #f5a524; } .ed-state.requested { color: #4f8ff7; } .ed-state.review { color: #e93d82; } .ed-state.done { color: #30a46c; }
+
+/* 0.10.3: the publish job queue */
+.pub-mid .pub-summary { font-size: 13.5px; font-weight: 400; }
+.job-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.job { border-radius: 7px; border: 1px solid var(--bg4); }
+.job-line { display: flex; align-items: center; gap: 8px; padding: 6px 9px; cursor: default; font-size: 12.5px; }
+.job-line:hover { background: var(--bg2); }
+.job .chip { min-width: 118px; text-align: center; }
+.job-kind { width: 78px; font-size: 11.5px; }
+.job-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-when { font-size: 11px; white-space: nowrap; }
+.job-log { padding: 6px 12px 9px 18px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; color: var(--text2); }
+.chip.notes { color: var(--warn); }
+.chip.waiting { color: var(--accent); }

@@ -341,7 +341,7 @@ function ItemRow({ it, after }: { it: EdItem; after: () => void }) {
     <div className={'ed-item ' + it.status}>
       <div className="ed-lab">
         {photoText && ph && <img className="ed-mini" src={thumbUrl(ph.id, ph.thumbVer) ?? undefined} alt="" title={`${ph.rawKey}${ph.title ? ` · its own title: ${ph.title}` : ''}`} />}
-        {label}{photoText && ph && <span className="muted" style={{ fontWeight: 400 }}> · {ph.publicId ?? ph.rawKey}</span>}{replaces && !done && <span className="tag warn" title="This would replace text you wrote; it needs its own accept">replaces yours</span>}{verify && <span className="tag bad" title="Will not be published until the [VERIFY] marker is removed">VERIFY</span>}</div>
+        {label}{photoText && ph && <span className="muted" style={{ fontWeight: 400 }}> · {ph.publicId ?? ph.rawKey}</span>}{replaces && !done && <span className="tag warn" title="This would replace text you wrote; it needs its own accept">replaces yours</span>}{verify && <span className="tag bad" title="Has a [VERIFY] marker: check the fact. The marker is removed when it is published.">VERIFY</span>}</div>
       <div className="ed-body">
         {body}
         {replaces && !done && edit === null && it.field !== 'keyword' && <div className="ed-prev muted">Yours now: {it.previous}</div>}

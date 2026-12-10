@@ -1,5 +1,6 @@
 // Websites (0.6.0): site settings, and the per-site tick on photos, Series and Sets.
 // Site settings live in the library (and its backups). Access keys never do: see keystore.ts.
+import { queueJob } from './publish/jobs'
 import type { Library, Tx } from '../db/library'
 import { nowIso } from '../db/library'
 import { SIZE_PRESETS, type Site, type SiteConfig, type SiteKeyState, type SitePatch } from '@shared/types'
@@ -185,11 +186,14 @@ export function tickSeries(tx: Tx, lib: Library, siteId: number, ids: number[], 
       if (!row) {
         tx.insert('series_sites', { series_id: sid, site_id: siteId, state: 'selected', ticked: 1 })
         n++
+        queueJob(tx, lib, sid, null, true, siteId)
       } else if (!row.ticked) {
         tx.set('series_sites', row.id, 'ticked', 1)
         n++
+        queueJob(tx, lib, sid, null, true, siteId)
       }
     } else if (row && row.ticked) {
+      queueJob(tx, lib, sid, null, false, siteId)
       if (row.state === 'selected') tx.delete('series_sites', row.id)
       else tx.set('series_sites', row.id, 'ticked', 0)
       n++

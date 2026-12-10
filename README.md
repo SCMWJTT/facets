@@ -120,6 +120,13 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.10.3: the Publish page is a job queue; warn, never block
+
+- Ticking **Publish this Story** (or a Feature Story), or ticking a Collection for a site, adds a **job**. Unticking something already on the site adds a **Remove from site** job; unticking before it went takes the job back. Undo removes a job with its tick.
+- The Publish page lists the jobs, one line each: **Waiting**, **Held** (with why), **Published**, **Published with notes**, **Failed** (with why; it goes again at the next publish). Click a line for its log. **Take off the queue** removes a waiting job without unticking.
+- **Only three things hold an item back:** the site cannot be reached, a photo is Private (or its file is missing), a photo has no Photo ID. Everything else publishes and is logged on the job: `[VERIFY…]` markers are removed from the published text; camera file names become Photo IDs (names of photos without one are taken out), Feature articles included; a missing or invalid cover becomes the first photo sent; a missing Collection Primary Facet borrows its first Story's; a Feature article with problems stays behind while its Story goes.
+- No thumbnails on the Publish page; a one-line summary of what else goes; other notes behind **Show other notes**. Past publishes stay on the left with Roll back.
+
 ## Version 0.10.2: no camera names reach the site
 
 - Every text sent with a Collection (headline, the Story's photo titles and captions, sources, update notes, narratives) has camera file names of photos with a Photo ID swapped for the Photo ID when you publish.

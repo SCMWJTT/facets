@@ -12,6 +12,7 @@ import { prepare, deliveryFiles, writeDeliveryFolder, pruneDeliveries, r2Key, pu
 import { lookupImages, makeImages, type Made } from './images'
 import type { Audit, Blocked, BlockedSeries, Ledger, Warning } from './build'
 import { makeMilestone } from '../story'
+import { readJobs, takeJobs, type Job } from './jobs'
 
 export type Step = 'checking' | 'images' | 'uploading' | 'sending' | 'processing' | 'building' | 'live' | 'waiting' | 'failed' | 'saved' | 'rollback'
 
@@ -53,6 +54,8 @@ export interface PreviewResult {
   audit: Audit
   canPublish: boolean
   stops: string[] // plain reasons Publish is not possible right now
+  jobs: (Job & { ready: string })[] // 0.10.3: the queue; `ready` is what the next publish would do with a waiting job
+  general: string[] // 0.10.3: notes about no particular job
 }
 
 export interface HistoryRow {
@@ -177,9 +180,7 @@ export class Publisher {
       counts.changedSeries && `${plural(counts.changedSeries, 'Collection', 'Collections')} changed`,
       (counts.removedPhotos || counts.removedSeries) && `${counts.removedPhotos + counts.removedSeries} to remove`
     ].filter(Boolean)
-    // 0.10.1: say plainly when something you published is held back, so the first place to look is the Blocked tab.
-    const held = p.content.blockedSeries.length
-    const summary = `${parts.length ? parts.join(', ') : 'No changes'}; ${plural(counts.photos, 'photo')}, ${plural(counts.series, 'Collection', 'Collections')} and ${plural(counts.albums, 'Album')} in all${held ? `; ${held} Collection${held === 1 ? '' : 's'} or Stor${held === 1 ? 'y' : 'ies'} held back (see Blocked)` : ''}${p.warnings.length ? `; ${plural(p.warnings.length, 'warning')}` : ''}.`
+    const summary = `${parts.length ? parts.join(', ') : 'No changes'}; ${plural(counts.photos, 'photo')}, ${plural(counts.series, 'Collection', 'Collections')} and ${plural(counts.albums, 'Album')} in all.`
     return {
       siteId: site.id,
       publishId: p.publishId,
@@ -200,7 +201,10 @@ export class Publisher {
       },
       audit: p.audit,
       canPublish: stops.length === 0,
-      stops
+      stops,
+      jobs: readJobs(lib, site.id).map((j) => ({ ...j, ready: j.publishRow !== null && j.publishState !== 'failed' ? '' : readiness(j, p) })),
+      // Notes about no particular job: the checks' warnings, less those already logged on a job.
+      general: (() => { const onJob = new Set(p.content.notes.filter((n) => n.seriesId !== undefined).map((n) => n.text)); return [...new Set([...p.content.notes.map((n) => n.text), ...p.warnings.map((w) => w.text)])].filter((t) => !onJob.has(t)) })()
     }
   }
 
@@ -295,7 +299,7 @@ export class Publisher {
       imagesSent: p.diff.imagesToSend.length
     }
     const existing = lib.db.prepare('SELECT id FROM publishes WHERE site_id = ? AND publish_id = ?').get(site.id, p.publishId) as { id: number } | undefined
-    if (existing) lib.db.prepare('DELETE FROM publishes WHERE id = ?').run(existing.id)
+    if (existing) { lib.db.prepare('UPDATE publish_jobs SET publish_row = NULL WHERE publish_row = ?').run(existing.id); lib.db.prepare('DELETE FROM publishes WHERE id = ?').run(existing.id) }
     const id = Number(
       lib.db.prepare('INSERT INTO publishes (site_id, publish_id, created_at, state, counts, note, commit_sha, report_url, error, delivery_folder) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .run(site.id, p.publishId, new Date().toISOString(), state, JSON.stringify(counts), note, extra.commit ?? null, extra.reportUrl ?? null, extra.error ?? null, folder).lastInsertRowid
@@ -313,6 +317,8 @@ export class Publisher {
       // 0.9: the Stories sent, so their slugs freeze once the publish is live (syncLive).
       for (const s of p.records.series) for (const st of s.parts) ins.run(id, 'story', `${s.id}/${st.id}`, 'same', null)
     })()
+    // 0.10.3: this publish takes the waiting jobs (not a test folder): held items keep waiting with the reason.
+    if (state !== 'by_hand') takeJobs(lib, site.id, id, p.content.blockedSeries.map((b) => ({ seriesId: b.seriesId, storyId: b.storyId, reason: b.reason })), p.content.notes)
     // 0.10: a milestone of each Story delivered in a new or changed Collection (not when only saving a test folder).
     if (state !== 'failed') {
       const touched = new Set([...p.diff.newSeries, ...p.diff.changedSeries])
@@ -392,6 +398,8 @@ export class Publisher {
     } catch (e) {
       const m = (e as Error).message
       if (pubRow) this.setState(pubRow, 'failed', { error: m })
+      // 0.10.3: stopped before anything went: the waiting jobs say why.
+      else try { this.d.lib().db.prepare('UPDATE publish_jobs SET held = ? WHERE site_id = ? AND publish_row IS NULL').run(`The last publish stopped: ${m}`, siteId) } catch { /* ignore */ }
       emit({ step: 'failed', text: m, error: m, finished: true })
       throw e instanceof GitHubError ? new Error(m) : e
     } finally {
@@ -657,4 +665,11 @@ let onSynced: ((o: ActionOutcome<number>) => void) | undefined
 /** The main process sends the interface an update after each sync. */
 export function setOnSynced(fn: (o: ActionOutcome<number>) => void): void {
   onSynced = fn
+}
+
+/** 0.10.3: what the next publish would do with a waiting job: '' = it goes; otherwise why it is held. */
+function readiness(j: Job, p: Prepared): string {
+  if (j.kind === 'remove') return ''
+  const b = p.content.blockedSeries.find((x) => x.seriesId === j.seriesId && (x.storyId === undefined || x.storyId === j.partId))
+  return b ? b.reason : ''
 }

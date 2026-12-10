@@ -88,8 +88,8 @@ describe('Library format 7 (spec §3.4, §5.3)', () => {
     const up = Library.open(file)
     libs.push(up)
     expect(up.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(8)
-    expect(fs.readdirSync(path.join(file, 'backups')).some((f) => f.includes('before-upgrade-v6-to-v8'))).toBe(true)
+    expect(SCHEMA_VERSION).toBe(9)
+    expect(fs.readdirSync(path.join(file, 'backups')).some((f) => f.includes('before-upgrade-v6-to-v9'))).toBe(true)
     const A1 = ser(up, a)
     const ibis = A1.parts.find((p) => p.id === pa)!
     expect([ibis.published, ibis.slug, ibis.keyPhotos, ibis.coverPhotoId]).toEqual([true, 'scarlet-ibis', [ids[1]], ids[0]])
@@ -255,19 +255,17 @@ describe('Only published Stories publish (spec §3.1, D1, D2)', () => {
     expect(c.notes.find((n) => n.kind === 'noprimary')!.text).toBe('Caroni birds › Herons › At dusk has no Primary Facet: it publishes but appears in no Album')
   })
 
-  it('covers: the Collection cover must be a delivered photo, and every published Story needs its own (D1)', async () => {
+  it('0.10.3 covers: a missing or invalid cover falls back to the first photo sent (noted), never holds anything back', async () => {
     const f = await setup('v090covr')
     f.lib.action('t', (tx) => S.updateSeries(tx, f.lib, f.sid, { coverPhotoId: f.ids[4] })) // loose photo
-    expect(selectContent(f.lib, f.site).blockedSeries[0].reason).toMatch(/cover must be a photo in one of its published Stories/)
+    const c0 = selectContent(f.lib, f.site)
+    expect(c0.blockedSeries).toEqual([])
+    expect(c0.notes.find((n) => n.kind === 'cover')!.text).toMatch(/first photo sent was used/)
+    expect(buildRecords(f.lib, c0, new Map()).series[0].cover).toBe(c0.photos[0].publicId)
     f.lib.undo()
     f.lib.db.prepare('UPDATE series_parts SET cover_photo_id = NULL WHERE id = ?').run(f.p2)
     const c = selectContent(f.lib, f.site)
-    expect(c.blockedSeries.find((b) => b.storyId === f.p2)!.reason).toMatch(/no cover/)
-    expect(c.photos.map((p) => p.id)).toEqual([f.ids[0], f.ids[1]])
-    // A private cover is not valid either.
-    f.lib.db.prepare('UPDATE series_parts SET cover_photo_id = ? WHERE id IN (?, ?)').run(f.ids[2], f.p1, f.p2)
-    f.lib.db.prepare("UPDATE photos SET privacy = 'private' WHERE id = ?").run(f.ids[2])
-    expect(selectContent(f.lib, f.site).blockedSeries.find((b) => b.storyId === f.p1)!.reason).toMatch(/cover cannot be published/)
+    expect(c.blockedSeries).toEqual([])
   })
 
   it('standard 1.5 records: Stories with slug, path, own Facets, cover; no "p0"; Albums list their Stories; /collections/ addresses and redirects', async () => {
@@ -350,7 +348,9 @@ describe('Feature Stories (spec §5)', () => {
     const md = fs.readFileSync(path.join(art.folder, 'index.md'), 'utf8')
     expect(md).toContain(`cover: ${pub(lib, ids[2])}`) // refs become Photo IDs: raw names never leave
     expect(md).toContain(`{{photo ${pub(lib, ids[1])} wide}}`)
-    expect(selectContent(lib, W.readSites(lib)[0]).blockedSeries.find((b) => b.storyId === fea)!.reason).toMatch(/Feature article has problems/)
+    const cf = selectContent(lib, W.readSites(lib)[0]) // 0.10.3: the Story goes, its article stays behind (noted)
+    expect(cf.blockedSeries.find((b) => b.storyId === fea)).toBeUndefined()
+    expect(cf.notes.find((n) => n.kind === 'article' && n.storyId === fea)!.text).toMatch(/Feature article stayed behind/)
     // Fixed package: stored again (the previous version kept), delivered under features/<slug>/.
     fs.writeFileSync(path.join(pkg, 'index.md'), `---\ntitle: Wetlands of Trinidad\ncover: ${ref(2)}\n---\nLead.\n\n{{photo ${ref(1)} wide}}\n\n{{diagram zones.svg "Zones"}}\n`)
     fs.writeFileSync(path.join(pkg, 'illustrations', 'zones.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><text>Zones</text></svg>')

@@ -729,6 +729,23 @@ export const MIGRATIONS: string[] = [
     data TEXT NOT NULL DEFAULT '{}'              -- the snapshot (base layer, General texts, image texts, members, children)
   );
   CREATE INDEX milestones_owner ON milestones(owner_kind, owner_id);
+  `,
+  // ---- 9 (0.10.3): the publish job queue. Ticking "Publish this Story" (or a Collection for a site) adds a job; the
+  //   next publish takes every waiting job; each job points at the publish that took it and keeps its notes.
+  `
+  CREATE TABLE publish_jobs (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL,
+    series_id INTEGER NOT NULL,
+    part_id INTEGER,                             -- NULL = the whole Collection
+    kind TEXT NOT NULL,                          -- story | feature | collection | remove
+    label TEXT NOT NULL,
+    created TEXT NOT NULL,
+    publish_row INTEGER,                         -- publishes.id that took it (NULL = waiting)
+    notes TEXT NOT NULL DEFAULT '[]',            -- JSON list of plain-language notes from the publish that took it
+    held TEXT NOT NULL DEFAULT ''                -- why the last publish could not take it (it stays waiting)
+  );
+  CREATE INDEX publish_jobs_site ON publish_jobs(site_id, publish_row);
   `
 ]
 

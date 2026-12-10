@@ -61,8 +61,8 @@ describe('Library format 8 (spec §4, §10)', () => {
     const up = Library.open(file)
     libs.push(up)
     expect(up.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(8)
-    expect(fs.readdirSync(path.join(file, 'backups')).some((f) => f.includes('before-upgrade-v7-to-v8'))).toBe(true)
+    expect(SCHEMA_VERSION).toBe(9)
+    expect(fs.readdirSync(path.join(file, 'backups')).some((f) => f.includes('before-upgrade-v7-to-v9'))).toBe(true)
     const after = ser(up, sid)
     expect(after.parts.map((p) => [p.name, p.count, p.summary, p.writeup])).toEqual(before.parts.map((p) => [p.name, p.count, p.summary, p.writeup]))
     expect(up.db.prepare("SELECT key, name FROM perspectives").all()).toEqual([{ key: 'general', name: 'General' }])
@@ -300,7 +300,7 @@ describe('Web Content Standard 1.6 (spec §7)', () => {
     const owls = act(lib, (tx) => { const o = S.createPart(tx, lib, sid, null, 'Owls'); S.setStoryPublished(tx, lib, sid, [o], true); return o })
     const site = W.readSites(lib).find((x) => x.id === sId)!
     const c = selectContent(lib, site)
-    expect(c.notes.some((n) => n.kind === 'seed' && n.text.includes('Owls'))).toBe(true)
+    expect(c.blockedSeries.find((b) => b.storyId === owls)!.reason).toBe('It has no photos yet') // 0.10.3: held, the rest goes
     const r = buildRecords(lib, c, new Map())
     const col = r.series[0]
     const rec = col.parts.find((p) => p.name === 'Mot Mot')!
@@ -355,8 +355,10 @@ describe('0.10.1: raw names left in text become Photo IDs at publish', () => {
     const other = C.readPhotos(lib, [stories.get('Scarlet Ibis') ? story(lib, sid, stories.get('Scarlet Ibis')!).members[0] : 0])[0]
     lib.db.prepare('UPDATE photos SET public_id = NULL WHERE id = ?').run(other.id)
     act(lib, (tx) => S.updatePart(tx, lib, sid, mot, { writeup: `Compare ${other.rawKey}.` }))
-    const p2 = prepare(lib, site, null, new Map())
-    expect(p2.audit.problems.join(' ')).toContain(`camera file name: ${other.rawKey} in "Mot Mot" (writeup)`)
+    const p2 = prepare(lib, site, null, new Map()) // 0.10.3: the name is taken out and logged; the publish goes
+    expect(p2.audit.problems).toEqual([])
+    expect(p2.records.series[0].parts.find((p) => p.name === 'Mot Mot')!.writeup).toBe('Compare.')
+    expect(p2.content.notes.some((n) => n.kind === 'names' && n.text.includes(other.rawKey) && n.seriesId === sid)).toBe(true)
     // Without Photo IDs the Story is held back with a reason that says what to do.
     lib.db.prepare('UPDATE photos SET public_id = NULL WHERE id IN (' + m.members.join(',') + ')').run()
     const c = selectContent(lib, site)

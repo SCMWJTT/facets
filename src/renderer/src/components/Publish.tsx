@@ -1,14 +1,13 @@
 // The Publish module (0.6.0): sites on the left, this publish in the middle, history on the right.
 // One button publishes: checks, images, upload to R2, one commit to GitHub, then the site's answer.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { act, bridge, call, thumbUrl } from '../api'
 import { useStore } from '../store'
 import { Icon } from './Icon'
-import { Dialog, Splitter, confirm, prompt, openMenu } from './ui'
-import type { CheckLine, PhotoRow } from '@shared/types'
+import { Dialog, Splitter, confirm, openMenu } from './ui'
+import type { CheckLine } from '@shared/types'
 import * as cmd from '../commands'
-import { clickSelect } from './LibraryView'
 import { Inspector } from './Inspector'
 
 // ---------------------------------------------------------------- types from the main process (kept loose here)
@@ -36,6 +35,8 @@ interface Preview {
   audit: { passed: boolean; problems: string[] }
   canPublish: boolean
   stops: string[]
+  jobs: Job[]
+  general: string[]
 }
 interface HistoryRow { id: number; publishId: string; createdAt: string; state: string; counts: Record<string, number>; note: string; reportUrl: string | null; error: string | null; rollbackOf: string | null; folder: string | null; commit: string | null }
 export interface DeliveryReport {
@@ -86,7 +87,7 @@ function PublishItem() {
   const item = usePub((s) => s.item)
   const byId = useStore((s) => s.byId)
   const series = useStore((s) => s.series)
-  if (!item) return <div className="muted">Click an item in this publish (a photo, a blocked Collection or Story, a removal or a warning) to see what will happen to it and how to fix it.</div>
+  if (!item) return <div className="muted">Each job in the middle is one thing you asked to publish. Click a job to see its log: what went, what was changed on the way (camera names swapped for Photo IDs, [VERIFY] markers removed, a cover chosen) and, if it is held, why. Only three things hold an item back: the site cannot be reached, a photo is Private (or its file is missing), or a photo has no Photo ID. Check the site after publishing and come back to correct.</div>
   const photoCard = (id: number): React.ReactNode => {
     const p = byId.get(id)
     const u = p ? thumbUrl(p.id, p.thumbVer) : null
@@ -172,15 +173,32 @@ function SiteCard({ id, on, onClick }: { id: number; on: boolean; onClick: () =>
 const stateLabel = (s: string): string =>
   ({ live: 'Live', failed: 'Failed', waiting: 'Waiting in incoming/', processing: 'Sent, site processing', sending: 'Sending', uploading: 'Uploading', building: 'Building', by_hand: 'Saved to folder', rollback: 'Rolling back', rolled_back: 'Rolled back' } as Record<string, string>)[s] ?? s
 
-type Tab = 'new' | 'changed' | 'removed' | 'blocked' | 'warnings'
+interface Job {
+  id: number; siteId: number; seriesId: number; partId: number | null; kind: 'story' | 'feature' | 'collection' | 'remove'; label: string; created: string
+  publishRow: number | null; publishId: string | null; publishState: string | null; publishedAt: string | null; error: string | null; notes: string[]; held: string; ready: string
+}
+
+/** 0.10.3: one plain status per job. */
+function jobStatus(j: Job): { text: string; cls: string; why: string } {
+  if (j.publishRow === null) {
+    if (j.ready) return { text: 'Held', cls: 'failed', why: j.ready }
+    if (j.held.startsWith('The last publish stopped')) return { text: 'Failed', cls: 'failed', why: `${j.held} It goes again at the next publish.` }
+    return { text: 'Waiting', cls: 'waiting', why: 'Goes at the next publish.' }
+  }
+  if (j.publishState === 'failed') return { text: 'Failed', cls: 'failed', why: `${j.error ?? 'The publish failed.'} It goes again at the next publish.` }
+  if (j.publishState === 'live' || j.publishState === 'by_hand') return j.notes.length ? { text: 'Published with notes', cls: 'notes', why: '' } : { text: 'Published', cls: 'live', why: '' }
+  return { text: stateLabel(j.publishState ?? ''), cls: 'waiting', why: '' }
+}
+const KIND: Record<Job['kind'], string> = { story: 'Story', feature: 'Feature', collection: 'Collection', remove: 'Remove from site' }
 
 function ThisPublish({ siteId }: { siteId: number }) {
   const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
-  const byId = useStore((s) => s.byId)
   const [pv, setPv] = useState<Preview | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>('new')
+  const [open, setOpen] = useState<Set<number>>(new Set())
+  const [more, setMore] = useState(false)
+  const [other, setOther] = useState(false)
   const [note, setNote] = useState('')
   const run = usePublishRun((s) => s.run)
   const mine = run && run.siteId === siteId ? run : null
@@ -218,93 +236,89 @@ function ThisPublish({ siteId }: { siteId: number }) {
     if (r) useStore.getState().toast(r.message)
     void load()
   }
-  const showInLibrary = (ids: number[]): void => {
-    if (!ids.length) return
-    useStore.getState().set({ workspace: 'library' })
-    useStore.getState().setSource({ kind: 'selection', ids })
-  }
+  const openItem = (j: Job): void => { const st = useStore.getState(); st.set({ workspace: 'series', seriesTarget: j.seriesId, partFocus: j.partId }); st.openInspector('collection') }
+  const drop = async (j: Job): Promise<void> => { await call('dropPublishJob', j.id); void load() }
+  const toggle = (id: number): void => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
-  const lists = pv?.lists
-  const tabs: [Tab, string, number][] = pv ? [
-    ['new', 'New', lists!.newPhotos.length],
-    ['changed', 'Changed', lists!.changedPhotos.length],
-    ['removed', 'Removed', lists!.removed.length],
-    ['blocked', 'Blocked', lists!.blocked.length + lists!.blockedSeries.length],
-    ['warnings', 'Warnings', lists!.warnings.length]
-  ] : []
+  const jobs = pv?.jobs ?? []
+  const waiting = jobs.filter((j) => j.publishRow === null || j.publishState === 'failed')
+  const done = jobs.filter((j) => !waiting.includes(j))
+  const shown = [...waiting, ...(more ? done : done.slice(0, 12))]
+  const goes = waiting.filter((j) => !j.ready).length
+  const otherNotes = pv ? [...pv.general, ...pv.lists.blocked.map((b) => `${b.label}: ${b.reason} (this photo stays off the site)`)] : []
 
   return (
-    <>
-      <div className="panel sm-editor pub-mid">
-        <div className="sm-bar">
-          <Icon name="send" size={16} />
-          <b style={{ fontSize: 14 }}>Publish to {site.name}</b>
-          {pv && <span className="muted mono" style={{ fontSize: 12 }}>{pv.publishId}{pv.previousPublishId ? ` after ${pv.previousPublishId}` : ''}</span>}
-          <span className="grow" />
-          <button className="btn small" disabled={busy || running} onClick={() => void load()}><Icon name="reset" size={13} />{busy ? 'Checking…' : 'Check again'}</button>
-        </div>
-        <div className="sm-scroll pad">
-          {err && <div className="pub-stop"><Icon name="x" size={14} />{err}</div>}
-          {!pv && !err && <div className="muted" style={{ padding: 20 }}>Reading the site and checking…</div>}
-          {pv && (
-            <>
-              <div className="pub-summary">{pv.summary}</div>
-              <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-                {pv.ledger.message}{pv.waiting.length ? ` · Waiting in incoming/: ${pv.waiting.join(', ')} (replaced by this publish)` : ''}
-                {pv.counts.imagesToMake > 0 && ` · ${pv.counts.imagesToMake} image${pv.counts.imagesToMake > 1 ? 's' : ''} to make`}
-                {pv.counts.imagesToSend > 0 && ` · ${pv.counts.imagesToSend} photo${pv.counts.imagesToSend > 1 ? 's' : ''} to upload`}
-              </div>
-              {pv.stops.map((s, i) => <div key={i} className="pub-stop"><Icon name="x" size={14} />{s}</div>)}
-
-              {(running || (mine && mine.finished)) && <Steps p={mine!} store={site.config.imageStore} />}
-
-              <div className="pub-tabs">
-                {tabs.map(([k, l, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}<span className="n">{n}</span></button>)}
-              </div>
-              <div className="pub-list">
-                {tab === 'new' && <Thumbs ids={lists!.newPhotos} byId={byId} onShow={showInLibrary} extra={lists!.newSeries.length ? `New Collections: ${lists!.newSeries.join(', ')}` : ''} empty="Nothing new." onPick={(id) => usePub.setState({ item: { kind: 'photo', id, list: 'new' } })} />}
-                {tab === 'changed' && <Thumbs ids={lists!.changedPhotos} byId={byId} onShow={showInLibrary} extra={lists!.changedSeries.length ? `Changed Collections: ${lists!.changedSeries.join(', ')}` : ''} empty="Nothing changed since the last publish." onPick={(id) => usePub.setState({ item: { kind: 'photo', id, list: 'changed' } })} />}
-                {tab === 'removed' && (lists!.removed.length ? (
-                  <div className="pub-rows">
-                    {lists!.removed.map((r) => (
-                      <div key={r.kind + r.id} className="clickable" onClick={() => usePub.setState({ item: { kind: 'removed', id: r.id, title: r.title, what: r.kind === 'series' ? 'Collection' : 'photo' } })}><span className="mono">{r.id}</span> {r.title} <span className="muted">{r.kind === 'series' ? 'Collection' : 'photo'}</span>
-                        {r.kind === 'photo' && site.config.imageStore === 'r2' && <button className="linkbtn" onClick={() => void removeNow(siteId, [r.id])}>Remove images now</button>}
-                      </div>
-                    ))}
-                  </div>
-                ) : <div className="muted">Nothing to remove.</div>)}
-                {tab === 'blocked' && (
-                  <div className="pub-rows">
-                    {!lists!.blocked.length && !lists!.blockedSeries.length && <div className="muted">Nothing blocked.</div>}
-                    {lists!.blockedSeries.map((b) => <div key={'s' + b.seriesId + '-' + (b.storyId ?? 0)} className="clickable" onClick={() => usePub.setState({ item: { kind: 'blockedCollection', ...b } })}><span className="mono">{b.publicId}</span> {b.title} <span className="bad">· {b.reason}</span></div>)}
-                    {lists!.blocked.map((b) => <div key={b.photoId} className="clickable" onClick={() => { useStore.getState().select([b.photoId], b.photoId); usePub.setState({ item: { kind: 'blockedPhoto', id: b.photoId, label: b.label, reason: b.reason } }) }} onDoubleClick={() => showInLibrary([b.photoId])}><span className="mono">{b.label}</span> <span className="bad">· {b.reason}</span></div>)}
-                  </div>
-                )}
-                {tab === 'warnings' && (
-                  <div className="pub-rows">
-                    {!lists!.warnings.length && <div className="muted">No warnings.</div>}
-                    {lists!.warnings.map((w, i) => (
-                      <div key={i} className="clickable" onClick={() => usePub.setState({ item: { kind: 'warning', text: w.text, photos: w.photos } })}>
-                        <div className="row" style={{ alignItems: 'center' }}><Icon name="alert" size={13} /><span className="grow">{w.text}</span>{w.photos.length > 0 && <button className="linkbtn" onClick={() => showInLibrary(w.photos)}>Show</button>}</div>
-                        {w.pairs && <div className="pub-pairs">{w.pairs.slice(0, 20).map(([a, b, why], j) => <Pair key={j} a={byId.get(a)} b={b !== null ? byId.get(b) : undefined} why={why} />)}</div>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="label" style={{ marginTop: 12 }}>Note for this publish (optional)</div>
-              <input className="field" value={note} placeholder="For example: Cocoa Collection, first batch" onChange={(e) => setNote(e.target.value)} />
-              <div className="row" style={{ marginTop: 12, gap: 8, alignItems: 'center' }}>
-                <button className="btn primary big" disabled={!pv.canPublish || running || busy} onClick={() => void publish()}><Icon name="send" size={14} />Publish to {site.name}</button>
-                <button className="btn" disabled={running || busy || !pv.audit.passed} onClick={() => void saveFolder()}>Save to folder…</button>
-                {running && <button className="btn ghost" onClick={() => void call('stopPublish')}>Stop</button>}
-              </div>
-            </>
-          )}
-        </div>
+    <div className="panel sm-editor pub-mid">
+      <div className="sm-bar">
+        <Icon name="send" size={16} />
+        <b style={{ fontSize: 14 }}>Publish to {site.name}</b>
+        {pv && <span className="muted mono" style={{ fontSize: 12 }}>next: {pv.publishId}</span>}
+        <span className="grow" />
+        <button className="btn small" disabled={busy || running} onClick={() => void load()}><Icon name="reset" size={13} />{busy ? 'Checking…' : 'Check again'}</button>
       </div>
-    </>
+      <div className="sm-scroll pad">
+        {err && <div className="pub-stop"><Icon name="x" size={14} />{err}</div>}
+        {!pv && !err && <div className="muted" style={{ padding: 20 }}>Reading the site and checking…</div>}
+        {pv && (
+          <>
+            {pv.stops.map((s, i) => <div key={i} className="pub-stop"><Icon name="x" size={14} />{s}</div>)}
+            {(running || (mine && mine.finished)) && <Steps p={mine!} store={site.config.imageStore} />}
+
+            <div className="label" style={{ marginTop: 4 }}>Jobs {waiting.length ? `· ${goes} of ${waiting.length} waiting go at the next publish` : '· none waiting'}</div>
+            <div className="job-list">
+              {!jobs.length && <div className="muted" style={{ padding: 8 }}>No jobs yet. Tick "Publish this Story" on a Story (or tick a Collection for this site) and it appears here.</div>}
+              {shown.map((j) => {
+                const st = jobStatus(j)
+                const isOpen = open.has(j.id)
+                const has = j.notes.length > 0 || !!st.why
+                return (
+                  <div key={j.id} className={'job ' + st.cls}>
+                    <div className="job-line" onClick={() => has && toggle(j.id)}>
+                      <span className={'chip ' + st.cls}>{st.text}</span>
+                      <span className="muted job-kind">{KIND[j.kind]}</span>
+                      <span className="grow job-label">{j.label}</span>
+                      <span className="muted job-when">{j.publishId ? `${j.publishId} · ` : ''}{new Date(j.publishedAt ?? j.created).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                      {has && <Icon name={isOpen ? 'down' : 'right'} size={12} />}
+                    </div>
+                    {isOpen && (
+                      <div className="job-log">
+                        {st.why && <div className={st.cls === 'failed' ? 'bad' : ''}>{st.why}</div>}
+                        {j.notes.map((n, i) => <div key={i}>• {n}</div>)}
+                        <div className="row" style={{ gap: 12 }}>
+                          <button className="linkbtn" onClick={() => openItem(j)}>Open it</button>
+                          {j.publishRow === null && <button className="linkbtn" onClick={() => void drop(j)}>Take off the queue</button>}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+              {done.length > 12 && <button className="linkbtn" onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show ${done.length - 12} earlier jobs`}</button>}
+            </div>
+
+            <div className="pub-summary" style={{ marginTop: 12 }}>Also in this publish: {pv.summary}</div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Every publish sends the site's full list, so the site always matches Facets; only new or changed images are uploaded.
+              {pv.waiting.length ? ` Waiting in incoming/: ${pv.waiting.join(', ')} (replaced by this publish).` : ''}
+            </div>
+            {otherNotes.length > 0 && (
+              <>
+                <button className="linkbtn" style={{ marginTop: 4 }} onClick={() => setOther(!other)}>{other ? 'Hide' : 'Show'} {otherNotes.length} other note{otherNotes.length === 1 ? '' : 's'}</button>
+                {other && <div className="job-log">{otherNotes.map((n, i) => <div key={i}>• {n}</div>)}</div>}
+              </>
+            )}
+
+            <div className="label" style={{ marginTop: 12 }}>Note for this publish (optional)</div>
+            <input className="field" value={note} placeholder="For example: Mot Mot, first version" onChange={(e) => setNote(e.target.value)} />
+            <div className="row" style={{ marginTop: 12, gap: 8, alignItems: 'center' }}>
+              <button className="btn primary big" disabled={!pv.canPublish || running || busy} onClick={() => void publish()}><Icon name="send" size={14} />Publish to {site.name}</button>
+              <button className="btn" disabled={running || busy || !pv.audit.passed} onClick={() => void saveFolder()}>Save to folder…</button>
+              {running && <button className="btn ghost" onClick={() => void call('stopPublish')}>Stop</button>}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -326,35 +340,6 @@ function Steps({ p, store }: { p: Progress; store: string }) {
       <div className={'msg' + (failed ? ' bad' : p.step === 'live' ? ' ok' : '')}>{p.text}{p.reportUrl && <> · <button className="linkbtn" onClick={() => void call('openUrl', p.reportUrl)}>Site's report</button></>}</div>
     </div>
   )
-}
-
-/** A Publish list (0.7.0: click selects, Ctrl-click adds, Shift-click a range; Ctrl+A, Ctrl+Shift+I and Ctrl+D work here;
- *  double-click shows the photo in the Library). */
-function Thumbs({ ids, byId, onShow, extra, empty, onPick }: { ids: number[]; byId: Map<number, PhotoRow>; onShow: (ids: number[]) => void; extra: string; empty: string; onPick?: (id: number) => void }) {
-  const selected = useStore((s) => s.selected)
-  cmd.setDisplayed('publish', ids)
-  if (!ids.length && !extra) return <div className="muted">{empty}</div>
-  const order = ids.map((id) => byId.get(id)).filter((p): p is PhotoRow => !!p)
-  return (
-    <>
-      {extra && <div style={{ fontSize: 12.5, marginBottom: 6 }}>{extra}</div>}
-      <div className="pub-thumbs">
-        {ids.slice(0, 300).map((id) => {
-          const p = byId.get(id)
-          const url = p ? thumbUrl(p.id, p.thumbVer) : null
-          return <div key={id} className={'t' + (selected.has(id) ? ' sel' : '')} title={`${p?.publicId ?? ''} ${p?.title ?? ''} (double-click to show it in the Library)`}
-            onMouseDown={(e) => { if (e.button === 0) { clickSelect(e, id, order); onPick?.(id) } }} onDoubleClick={() => onShow([id])}>{url ? <img src={url} loading="lazy" /> : <Icon name="image" size={16} />}<span>{p?.publicId}</span></div>
-        })}
-      </div>
-      {ids.length > 300 && <div className="muted" style={{ fontSize: 12 }}>…and {ids.length - 300} more</div>}
-      {ids.length > 0 && <button className="linkbtn" onClick={() => onShow(ids)}>Show all {ids.length} in the Library</button>}
-    </>
-  )
-}
-
-function Pair({ a, b, why }: { a?: PhotoRow; b?: PhotoRow; why: string }) {
-  const img = (p?: PhotoRow) => { const u = p ? thumbUrl(p.id, p.thumbVer) : null; return <div className="t">{u ? <img src={u} /> : <Icon name="image" size={14} />}<span>{p?.publicId ?? 'on the site'}</span></div> }
-  return <div className="pair">{img(a)}{img(b)}<span className="muted">{why}</span></div>
 }
 
 function History({ siteId }: { siteId: number }) {

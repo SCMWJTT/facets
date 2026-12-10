@@ -198,9 +198,11 @@ export interface BlockedSeries {
 
 /** A note from the publishing rule (0.9): shown under Warnings, never stops a publish. */
 export interface RuleNote {
-  kind: 'notinstory' | 'noprimary' | 'parent' | 'direct' | 'noarticle' | 'migration' | 'nostories' | 'seed' | 'review' | 'nointention'
+  kind: 'notinstory' | 'noprimary' | 'parent' | 'direct' | 'noarticle' | 'migration' | 'nostories' | 'seed' | 'review' | 'nointention' | 'verify' | 'names' | 'cover' | 'article'
   text: string
   photos: number[]
+  seriesId?: number // 0.10.3: the Collection (and Story) the note is about, for the job log
+  storyId?: number
 }
 
 export interface Content {
@@ -219,6 +221,35 @@ export interface Content {
   included: Set<number> // tree ids whose nodes are published as Albums
   locationTree: Tree | null
   isPublicNode: (id: number) => boolean
+  primaryOf: Map<number, number> // 0.10.3: Collection row id → the Primary Facet node used (its own, or its first Story's)
+  clean: (t: string, tally?: CleanTally) => string // 0.10.3: camera names → Photo IDs, [VERIFY…] removed
+}
+
+/** 0.10.3: what cleaning a text did (for the job log). */
+export interface CleanTally { verify: string[]; swapped: number; removed: string[] }
+export const newTally = (): CleanTally => ({ verify: [], swapped: 0, removed: [] })
+
+/**
+ * 0.10.3, warn instead of block: before anything leaves, every text has camera file names swapped for Photo IDs
+ * (names of photos without one are taken out) and every [VERIFY …] marker removed. The tally says what was done.
+ */
+export function makeCleaner(lib: Library): (t: string, tally?: CleanTally) => string {
+  const toPub = new Map<string, string>()
+  const norm = (k: string): string => { const t = k.toLowerCase().replace(/\.jpe?g$/, ''); const m = /^(\d{8})-\1-(.+)$/.exec(t); return m ? `${m[1]}-${m[2]}` : t }
+  for (const r of lib.db.prepare('SELECT raw_key, public_id FROM photos WHERE public_id IS NOT NULL AND retired = 0').all() as { raw_key: string; public_id: string }[]) toPub.set(norm(r.raw_key), r.public_id)
+  return (t, tally) => {
+    if (!t || typeof t !== 'string') return t
+    let out = t
+    if (out.includes('[VERIFY')) out = out.replace(/\s?\[VERIFY[^\]]*\]/g, (m0) => { tally?.verify.push(m0.trim().slice(0, 120)); return '' })
+    out = out.replace(/\b\d{8}-(?:\d{8}-)?[A-Za-z0-9]{4}\d{4}(?:\.jpe?g)?\b/g, (m0) => {
+      const id = toPub.get(norm(m0))
+      if (id) { if (tally) tally.swapped++; return id }
+      tally?.removed.push(m0)
+      return ''
+    })
+    if (out !== t) out = out.replace(/\(\s*\)/g, '').replace(/ {2,}/g, ' ').replace(/ +([.,;:])/g, '$1')
+    return out
+  }
 }
 
 const NO_POSITION = new Set(['hidden', 'not_retained', 'unknown', 'missing_gps', 'not_applicable'])
@@ -229,8 +260,7 @@ export function photoBlock(p: PhotoRow, fileExists: (f: string) => boolean = () 
   if (p.privacy === 'internal') return 'The photo is Internal'
   if (!p.publicId) return 'No Photo ID yet (put it in a Shoot, then Organise › Assign Photo IDs)'
   if (p.fileOffline || !fileExists(p.filePath)) return 'The file is missing (drive not connected?)'
-  if ([p.title, p.caption, p.alt].some(hasVerify)) return 'Its text still has a [VERIFY] marker'
-  return null
+  return null // 0.10.3: a [VERIFY] marker no longer blocks a photo; it is removed from what is sent and logged
 }
 
 /** Editorial Exchange 8.5: a field with "[VERIFY" is never published. */
@@ -301,24 +331,28 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
   const blockedSeries: BlockedSeries[] = []
   const notes: RuleNote[] = []
   const articles = new Map<number, Article>()
+  const primaryOf = new Map<number, number>()
 
   // 1. Collections that can publish at all, and the Stories inside them that are published (with every Story above).
   const candidates: { s: Series; stories: SeriesPart[] }[] = []
   for (const s of chosenSeries) {
     const base = { seriesId: s.id, publicId: s.publicId, title: s.title }
     if (s.privacy !== 'public') { blockedSeries.push({ ...base, reason: `The Collection is ${s.privacy === 'internal' ? 'Internal' : 'Private'}` }); continue }
-    if (s.primaryNodeId === null) { blockedSeries.push({ ...base, reason: 'No Primary Facet yet' }); continue }
-    if (!isPublicNode(s.primaryNodeId)) { blockedSeries.push({ ...base, reason: 'Its Primary Facet keyword is not Public' }); continue }
-    if (!included.has(nodes.get(s.primaryNodeId)!.treeId)) { blockedSeries.push({ ...base, reason: "Its Primary Facet's tree is not published on this site" }); continue }
-    if ([s.title, s.summary, s.narrative, s.writeup].some(hasVerify)) { blockedSeries.push({ ...base, reason: 'Its text still has a [VERIFY] marker' }); continue }
+    // 0.10.3: the Collection's Primary Facet; when it has none usable, its first published Story's (noted), else held.
+    const usable = (id: number | null): id is number => id !== null && isPublicNode(id) && included.has(nodes.get(id)!.treeId)
+    if (usable(s.primaryNodeId)) primaryOf.set(s.id, s.primaryNodeId)
+    else {
+      const alt = s.parts.find((p) => p.published && usable(p.primaryNodeId))?.primaryNodeId ?? null
+      if (alt === null) { blockedSeries.push({ ...base, reason: 'It needs a Primary Facet (Collection tab) that is Public and in a tree this site shows; none of its published Stories has one to borrow' }); continue }
+      primaryOf.set(s.id, alt)
+      notes.push({ kind: 'noprimary', text: `${s.title}: its own Primary Facet ${s.primaryNodeId === null ? 'is not set' : 'is not Public or not shown on this site'}, so ${nodes.get(alt)?.label ?? 'its first Story\'s'} was used`, photos: [], seriesId: s.id })
+    }
     const byPart = new Map(s.parts.map((p) => [p.id, p]))
     const live = (p: SeriesPart): boolean => { let cur: SeriesPart | undefined = p; let g = 0; while (cur && g++ < 10) { if (!cur.published) return false; cur = cur.parentId !== null ? byPart.get(cur.parentId) : undefined } return true }
     const stories: SeriesPart[] = []
     for (const p of s.parts) {
       if (!p.published) continue
-      // 0.10: a Seed Story has nothing to show yet and never publishes.
-      if (p.stage === 'seed') { notes.push({ kind: 'seed', text: `${storyPath(s, p.id)} is a Seed Story (an idea): it will not publish until it is Growing`, photos: [] }); continue }
-      if (!live(p)) { notes.push({ kind: 'parent', text: `${storyPath(s, p.id)} is published, but a Story above it is not, so it will not publish`, photos: [] }); continue }
+      if (!live(p)) { notes.push({ kind: 'parent', text: `${storyPath(s, p.id)} is ticked to publish, but a Story above it is not, so it did not go`, photos: [], seriesId: s.id, storyId: p.id }); blockedSeries.push({ ...base, title: storyPath(s, p.id), reason: 'A Story above it is not ticked to publish', storyId: p.id }); continue }
       stories.push(p)
     }
     if (!stories.length) { blockedSeries.push({ ...base, reason: 'None of its Stories is published (only photos in a published Story are sent)' }); continue }
@@ -349,7 +383,7 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     const dead = new Set<number>()
     for (const p of stories) {
       if (p.parentId !== null && (dead.has(p.parentId) || !okStories.has(p.parentId))) { dead.add(p.id); continue }
-      const why = storyBlock(lib, s, p, ok, articles, byId)
+      const why = storyBlock(lib, s, p, ok, articles, byId, notes)
       if (why) { blockedSeries.push({ ...base, title: storyPath(s, p.id), reason: why, storyId: p.id }); dead.add(p.id); continue }
       okStories.add(p.id)
     }
@@ -357,19 +391,24 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     const delivered = new Set<number>()
     for (const p of s.parts) if (okStories.has(p.id)) for (const m of p.members) if (ok.has(m)) delivered.add(m)
     const m = s.members.filter((id) => delivered.has(id))
-    if (!m.length) { blockedSeries.push({ ...base, reason: 'None of its published Stories has a photo that can be published' }); continue }
-    if (s.coverPhotoId === null || !delivered.has(s.coverPhotoId)) { blockedSeries.push({ ...base, reason: 'Its cover must be a photo in one of its published Stories (choose one in the Collection tab)' }); continue }
+    if (!m.length) {
+      const held = stories.flatMap((p) => p.members).map((id) => blocked.find((b) => b.photoId === id)?.reason).filter((x): x is string => !!x)
+      const why = [...new Set(held)].map((r) => `${held.filter((x) => x === r).length} × ${r}`).join('; ')
+      blockedSeries.push({ ...base, reason: `No photo in its published Stories can go${why ? ` (${why})` : ''}` }); continue
+    }
+    // 0.10.3: no cover among what is sent: the first photo sent is used (noted).
+    if (s.coverPhotoId === null || !delivered.has(s.coverPhotoId)) notes.push({ kind: 'cover', text: `${s.title}: its cover ${s.coverPhotoId === null ? 'is not set' : 'is not in a published Story'}, so the first photo sent was used`, photos: [], seriesId: s.id })
     // Notes: photos left in "Not in a Story", Stories without a Primary Facet, Feature Stories without an article.
     const inAnyStory = new Set(s.parts.flatMap((p) => p.members))
     const loose = s.members.filter((id) => !inAnyStory.has(id))
-    if (loose.length) notes.push({ kind: 'notinstory', text: `${s.title}: ${loose.length} photo${loose.length > 1 ? 's are' : ' is'} in the Collection pool (not in a Story) and will not publish`, photos: loose })
-    if (s.reviewChanges > 0) notes.push({ kind: 'review', text: `${s.title}: ${s.reviewChanges} change${s.reviewChanges > 1 ? 's' : ''} to its Stories since its Scope was written (needs review)`, photos: [] })
+    if (loose.length) notes.push({ kind: 'notinstory', text: `${s.title}: ${loose.length} photo${loose.length > 1 ? 's are' : ' is'} in the Collection pool (not in a Story) and will not publish`, photos: loose, seriesId: s.id })
+    if (s.reviewChanges > 0) notes.push({ kind: 'review', text: `${s.title}: ${s.reviewChanges} change${s.reviewChanges > 1 ? 's' : ''} to its Stories since its Scope was written (needs review)`, photos: [], seriesId: s.id })
     for (const p of s.parts) {
       if (!okStories.has(p.id)) continue
-      if (p.primaryNodeId === null) notes.push({ kind: 'noprimary', text: `${storyPath(s, p.id)} has no Primary Facet: it publishes but appears in no Album`, photos: [] })
-      if (!p.intention.trim()) notes.push({ kind: 'nointention', text: `${storyPath(s, p.id)} has no Intention ("This Story shows ___")`, photos: [] })
-      if (p.reviewChanges > 0) notes.push({ kind: 'review', text: `${storyPath(s, p.id)}: ${p.reviewChanges} change${p.reviewChanges > 1 ? 's' : ''} below since its narrative was written (needs review)`, photos: [] })
-      if (p.kind === 'feature' && !articles.has(p.id)) notes.push({ kind: 'noarticle', text: `${storyPath(s, p.id)} is a Feature Story with no article yet: its photos publish, the article page does not`, photos: [] })
+      if (p.primaryNodeId === null) notes.push({ kind: 'noprimary', text: `${storyPath(s, p.id)} has no Primary Facet: it publishes but appears in no Album`, photos: [], seriesId: s.id, storyId: p.id })
+      if (!p.intention.trim()) notes.push({ kind: 'nointention', text: `${storyPath(s, p.id)} has no Intention ("This Story shows ___")`, photos: [], seriesId: s.id, storyId: p.id })
+      if (p.reviewChanges > 0) notes.push({ kind: 'review', text: `${storyPath(s, p.id)}: ${p.reviewChanges} change${p.reviewChanges > 1 ? 's' : ''} below since its narrative was written (needs review)`, photos: [], seriesId: s.id, storyId: p.id })
+      if (p.kind === 'feature' && !articles.has(p.id)) notes.push({ kind: 'noarticle', text: `${storyPath(s, p.id)} is a Feature Story with no article yet: its photos publish, the article page does not`, photos: [], seriesId: s.id, storyId: p.id })
     }
     series.push(s)
     members.set(s.id, m)
@@ -385,31 +424,31 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     for (const c of rep.coversChanged) notes.push({ kind: 'migration', text: `Upgrade to 0.9: the cover of ${c.title} was changed to a photo in one of its Stories`, photos: [] })
     for (const f of rep.features) if (f.listed.length) notes.push({ kind: 'migration', text: `Upgrade to 0.9: the Feature "${f.title}" uses ${f.listed.length} photo${f.listed.length > 1 ? 's' : ''} from other Collections (${f.listed.slice(0, 6).join(', ')}${f.listed.length > 6 ? '…' : ''}); add them to its Feature Story`, photos: [] })
   }
-  return { site, photos: eligible, series, members, stories: storiesOut, blocked, blockedSeries, notes, articles, trees, nodes, treeOf, included, locationTree, isPublicNode }
+  return { site, photos: eligible, series, members, stories: storiesOut, blocked, blockedSeries, notes, articles, trees, nodes, treeOf, included, locationTree, isPublicNode, primaryOf, clean: makeCleaner(lib) }
 }
 
 /** Why one published Story cannot be sent, or null (texts, Feature article, cover). */
-function storyBlock(lib: Library, s: Series, p: SeriesPart, ok: Set<number>, articles: Map<number, Article>, byId: Map<number, PhotoRow>): string | null {
-  if ([p.name, p.headline, p.summary, p.writeup, ...Object.values(p.texts).flatMap((t) => [t.title, t.caption])].some(hasVerify)) return 'Its text still has a [VERIFY] marker'
+function storyBlock(lib: Library, s: Series, p: SeriesPart, ok: Set<number>, articles: Map<number, Article>, byId: Map<number, PhotoRow>, notes: RuleNote[]): string | null {
+  // 0.10.3: [VERIFY] markers no longer block (removed from what is sent and logged); a Feature article with problems
+  // stays behind while its Story goes; the Story and Collection covers fall back to the first photo sent.
   if (p.kind === 'feature') {
     const a = readArticle(lib, p.id)
     if (a) {
       // Checked again now (read only): photos may have left the Story since the article came in.
       const members = storyBranch(s, p.id).map((id) => byId.get(id)).filter((x): x is PhotoRow => !!x).map((x) => ({ ref: x.variantNo > 1 ? `${x.rawKey}-v${x.variantNo}` : x.rawKey, rawKey: x.rawKey, publicId: x.publicId }))
-      const problems = checkPackage(a.folder, members).problems
-      if (problems.length) return `Its Feature article has problems: ${problems.slice(0, 3).join('; ')}`
-      articles.set(p.id, a)
+      const hard = checkPackage(a.folder, members).problems.filter((x) => !x.includes('[VERIFY]')) // markers are removed when sent
+      if (hard.length) notes.push({ kind: 'article', text: `${storyPath(s, p.id)}: its Feature article stayed behind (the Story went): ${hard.slice(0, 3).join('; ')}`, photos: [], seriesId: s.id, storyId: p.id })
+      else articles.set(p.id, a)
     }
   }
   const branch = storyBranch(s, p.id).filter((id) => ok.has(id))
   if (!branch.length) {
     const all = storyBranch(s, p.id).map((id) => byId.get(id)).filter((x): x is PhotoRow => !!x)
+    if (!all.length) return 'It has no photos yet'
     const noId = all.filter((x) => !x.publicId).length
     if (noId && noId === all.length) return `None of its ${all.length} photos has a Photo ID yet. In the Library, select them, Organise › New Shoot from Selection (if they have no Shoot), then Organise › Assign Photo IDs`
     return 'None of its photos can be published (see the photos in Blocked for why)'
   }
-  if (p.coverPhotoId === null) return 'It has no cover (choose one of its photos as Cover)'
-  if (!branch.includes(p.coverPhotoId)) return 'Its cover cannot be published (Private, missing or not in the Story)'
   return null
 }
 
@@ -510,12 +549,8 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   const okPhoto = new Map(c.photos.map((p) => [p.id, p]))
   const pid = (id: number): string | null => okPhoto.get(id)?.publicId ?? null
   const includedTrees = c.trees.filter((t) => c.included.has(t.id)).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
-  // 0.10.1: a writer may cite a photo by its raw name; if the photo had no Photo ID when the text was imported, the raw
-  // name is still in the text. At publish every raw name of a photo with a Photo ID becomes that Photo ID.
-  const toPub = new Map<string, string>()
-  const norm = (k: string): string => { const t = k.toLowerCase().replace(/\.jpe?g$/, ''); const m = /^(\d{8})-\1-(.+)$/.exec(t); return m ? `${m[1]}-${m[2]}` : t }
-  for (const r of lib.db.prepare('SELECT raw_key, public_id FROM photos WHERE public_id IS NOT NULL AND retired = 0').all() as { raw_key: string; public_id: string }[]) toPub.set(norm(r.raw_key), r.public_id)
-  const pub = (t: string): string => (t ? t.replace(/\b\d{8}-(?:\d{8}-)?[A-Za-z0-9]{4}\d{4}(?:\.jpe?g)?\b/g, (m0) => toPub.get(norm(m0)) ?? m0) : t)
+  // 0.10.1/0.10.3: raw names become Photo IDs and [VERIFY] markers go: done (and logged) over whole records below.
+  const pub = (t: string): string => t
 
   // Previous names and slugs.
   const hist = (kind: string): Map<number, string[]> => {
@@ -746,7 +781,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       title: s.title,
       summary: pub(s.summary),
       narrative: pub(s.narrative),
-      primary: c.nodes.get(s.primaryNodeId!)!.publicId,
+      primary: c.nodes.get(c.primaryOf.get(s.id) ?? s.primaryNodeId!)!.publicId,
       secondary: s.secondary.filter((id) => pubSeriesNode(s.id, id)).map((id) => c.nodes.get(id)!.publicId),
       supporting: s.supporting.filter((id) => pubSeriesNode(s.id, id)).map((id) => c.nodes.get(id)!.publicId),
       themeRationale: s.themeRationale,
@@ -847,11 +882,26 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
     return { code, name: s.name, slug: slugify(s.name) || code.toLowerCase(), dates: { from: ds[0] ?? null, to: ds.at(-1) ?? null }, photoCount: ps.length }
   })
 
-  // 0.10.2: every text in the Collections and Feature records (headline, Story photo titles, sources, update notes…,
-  // not only the narrative) has raw names of photos with a Photo ID swapped for the Photo ID.
-  const deep = <T>(v: T): T => (typeof v === 'string' ? (pub(v) as unknown as T) : Array.isArray(v) ? (v.map(deep) as unknown as T) : v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) as T) : v)
-  for (let i = 0; i < seriesRecs.length; i++) seriesRecs[i] = deep(seriesRecs[i])
-  for (let i = 0; i < featureRecs.length; i++) featureRecs[i] = deep(featureRecs[i])
+  // 0.10.2/0.10.3: every text that leaves (Collections, Stories, Features and photo texts) is cleaned: raw names of photos
+  // become their Photo IDs (names of photos without one are taken out) and [VERIFY] markers are removed. Each is logged
+  // as a note on the job of the Collection it belongs to.
+  const rowOf = new Map([...seriesByRow].map(([row, r]) => [r.id, row]))
+  const logTally = (t: CleanTally, where: string, seriesId?: number): void => {
+    if (t.verify.length) c.notes.push({ kind: 'verify', text: `${where}: ${t.verify.length} [VERIFY] marker${t.verify.length === 1 ? '' : 's'} removed from the published text (${t.verify.slice(0, 2).join(' · ')})`, photos: [], seriesId })
+    if (t.swapped) c.notes.push({ kind: 'names', text: `${where}: ${t.swapped} camera file name${t.swapped === 1 ? '' : 's'} replaced by Photo IDs`, photos: [], seriesId })
+    if (t.removed.length) c.notes.push({ kind: 'names', text: `${where}: camera file name${t.removed.length === 1 ? '' : 's'} of photos without a Photo ID taken out (${[...new Set(t.removed)].slice(0, 3).join(', ')})`, photos: [], seriesId })
+  }
+  const deep = <T>(v: T, t: CleanTally): T => (typeof v === 'string' ? (c.clean(v, t) as unknown as T) : Array.isArray(v) ? (v.map((x) => deep(x, t)) as unknown as T) : v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, t)])) as T) : v)
+  for (let i = 0; i < seriesRecs.length; i++) { const t = newTally(); seriesRecs[i] = deep(seriesRecs[i], t); logTally(t, seriesRecs[i].title, rowOf.get(seriesRecs[i].id)) }
+  for (let i = 0; i < featureRecs.length; i++) { const t = newTally(); featureRecs[i] = deep(featureRecs[i], t); logTally(t, `Feature ${featureRecs[i].title}`) }
+  for (const ph of photos) {
+    const t = newTally()
+    ph.title = c.clean(ph.title, t); ph.caption = c.clean(ph.caption, t); ph.alt = c.clean(ph.alt, t); ph.note = c.clean(ph.note, t)
+    if (!t.verify.length && !t.removed.length && !t.swapped) continue
+    const owners = seriesRecs.filter((r) => r.members.includes(ph.id))
+    if (!owners.length) logTally(t, `Photo ${ph.id}`)
+    for (const o of owners) logTally(t, `Photo ${ph.id}`, rowOf.get(o.id))
+  }
   for (const [k, v] of seriesByRow) seriesByRow.set(k, seriesRecs.find((x) => x.id === v.id) ?? v)
 
   return {

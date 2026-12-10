@@ -1,5 +1,6 @@
 declare const __BUILD_DATE__: string
 // Every request from the interface arrives here. Mutating calls run as one action and return a delta.
+import { dropJob } from './services/publish/jobs'
 import { BrowserWindow, clipboard, dialog, shell, app, net, safeStorage } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -1223,6 +1224,11 @@ export class Api {
     })
     if (r.canceled || !r.filePaths[0]) return null
     return this.publisher.saveToFolder(siteId, r.filePaths[0], note)
+  }
+
+  /** 0.10.3: take a waiting job off the queue (the Story or Collection stays ticked). */
+  dropPublishJob(jobId: number): void {
+    dropJob(this.need(), jobId)
   }
 
   publishHistory(siteId: number) {

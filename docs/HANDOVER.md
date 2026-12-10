@@ -2,11 +2,11 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-**CURRENT RELEASE: 0.10.2 (9 Dec 2026; sections 10.11–10.12)**. 0.10.0 (9 Dec 2026), built in ONE build from `docs/Facets_0.10_Spec.md` (the owner asked for one or two stages; Build 1 and Build 2 were merged). See section 10.10.** Library format 8; standards: Editorial Exchange 1.3, Editorial Approach Guide 1.0, Web Content 1.6, Feature 1.2 (note). **NEXT:** the owner's acceptance test of section 12 of the spec on *Birds of Trinidad and Tobago* (identities from `website/editorial/identities.csv`, then the Mot Mot pilot through Claude, then publish), then his notes decide 0.11 (spec §11: more Perspectives, branching, split/merge/promote). The site's small 1.6 update is `docs/10_Site_Update_for_Standard_1.6.md` in `SCMWJTT/photo` (PR #2 there holds the standards copy and samples).
+**CURRENT RELEASE: 0.10.3 (10 Dec 2026; section 10.13: the Publish job queue, warn never block; library format 9)**. Before it 0.10.1–0.10.2 (sections 10.11–10.12). 0.10.0 (9 Dec 2026), built in ONE build from `docs/Facets_0.10_Spec.md` (the owner asked for one or two stages; Build 1 and Build 2 were merged). See section 10.10.** Library format 8; standards: Editorial Exchange 1.3, Editorial Approach Guide 1.0, Web Content 1.6, Feature 1.2 (note). **NEXT:** the owner's acceptance test of section 12 of the spec on *Birds of Trinidad and Tobago* (identities from `website/editorial/identities.csv`, then the Mot Mot pilot through Claude, then publish), then his notes decide 0.11 (spec §11: more Perspectives, branching, split/merge/promote). The site's small 1.6 update is `docs/10_Site_Update_for_Standard_1.6.md` in `SCMWJTT/photo` (PR #2 there holds the standards copy and samples).
 
 **0.9 is complete (0.9.0, 7 Dec 2026).** Build 1 (0.9.0-a) changed the model; Build 2 (0.9.0) changed the interface (section 10.8). **Next:** the owner uses 0.9.0 on his library and publishes to Fotografia for the first time (after the website session has brought the site to standard 1.5); his notes decide the next build. Loose ends Build 2 left are listed in section 10.8.
 
-Last updated: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
+Last updated: 10 December 2026, after release **0.10.3** (section 10.13). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
 © Cynmark Systems Limited.
 
 ---
@@ -47,7 +47,7 @@ All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.
 
 Publishing to websites (0.6.0) is specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md` (now 1.4); 0.7.0 in `docs/Facets_0.7_Spec.md`; 0.8.0 in `docs/Editorial_Exchange_Standard.md` (1.1) and `docs/Feature_Standard.md` (1.1). See section 10.
 
-Tests: **158 automated tests, all passing** (0.10.0; `tests/v0100.test.ts` holds the 0.10 tests and the end-to-end workflow on `samples/birdsoftt`) (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **161 automated tests, all passing** (0.10.3, with `tests/v0103.test.ts` for the job queue; 0.10.0: `tests/v0100.test.ts` holds the 0.10 tests and the end-to-end workflow on `samples/birdsoftt`) (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -447,6 +447,18 @@ Owner's note from using 0.9.0: clicking a Story in the middle pane never changed
 - The tab reads **Story** when a Story is edited; the Story editor's heading is `COL-9: Birds › Birds of Tobago`, and clicking the Collection part goes back to the Collection. The status bar's Editing line follows.
 - The Story's "Write-up" is labelled **Narrative**, as on Collections (field unchanged).
 - Discussed, not built yet: Sources and an optional map position for Stories (needs format 8 and standard 1.6), one shared layout for the Collection and Story editors.
+
+### 10.13 0.10.3 (10 Dec 2026): the Publish page rebuilt as a job queue; warn, never block
+
+Asked for by the owner after his first publishes: too many blocks and checks, failed jobs he could not find, messages that told him nothing, thumbnails he did not need. "Warn but still publish in a log… We can easily check the site after publishing and then come back and correct."
+
+- **Library format 9** adds `publish_jobs` (site, Collection, Story or NULL, kind story|feature|collection|remove, label, created, `publish_row` = the publish that took it (NULL = waiting), `notes` JSON, `held` reason). No migrate step. Jobs are written through the Tx (`queueJob` in `publish/jobs.ts`, called from `setStoryPublished` and `tickSeries`), so Undo removes them.
+- **The queue:** `Publisher.record()` (not Save to folder) calls `takeJobs`: every waiting job, and every job whose publish failed, points at the new publish with the notes about its item (`RuleNote.seriesId/storyId`; Collection notes go on the Collection job when one is in the publish, else on its Story jobs). Items held back keep waiting with the reason. A publish that stops before anything is recorded writes "The last publish stopped: …" on the waiting jobs. Status is derived: publishes.state live → Published (with notes), failed → Failed (taken again next time).
+- **Only holds:** a Private or Internal photo, a photo with no Photo ID, a missing file (`photoBlock`); the Collection itself Private/Internal; no usable Primary Facet anywhere; a Story with no photos that can go; a Story under an unticked Story. The site unreachable stops the publish (as before).
+- **Now notes, not blocks:** `[VERIFY…]` anywhere (removed by `makeCleaner` in `build.ts`); camera file names (swapped, or taken out when the photo has no Photo ID; Feature article text files too, via `featureFiles(c, log)` returning cleaned `text`); Collection and Story covers (fall back to the first photo sent); Seed stage (no longer skipped); Feature article problems (Story goes, article stays behind). The privacy audit stays as a last resort (it should never fire now for names).
+- **Publish page** (`components/Publish.tsx`): the stops, compact progress, the job list (expandable log, Open it, Take off the queue), "Also in this publish" summary line, "Show N other notes", note field, Publish and Save to folder. Thumbnails, tabs and the photo-pair views are gone. History on the left unchanged.
+- Tests: `tests/v0103.test.ts`; blocking tests in v060/v080/v090/v0100 rewritten to the new rule. Screenshot library makes a site with one publish and waiting jobs.
+- **Owner's notes still open for the clean-up version:** new Shoots default to Private (lock on every tile); too many hidden rules elsewhere. The Fotografia changes he mentioned (no COL codes on cards, showing 1.6 fields) wait for his request.
 
 ### 10.12 0.10.2 (9 Dec 2026): privacy check on the first Story publish
 

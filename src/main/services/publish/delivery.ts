@@ -6,7 +6,7 @@ import type { Library } from '../../db/library'
 import type { CheckLine, Site } from '@shared/types'
 import {
   FORMAT, STANDARD, buildRecords, buildRedirects, buildWithdrawn, diffAgainst, jsonFile, nextPublishId, privacyAudit, recordHash, runChecks, selectContent,
-  type Audit, type Content, type Diff, type ImageInfo, type Ledger, type Records, type Warning, type WithdrawnRecord
+  newTally, type Audit, type Content, type Diff, type ImageInfo, type Ledger, type Records, type Warning, type WithdrawnRecord
 } from './build'
 import { publicSidecar, type Made } from './images'
 
@@ -44,19 +44,36 @@ export function prepare(lib: Library, site: Site, ledger: Ledger | null, images:
   const files = dataFiles(records, withdrawn).map(([name, text]) => ({ name, text }))
   for (const [id, x] of sidecars) files.push({ name: `xmp/${id}.xmp`, text: x })
   // Feature packages travel with the delivery (1.5); their text files are audited like the data.
-  for (const f of featureFiles(content)) if (/\.(md|json|csv|svg|txt|vtt)$/i.test(f.path)) files.push({ name: f.path, text: fs.readFileSync(f.file!, 'utf8') })
+  for (const f of featureFiles(content, true)) if (f.text !== undefined) files.push({ name: f.path, text: f.text })
   const audit = privacyAudit(lib, content, records, files)
   const publishId = nextPublishId(ledger?.latest, ...knownIds)
   return { site, content, records, diff, withdrawn, warnings, audit, ledger, publishId, previousPublishId: ledger?.latest ?? null, images, sidecars }
 }
 
-/** Files of the Feature packages of the delivered Feature Stories: features/<slug>/… (1.5). briefs.md never leaves. */
-export function featureFiles(c: Content): DeliveryFile[] {
+/**
+ * Files of the Feature packages of the delivered Feature Stories: features/<slug>/… (1.5). briefs.md never leaves.
+ * 0.10.3: text files go cleaned (camera names → Photo IDs, [VERIFY] markers removed); with `log`, what was done is noted.
+ */
+export function featureFiles(c: Content, log = false): DeliveryFile[] {
   const out: DeliveryFile[] = []
-  for (const a of [...c.articles.values()].sort((x, y) => x.slug.localeCompare(y.slug)))
-    for (const rel of a.files) if (rel !== 'briefs.md') out.push({ path: `features/${a.slug}/${rel}`, file: path.join(a.folder, ...rel.split('/')) })
+  for (const [storyId, a] of [...c.articles].sort(([, x], [, y]) => x.slug.localeCompare(y.slug))) {
+    const t = newTally()
+    for (const rel of a.files) {
+      if (rel === 'briefs.md') continue
+      const file = path.join(a.folder, ...rel.split('/'))
+      if (TEXT.test(rel)) out.push({ path: `features/${a.slug}/${rel}`, text: c.clean(fs.readFileSync(file, 'utf8'), t) })
+      else out.push({ path: `features/${a.slug}/${rel}`, file })
+    }
+    if (!log) continue
+    const seriesId = c.series.find((s) => s.parts.some((p) => p.id === storyId))?.id
+    const where = `Feature article ${a.slug}`
+    if (t.verify.length) c.notes.push({ kind: 'verify', text: `${where}: ${t.verify.length} [VERIFY] marker${t.verify.length === 1 ? '' : 's'} removed from the published text`, photos: [], seriesId, storyId })
+    if (t.swapped) c.notes.push({ kind: 'names', text: `${where}: ${t.swapped} camera file name${t.swapped === 1 ? '' : 's'} replaced by Photo IDs`, photos: [], seriesId, storyId })
+    if (t.removed.length) c.notes.push({ kind: 'names', text: `${where}: camera file names of photos without a Photo ID taken out (${[...new Set(t.removed)].slice(0, 3).join(', ')})`, photos: [], seriesId, storyId })
+  }
   return out
 }
+const TEXT = /\.(md|json|csv|svg|txt|vtt|html?)$/i
 
 function dataFiles(r: Records, withdrawn: WithdrawnRecord[]): [string, string][] {
   return [

@@ -249,12 +249,12 @@ describe('Images, sidecars and privacy (standard 7–8)', () => {
     expect(x1).not.toContain('GPSLatitude') // private place
   }, 60000)
 
-  it('the privacy audit stops a delivery that would leak a camera file name', async () => {
+  it('0.10.3: a camera file name in a text is cleaned before it leaves (never a stop)', async () => {
     fx.lib.action('t', (tx) => C.applyEdits(tx, [fx.ids[0]], [{ field: 'note', value: 'See 20130115-GZ3A7589 for the original.' }]))
     const { images } = await makeImages(fx.lib, fx.site, selectContent(fx.lib, fx.site).photos)
     const p = prepare(fx.lib, fx.site, null, images)
-    expect(p.audit.passed).toBe(false)
-    expect(p.audit.problems.join(' ')).toMatch(/camera file name/)
+    expect(p.audit.passed).toBe(true)
+    expect(JSON.stringify(p.records.photos)).not.toContain('20130115-GZ3A7589')
     fx.lib.undo()
   }, 60000)
 

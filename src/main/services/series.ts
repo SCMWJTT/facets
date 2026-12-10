@@ -2,6 +2,7 @@
 // A Series is independent of Shoots: it never stores a shoot link, and changing its members
 // never changes a Photo's Shoot or Photo ID. Series IDs are issued outside the undo log.
 import type { Library, Tx } from '../db/library'
+import { queueJob } from './publish/jobs'
 import { PART_MAX_DEPTH, STAGES, type OverlapWarning, type Series, type SeriesPatch, type Stage, type StorySource } from '@shared/types'
 import { slugify } from '@shared/naming'
 import { SHORT_MAX, suggestShortName } from '@shared/shortname'
@@ -763,7 +764,7 @@ export function setStoryPublished(tx: Tx, lib: Library, sid: number, partIds: nu
   for (const partId of partIds) {
     partRow(lib, sid, partId)
     if (on && !collectionPublished(lib, sid)) throw new Error('Publish the Collection first: tick it for a website (Collection tab › Websites). A Story is shown on the site inside its Collection.')
-    if (tx.set('series_parts', partId, 'published', on ? 1 : 0)) n++
+    if (tx.set('series_parts', partId, 'published', on ? 1 : 0)) { n++; queueJob(tx, lib, sid, partId, on) }
     if (on) {
       const cov = (lib.db.prepare('SELECT cover_photo_id AS c FROM series_parts WHERE id = ?').get(partId) as { c: number | null }).c
       if (cov === null) {

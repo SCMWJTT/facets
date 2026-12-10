@@ -11,6 +11,9 @@ import * as ER from '../src/main/services/editorial/request'
 import * as EV from '../src/main/services/editorial/response'
 import { addSamplePhotos, buildBirdsCollection } from './birds'
 
+import * as W from '../src/main/services/sites'
+import { selectContent } from '../src/main/services/publish/build'
+import { takeJobs } from '../src/main/services/publish/jobs'
 const OUT = process.env.FACETS_MAKE_SHOT
 
 describe.skipIf(!OUT)('screenshot library', () => {
@@ -51,6 +54,14 @@ describe.skipIf(!OUT)('screenshot library', () => {
     fs.writeFileSync(path.join(w.folder, 'response', 'response.json'), JSON.stringify(answer, null, 2))
     const { resp, dir: rdir, notes } = EV.loadResponse(w.folder)
     EV.importResponse(lib, w.row, resp, { dir: rdir, notes })
+    // 0.10.3: a site with one publish done and jobs waiting (for the Publish page).
+    const site = act((tx) => W.createSite(tx, lib, 'Fotografia', { config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo', imageStore: 'repository' } as never }))
+    act((tx) => { W.tickSeries(tx, lib, site, [sid], true); S.setStoryPublished(tx, lib, sid, [mot], true) })
+    const c0 = selectContent(lib, W.readSites(lib)[0])
+    const row = Number(lib.db.prepare("INSERT INTO publishes (site_id, publish_id, created_at, state, counts, note) VALUES (?, 'P-0001', ?, 'live', ?, 'Mot Mot, first version')").run(site, new Date(Date.now() - 86400000).toISOString(), JSON.stringify({ photos: 6, series: 1, added: 6 })).lastInsertRowid)
+    takeJobs(lib, site, row, [], c0.notes)
+    const owls = act((tx) => S.createPart(tx, lib, sid, null, 'Owls'))
+    act((tx) => S.setStoryPublished(tx, lib, sid, [stories.get('Scarlet Ibis')!, owls], true))
     lib.close()
     expect(fs.existsSync(path.join(dir, 'library.sqlite'))).toBe(true)
   }, 120000)

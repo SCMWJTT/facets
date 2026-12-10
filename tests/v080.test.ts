@@ -123,7 +123,7 @@ describe('what is in a photo, key photos, Feature Parts', () => {
     expect([fr.series, fr.part, fr.key, fr.photos.length]).toEqual([s.publicId, pr.id, ['TOBP-00002'], 3])
   })
 
-  it('a [VERIFY] marker keeps a photo or Series off the website', async () => {
+  it('0.10.3: a [VERIFY] marker no longer holds anything back; it is removed from what is sent and logged', async () => {
     const { lib, dir } = newLib('v080verify')
     const ids = await addPhotos(lib, dir, 2, 'V')
     const birds = act(lib, (tx) => C.findOrCreatePath(tx, lib, tree(lib, 'subject'), ['Birds'])!)
@@ -133,13 +133,15 @@ describe('what is in a photo, key photos, Feature Parts', () => {
     const siteId = act(lib, (tx) => W.createSite(tx, lib, 'Fotografia', { config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo' } as never }))
     act(lib, (tx) => { W.tickSeries(tx, lib, siteId, [sid], true); const st = S.storyFromPhotos(tx, lib, sid, ids, 'Roost'); S.setStoryPublished(tx, lib, sid, [st], true); S.updateSeries(tx, lib, sid, { coverPhotoId: ids[1] }); S.updatePart(tx, lib, sid, st, { coverPhotoId: ids[1] }) })
     const c = selectContent(lib, W.readSites(lib)[0])
-    expect(c.blocked.find((b) => b.photoId === ids[0])!.reason).toMatch(/VERIFY/)
-    expect(c.photos.map((p) => p.id)).toEqual([ids[1]])
-    // A [VERIFY] in the Collection's text keeps the whole Collection (and so its photos) off the site.
+    expect(c.blocked).toEqual([])
+    expect(c.photos.map((p) => p.id)).toEqual(ids)
     act(lib, (tx) => S.updateSeries(tx, lib, sid, { summary: 'About 12,000 birds roost here [VERIFY: count]' }))
     const c2 = selectContent(lib, W.readSites(lib)[0])
-    expect(c2.blockedSeries[0].reason).toMatch(/VERIFY/)
-    expect(c2.photos).toEqual([])
+    expect(c2.blockedSeries).toEqual([])
+    const r = buildRecords(lib, c2, new Map())
+    expect(r.series[0].summary).toBe('About 12,000 birds roost here')
+    expect(r.photos.find((x) => x.caption.startsWith('Ibis'))!.caption).toBe('Ibis')
+    expect(c2.notes.filter((n) => n.kind === 'verify').map((n) => n.seriesId)).toEqual([sid, sid])
   })
 })
 
