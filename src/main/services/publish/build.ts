@@ -847,6 +847,13 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
     return { code, name: s.name, slug: slugify(s.name) || code.toLowerCase(), dates: { from: ds[0] ?? null, to: ds.at(-1) ?? null }, photoCount: ps.length }
   })
 
+  // 0.10.2: every text in the Collections and Feature records (headline, Story photo titles, sources, update notes…,
+  // not only the narrative) has raw names of photos with a Photo ID swapped for the Photo ID.
+  const deep = <T>(v: T): T => (typeof v === 'string' ? (pub(v) as unknown as T) : Array.isArray(v) ? (v.map(deep) as unknown as T) : v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) as T) : v)
+  for (let i = 0; i < seriesRecs.length; i++) seriesRecs[i] = deep(seriesRecs[i])
+  for (let i = 0; i < featureRecs.length; i++) featureRecs[i] = deep(featureRecs[i])
+  for (const [k, v] of seriesByRow) seriesByRow.set(k, seriesRecs.find((x) => x.id === v.id) ?? v)
+
   return {
     photos,
     series: seriesRecs,
@@ -1124,10 +1131,22 @@ export function privacyAudit(lib: Library, c: Content, r: Records, files: { name
     if (base.length >= 8 && /\d/.test(base) && !/^[a-z0-9]{4}-\d{5,}$/.test(base)) needles.add(base)
   }
   const rawPattern = /\b\d{8}-[A-Z0-9]{4}\d{4}\b/
+  // 0.10.2: say which name and where, so the owner can find it (e.g. in a Story's narrative or a photo caption).
+  const where = (text: string, at: number): string => {
+    const before = text.slice(0, at)
+    const name = [...before.matchAll(/"name":\s*"([^"]{1,80})"/g)].at(-1)?.[1] ?? [...before.matchAll(/"title":\s*"([^"]{1,80})"/g)].at(-1)?.[1]
+    const field = [...before.matchAll(/"([A-Za-z]+)":\s*"[^"]*$/g)].at(-1)?.[1]
+    return `${name ? ` in "${name}"` : ''}${field ? ` (${field})` : ''}`
+  }
   for (const f of files) {
     const low = f.text.toLowerCase()
-    for (const n of needles) if (low.includes(n)) { problems.push(`${f.name} contains a camera file name.`); break }
-    if (rawPattern.test(f.text)) problems.push(`${f.name} contains something that looks like a camera file name.`)
+    let found = false
+    for (const n of needles) {
+      const at = low.indexOf(n)
+      if (at >= 0) { problems.push(`${f.name} contains a camera file name: ${f.text.slice(at, at + n.length)}${where(f.text, at)}. Give that photo a Photo ID (Shoot, then Assign Photo IDs) or take the name out of the text.`); found = true; break }
+    }
+    const m = rawPattern.exec(f.text)
+    if (m && !found) problems.push(`${f.name} contains something that looks like a camera file name: ${m[0]}${where(f.text, m.index)}.`)
     if (/[A-Za-z]:\\|\/Users\/|\/home\//.test(f.text)) problems.push(`${f.name} contains a file path from this computer.`)
   }
   // Every node reference must be a published, Public node.

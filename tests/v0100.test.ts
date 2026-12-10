@@ -16,6 +16,7 @@ import * as ER from '../src/main/services/editorial/request'
 import * as EV from '../src/main/services/editorial/response'
 import { buildRecords, selectContent } from '../src/main/services/publish/build'
 import { Publisher } from '../src/main/services/publish/run'
+import { prepare } from '../src/main/services/publish/delivery'
 import { hasGps } from '../src/main/services/exif'
 import { freshDir, stripFormat8 } from './helpers'
 import { addSamplePhotos, buildBirdsCollection, readFolders, SAMPLE } from './birds'
@@ -342,6 +343,20 @@ describe('0.10.1: raw names left in text become Photo IDs at publish', () => {
     const rec = buildRecords(lib, selectContent(lib, site), new Map()).series[0].parts.find((p) => p.name === 'Mot Mot')!
     expect(rec.writeup).toBe(`The *Motmot on a Vine* (${raw.publicId}) shows the crown.`)
     expect(JSON.stringify(rec)).not.toContain(raw.rawKey)
+    // 0.10.2: every text field, not only the narrative (headline, the Story's photo titles, sources).
+    act(lib, (tx) => {
+      ST.updateStory(tx, lib, mot, { headline: `Seen in ${raw.rawKey}`, sources: [{ text: `Field notes for ${raw.rawKey}`, url: '' }] })
+      ST.setStoryPhotoTexts(tx, lib, mot, [{ photoId: m.members[1], title: `Like ${raw.rawKey}` }])
+    })
+    const p1 = prepare(lib, site, null, new Map())
+    expect(JSON.stringify(p1.records.series)).not.toContain(raw.rawKey)
+    expect(p1.audit.problems).toEqual([])
+    // A raw name of a photo with no Photo ID stays, and the check says which name and where.
+    const other = C.readPhotos(lib, [stories.get('Scarlet Ibis') ? story(lib, sid, stories.get('Scarlet Ibis')!).members[0] : 0])[0]
+    lib.db.prepare('UPDATE photos SET public_id = NULL WHERE id = ?').run(other.id)
+    act(lib, (tx) => S.updatePart(tx, lib, sid, mot, { writeup: `Compare ${other.rawKey}.` }))
+    const p2 = prepare(lib, site, null, new Map())
+    expect(p2.audit.problems.join(' ')).toContain(`camera file name: ${other.rawKey} in "Mot Mot" (writeup)`)
     // Without Photo IDs the Story is held back with a reason that says what to do.
     lib.db.prepare('UPDATE photos SET public_id = NULL WHERE id IN (' + m.members.join(',') + ')').run()
     const c = selectContent(lib, site)

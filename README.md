@@ -120,6 +120,11 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.10.2: no camera names reach the site
+
+- Every text sent with a Collection (headline, the Story's photo titles and captions, sources, update notes, narratives) has camera file names of photos with a Photo ID swapped for the Photo ID when you publish.
+- If a camera name is still found (a photo with no Photo ID), the privacy check now says which name and where, e.g. `20131229-GZ3A1417 in "Mot Mot" (writeup)`.
+
 ## Version 0.10.1: clearer publish blocks
 
 - A Story whose photos have **no Photo ID** now says so on its Story tab (with **Select them**) and in Publish › Blocked, with what to do: put them in a Shoot (Organise › New Shoot from Selection), then Organise › Assign Photo IDs.
