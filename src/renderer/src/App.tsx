@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { IOEditor } from './components/ImageObjects'
 import { act, bridge, call } from './api'
 import { useStore, EMPTY_FILTERS, legacyGroups, legacyGroupKey, type Filters, type Source, type UiPrefs, type View } from './store'
 import type { Delta, Snapshot } from '@shared/types'
@@ -110,6 +111,7 @@ useStore.subscribe((now, prev) => {
 export function App() {
   const library = useStore((s) => s.library)
   const workspace = useStore((s) => s.workspace)
+  const ioEdit = useStore((s) => s.ioEdit)
   const theme = useStore((s) => s.ui.theme)
   useEffect(() => { document.documentElement.classList.toggle('light', theme === 'light') }, [theme])
   // 0.9: once, after the library was upgraded to Collections and Stories, say what the upgrade changed.
@@ -144,6 +146,8 @@ export function App() {
   return (
     <div className="app">
       <TitleBar />
+      {ioEdit !== null && <IOEditor key={ioEdit} />}
+      {ioEdit === null && <>
       {(workspace === 'library' || workspace === 'map') && <LibraryWorkspace map={workspace === 'map'} />}
       {workspace === 'hierarchies' && <div className="main"><div className="grow" style={{ minWidth: 0 }}><Explorer /></div></div>}
       {workspace === 'registry' && <Registry />}
@@ -151,6 +155,7 @@ export function App() {
       {workspace === 'editorial' && <EditorialWorkspace />}
       {workspace === 'publish' && <PublishWorkspace />}
       {workspace === 'history' && <Coming icon="history" title="History" stage={9} text="Every operation, with filters, a preview and revert with conflict checks. Every change is already being recorded, so this history will reach back to today. Undo and redo work now (Ctrl+Z, Ctrl+Y)." />}
+      </>}
       <StatusBar />
       <Dialogs />
       <PickerHost />

@@ -120,6 +120,16 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.12.0: Image Objects (build 1)
+
+Built from [docs/Facets_0.12_IO_Build_1.md](docs/Facets_0.12_IO_Build_1.md), sending [IO Standard 0.1](docs/IO_Standard_0.1.md). Library format 11 (your library is backed up and upgraded the first time; nothing is removed).
+
+- **Image Objects** say what photos *do* on a page: a **full-width** image, an **inset** beside a paragraph, a **gallery grid**, a **Story card**, a **gallery poster**, a **photo sequence**, an **annotated detail** (numbered marks with notes) or a small **map inset**. Each has its own crop and its own words, so one photo can be a wide lead, a square card and a tight inset at once.
+- **Where:** the new **Image Objects** tab in Collections lists the Story's (or Collection's) Image Objects by place on the page (lead, in the write-up, after it) with **Add Image Object**. With one photo selected (any module, if you add the tab with **+**) it shows every Image Object using it; with several, **Create Image Object from selection**. A site's home-page Image Objects are in Settings › Sites.
+- **The editor** opens over the workspace: photos on the left (add selected, order, take out), the photo in the middle with **Crop** (Free, 16:9, 3:2, 1:1, 4:5), **Keep visible**, **Point** and **Rectangle** marks (drag to move, corners to resize, exact numbers below), and on the right the place on the page, the words, the photo's own words for this use, links, options and a **rough preview** (wide and narrow). **Save**, **Mark Ready**, **Back to Draft**, **Duplicate**, **Delete**; Ctrl+S saves; everything undoes.
+- **Publishing:** only sites with **Send Image Objects** turned on (Settings › Sites) get them, in `manifest.json › imageObjects`; Fotografia gets exactly what it got before. Ready → a Publish order; changed → Update; deleted → Remove; Back to Draft leaves what the site has. New checks PUB-070 to PUB-074 (docs/Error_Codes.md), warnings except when the page is not delivered.
+- Not yet: Image Object words through the editorial exchange, Map Group / Story Icon / Story Bar, curved marks, and the IO 1.0 rules (privacy, revision history and so on).
+
 ## Version 0.11.0: publishing rebuilt around orders and jobs
 
 Built from [docs/Facets_0.11_Publishing_Spec.md](docs/Facets_0.11_Publishing_Spec.md). Library format 10 (your library is backed up and upgraded the first time; nothing is removed).

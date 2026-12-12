@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Delta, TNode, Tree, ImportRecord, PasteSpec, PhotoRow, PhotoSet, Series, SeriesPart, Settings, Shoot, Site, Feature, Snapshot, WorkingGroup } from '@shared/types'
 import { GROUP_PALETTE } from '@shared/types'
+import type { ImageObject } from '@shared/io-types'
 import { DEFAULT_PROFILES, PRESETS, applyPreset, cleanProfile, profileFromOld, type Place, type Profile } from './tiles'
 import { pushSelection, loadBuffer, saveBuffer, type BufferEntry } from './buffer'
 import { tabsFor, type ModuleKey } from './inspectors'
@@ -215,6 +216,8 @@ export interface LibState {
   sets: PhotoSet[]
   imports: ImportRecord[]
   sites: Site[]
+  imageObjects: ImageObject[] // 0.12
+  ioEdit: number | null // 0.12: the Image Object open in the editor (row id)
   features: Feature[]
   settings: Settings | null
   canUndo: string | null
@@ -369,6 +372,8 @@ export const useStore = create<LibState>((set, get) => ({
   seriesTarget: null,
   partFocus: null,
   storyEdit: null,
+  imageObjects: [],
+  ioEdit: null,
   partRename: null,
   publishFocus: null,
   takeOutOffer: null,
@@ -404,6 +409,8 @@ export const useStore = create<LibState>((set, get) => ({
       sites: s.sites ?? [],
       features: s.features ?? [],
       groups: s.groups ?? [],
+      imageObjects: s.imageObjects ?? [],
+      ioEdit: null,
       settings: s.settings,
       canUndo: s.canUndo,
       canRedo: s.canRedo,
@@ -446,6 +453,7 @@ export const useStore = create<LibState>((set, get) => ({
     if (d.sites) patch.sites = d.sites
     if (d.features) patch.features = d.features
     if (d.groups) patch.groups = d.groups
+    if (d.imageObjects) patch.imageObjects = d.imageObjects
     if (d.settings) patch.settings = d.settings
     set(patch)
   },

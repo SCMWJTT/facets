@@ -1,4 +1,5 @@
 // One delivery (standard 6): preparing it, writing it to a folder, and checking a delivery folder.
+import { IO_STANDARD, type IORecord } from './io'
 import fs from 'fs'
 import path from 'path'
 import sharp from 'sharp'
@@ -123,6 +124,7 @@ export interface Manifest {
   recordHashes: Record<string, string>
   privacyAudit: { passed: boolean; checkedAt: string }
   note: string
+  imageObjects?: { standard: string; objects: IORecord[] } // 0.12: only for sites that take Image Objects
 }
 
 /** Every file of the delivery, the manifest last. Images are included only for a site that keeps them in its repository. */
@@ -174,6 +176,10 @@ export function deliveryFiles(p: Prepared, opts: { appVersion: string; note: str
     recordHashes: p.diff.recordHashes,
     privacyAudit: { passed: p.audit.passed, checkedAt: createdAt },
     note: opts.note
+  }
+  if (p.records.imageObjects !== undefined) {
+    manifest.counts.imageObjects = p.records.imageObjects.length
+    manifest.imageObjects = { standard: IO_STANDARD, objects: p.records.imageObjects }
   }
   files.push({ path: 'manifest.json', text: jsonFile(manifest) })
   return { files, manifest }

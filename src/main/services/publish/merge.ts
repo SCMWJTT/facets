@@ -4,6 +4,7 @@
 // as last published; derived parts (memberships, counts, Album numbers, Shoot dates) are worked out again from the result.
 // Two invariants are tested: with every item ordered the result equals `fresh`; with nothing ordered it equals `pub`.
 import type { FeatureRecord, LocationRecord, NodeRecord, PartRecord, PhotoRecord, Records, SeriesRecord, ShootRecord } from './build'
+import { fitIO, type IORecord } from './io'
 
 export type Action = 'publish' | 'update' | 'remove'
 
@@ -16,15 +17,17 @@ export interface Published {
   locations: Map<string, LocationRecord>
   shoots: Map<string, ShootRecord>
   articles: Map<string, string> // Feature slug → hash of its package as sent
+  imageObjects: Map<string, IORecord> // 0.12: IO-… → record as sent
 }
 
-export const emptyPublished = (): Published => ({ publishId: null, photos: new Map(), series: new Map(), features: new Map(), nodes: new Map(), locations: new Map(), shoots: new Map(), articles: new Map() })
+export const emptyPublished = (): Published => ({ publishId: null, photos: new Map(), series: new Map(), features: new Map(), nodes: new Map(), locations: new Map(), shoots: new Map(), articles: new Map(), imageObjects: new Map() })
 
 export interface Plan {
   collections: Map<string, Action> // SER-… → action
   stories: Map<string, Action> // SER-…/p3 → action
   photos: Map<string, Action> // Photo ID → action
   albums: Set<string> // node public ids whose own record goes fresh
+  ios: Map<string, Action> // 0.12: IO-… → action
   keep?: Set<string> // live photos held only for a missing file or Photo ID: they stay in their Stories as they are
 }
 
@@ -38,7 +41,7 @@ export function withKept(fp: PartRecord | undefined, pp: PartRecord | undefined,
   return { ...fp, members }
 }
 
-export const emptyPlan = (): Plan => ({ collections: new Map(), stories: new Map(), photos: new Map(), albums: new Set() })
+export const emptyPlan = (): Plan => ({ collections: new Map(), stories: new Map(), photos: new Map(), albums: new Set(), ios: new Map() })
 
 export interface Merged {
   records: Records
@@ -297,8 +300,26 @@ export function mergeRecords(fresh: Records, pub: Published, plan: Plan): Merged
   const seriesByRow = new Map<number, SeriesRecord>()
   for (const [row, r] of fresh.seriesByRow) { const m = series.find((x) => x.id === r.id); if (m) seriesByRow.set(row, m) }
 
+  // 8. 0.12: Image Objects (only for a site that takes them): ordered ones fresh, the others as last sent, each fitted
+  //   to the photos and pages that go.
+  let imageObjects: IORecord[] | undefined
+  if (fresh.imageObjects !== undefined) {
+    const F = new Map(fresh.imageObjects.map((o) => [o.id, o]))
+    const photoSet = new Set(photos.map((p) => p.id))
+    imageObjects = []
+    for (const id of [...new Set([...F.keys(), ...pub.imageObjects.keys()])].sort()) {
+      const act = plan.ios?.get(id)
+      if (act === 'remove') continue
+      const rec = (act === 'publish' || act === 'update') && F.has(id) ? F.get(id) : pub.imageObjects.get(id)
+      if (!rec) continue
+      const fit = fitIO(rec, photoSet, series)
+      if (fit) imageObjects.push(fit)
+      else notes.push(`Image Object ${id}: left out (its page or its photos are not in this delivery)`)
+    }
+  }
+
   return {
-    records: { photos, series, facets: { trees: fresh.facets.trees, nodes: facetNodes }, locations, shoots, features, photoByRow, seriesByRow },
+    records: { photos, series, facets: { trees: fresh.facets.trees, nodes: facetNodes }, locations, shoots, features, photoByRow, seriesByRow, ...(imageObjects ? { imageObjects } : {}) },
     freshPhotos: freshSet,
     freshFeatures,
     freshParts,
@@ -315,11 +336,13 @@ export function planAll(fresh: Records, pub: Published): Plan {
   for (const p of fresh.photos) plan.photos.set(p.id, 'update')
   for (const p of pub.photos.keys()) if (!fresh.photos.some((x) => x.id === p)) plan.photos.set(p, 'remove')
   for (const n of [...fresh.facets.nodes, ...fresh.locations]) plan.albums.add(n.id)
+  for (const o of fresh.imageObjects ?? []) plan.ios.set(o.id, pub.imageObjects.has(o.id) ? 'update' : 'publish')
+  for (const id of pub.imageObjects.keys()) if (!(fresh.imageObjects ?? []).some((x) => x.id === id)) plan.ios.set(id, 'remove')
   return plan
 }
 
 /** The published set as records (for loading and for the invariant test). */
-export function publishedFrom(r: Pick<Records, 'photos' | 'series' | 'features' | 'facets' | 'locations' | 'shoots'>, publishId: string | null, articles: Map<string, string> = new Map()): Published {
+export function publishedFrom(r: Pick<Records, 'photos' | 'series' | 'features' | 'facets' | 'locations' | 'shoots' | 'imageObjects'>, publishId: string | null, articles: Map<string, string> = new Map()): Published {
   return {
     publishId,
     photos: new Map(r.photos.map((x) => [x.id, x])),
@@ -328,6 +351,7 @@ export function publishedFrom(r: Pick<Records, 'photos' | 'series' | 'features' 
     nodes: new Map(r.facets.nodes.map((x) => [x.id, x])),
     locations: new Map(r.locations.map((x) => [x.id, x])),
     shoots: new Map(r.shoots.map((x) => [x.code, x])),
-    articles
+    articles,
+    imageObjects: new Map((r.imageObjects ?? []).map((x) => [x.id, x]))
   }
 }

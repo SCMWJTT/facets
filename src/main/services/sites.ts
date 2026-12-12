@@ -20,7 +20,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   sizes: [2000, 1200, 600],
   quality: 82,
   elevation: true,
-  askBeforeRemoving: true
+  askBeforeRemoving: true,
+  imageObjects: false
 }
 
 type KeyReader = (libraryId: string, siteKey: string) => SiteKeyState

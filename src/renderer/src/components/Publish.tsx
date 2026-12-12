@@ -20,7 +20,7 @@ export interface Progress { siteId: number; publishId: string; step: string; don
 type Target = cmd.PublishTarget
 interface Check { code: string; level: 'block' | 'warn' | 'held'; text: string; target?: Target }
 interface Order {
-  id: number; siteId: number; kind: 'story' | 'feature' | 'collection' | 'photo' | 'album'; action: 'publish' | 'update' | 'remove'; itemKey: string
+  id: number; siteId: number; kind: 'story' | 'feature' | 'collection' | 'photo' | 'album' | 'io'; action: 'publish' | 'update' | 'remove'; itemKey: string
   seriesId: number | null; partId: number | null; photoId: number | null; nodeId: number | null; label: string; source: string
   changes: string[]; affects: string[]; photos: number; status: 'ready' | 'warn' | 'blocked' | 'review' | 'cancelled' | 'sent'; checks: Check[]
   urgent: boolean; created: string; updated: string; jobId: number | null; result: string; resultCode: string; jobNo: number | null; publishId: string | null
@@ -82,8 +82,8 @@ const usePub = create<{
 const pick = (item: PubItem): void => { usePub.setState({ item }); useStore.getState().openInspector('publishItem') }
 
 const ACTION: Record<Order['action'], string> = { publish: 'Publish', update: 'Update', remove: 'Remove' }
-const KIND: Record<Order['kind'], string> = { story: 'Story', feature: 'Feature Story', collection: 'Collection', photo: 'Photo', album: 'Album' }
-const SOURCE: Record<string, string> = { story: 'Story tab', collection: 'Collection tab', editorial: 'Editorial', library: 'Library', hierarchies: 'Hierarchies', auto: 'Edit to live content' }
+const KIND: Record<Order['kind'], string> = { story: 'Story', feature: 'Feature Story', collection: 'Collection', photo: 'Photo', album: 'Album', io: 'Image Object' }
+const SOURCE: Record<string, string> = { story: 'Story tab', collection: 'Collection tab', editorial: 'Editorial', library: 'Library', hierarchies: 'Hierarchies', auto: 'Edit to live content', 'image objects': 'Image Objects' }
 const STATUS: Record<string, { text: string; cls: string }> = {
   ready: { text: 'Ready', cls: 'live' },
   warn: { text: 'Ready with warnings', cls: 'notes' },
@@ -339,6 +339,7 @@ function goToOf(o: Order): Target | null {
   if (o.kind === 'collection') return o.seriesId !== null ? { kind: 'collection', seriesId: o.seriesId } : null
   if (o.kind === 'photo') return o.photoId !== null ? { kind: 'photo', photoId: o.photoId } : null
   if (o.kind === 'album') return o.nodeId !== null ? { kind: 'album', nodeId: o.nodeId } : null
+  if (o.kind === 'io') return { kind: 'io', ioId: o.itemKey.slice(3) }
   return null
 }
 

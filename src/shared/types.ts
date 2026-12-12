@@ -1,3 +1,4 @@
+import type { ImageObject } from './io-types'
 // Types shared by the main process (database side) and the interface.
 
 export type Status = 'draft' | 'ready' | 'published' | 'withdrawn'
@@ -425,6 +426,7 @@ export interface SiteConfig {
   quality: number
   elevation: boolean
   askBeforeRemoving: boolean
+  imageObjects: boolean // 0.12: send Image Objects (IO Standard 0.1) to this site
 }
 
 export interface SiteKeyState {
@@ -513,6 +515,7 @@ export interface Snapshot {
   sites: Site[]
   features: Feature[]
   groups: WorkingGroup[]
+  imageObjects: ImageObject[] // 0.12
   canUndo: string | null
   canRedo: string | null
 }
@@ -531,6 +534,7 @@ export interface Delta {
   sites?: Site[]
   features?: Feature[]
   groups?: WorkingGroup[]
+  imageObjects?: ImageObject[] // 0.12: the whole list (it is small)
   full?: boolean // the interface should reload everything
   canUndo: string | null
   canRedo: string | null

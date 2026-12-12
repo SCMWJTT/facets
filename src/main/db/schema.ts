@@ -798,6 +798,28 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE publishes ADD COLUMN result_code TEXT;
   ALTER TABLE publishes ADD COLUMN build_url TEXT;
   ALTER TABLE publishes ADD COLUMN info TEXT NOT NULL DEFAULT '{}';
+  `,
+  // ---- 11 (0.12): Image Objects (docs/IO_Standard_0.1.md). One row per editorial use of photos on a page: its type,
+  //   owner (Story, Collection or a site's home page), place on the page, status and its data (photos with crops and
+  //   marks, words, link, options) as JSON in library row ids. Public IDs are worked out only when it is sent.
+  `
+  CREATE TABLE image_objects (
+    id INTEGER PRIMARY KEY,
+    io_id TEXT NOT NULL UNIQUE,                  -- IO-<uuid>, never reused
+    type TEXT NOT NULL,
+    owner_kind TEXT NOT NULL,                    -- story | collection | site
+    series_id INTEGER,
+    part_id INTEGER,
+    site_id INTEGER,
+    slot TEXT NOT NULL DEFAULT 'end',            -- lead | body | end
+    ord INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'draft',        -- draft | ready
+    revision INTEGER NOT NULL DEFAULT 0,
+    data TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX image_objects_owner ON image_objects(owner_kind, series_id, part_id, site_id);
   `
 ]
 

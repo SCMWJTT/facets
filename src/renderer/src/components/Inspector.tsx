@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ImageObjectsTab } from './ImageObjects'
 import { PhotoWebsites } from './Websites'
 import type { EditableField, HistoryEntry, Identity, PhotoRow, TextMode } from '@shared/types'
 import { findPaths } from '@shared/kwpath'
@@ -76,6 +77,7 @@ export function Inspector({ seriesModule, custom }: { seriesModule?: number | nu
     if (cur === 'text') return <TextTab seriesId={seriesId} />
     if (cur === 'editorial') return <EditorialTab seriesId={seriesId} />
     if (cur === 'milestones') return <MilestonesTab seriesId={seriesId} />
+    if (cur === 'imageObjects') return <ImageObjectsTab seriesId={seriesId} photos={photos} />
     if (cur === 'keyword' || cur === 'publishItem' || cur === 'idRecord') return <div className="muted">This Inspector works in its own module ({cur === 'keyword' ? 'Hierarchies' : cur === 'publishItem' ? 'Publish' : 'Registry'}).</div>
     if (!photos.length) return null
     switch (cur) {

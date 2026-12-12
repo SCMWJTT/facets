@@ -31,9 +31,16 @@ export function stripFormat9(db: import('better-sqlite3').Database): void {
 
 /** Undo the format-10 (0.11) additions, so the library looks like a 0.10.4 library. */
 export function stripFormat10(db: import('better-sqlite3').Database): void {
+  stripFormat11(db)
   for (const t of ['publish_orders', 'published_records', 'site_rules']) db.exec(`DROP TABLE IF EXISTS ${t}`)
   db.exec('DROP INDEX IF EXISTS publish_orders_site')
   for (const c of ['job_no', 'result', 'result_code', 'build_url', 'info']) { try { db.exec(`ALTER TABLE publishes DROP COLUMN ${c}`) } catch { /* not there */ } }
+}
+
+/** Undo the format-11 (0.12) additions, so the library looks like a 0.11 library. */
+export function stripFormat11(db: import('better-sqlite3').Database): void {
+  db.exec('DROP INDEX IF EXISTS image_objects_owner')
+  db.exec('DROP TABLE IF EXISTS image_objects')
 }
 
 export function stripFormat8(db: import('better-sqlite3').Database): void {

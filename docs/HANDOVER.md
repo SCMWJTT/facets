@@ -1,14 +1,14 @@
 # Facets: project handover
 
-**Image Objects handoff.** The proposed [Image Object Standard](Image_Object_Standard.md), [Facets implementation notes](Facets_IO_Implementation.md), and [publisher implementation notes](Publisher_IO_Implementation.md) supersede the nine-type brief. See [schemas and fixtures](io/README.md). Facets 0.11 still ships Web Content Standard 1.6.
+**Image Objects: 0.12.0 (12 Dec 2026) builds IO Standard 0.1 (section 10.17).** The working subset is [IO Standard 0.1](IO_Standard_0.1.md) with [the example](io/v0.1.example.json) and the build spec [Facets_0.12_IO_Build_1.md](Facets_0.12_IO_Build_1.md). The [Image Object Standard 1.0 draft](Image_Object_Standard.md) and its two implementation notes are the long-term direction only; the nine-type brief is historical. Web Content Standard stays 1.6.
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-**CURRENT RELEASE: 0.10.4 (10 Dec 2026; section 10.14: publish logs, website build status, Details panel; fix for flattened Feature text)**. 0.10.3 (section 10.13: the Publish job queue, warn never block; library format 9). Before it 0.10.1–0.10.2 (sections 10.11–10.12). 0.10.0 (9 Dec 2026), built in ONE build from `docs/Facets_0.10_Spec.md` (the owner asked for one or two stages; Build 1 and Build 2 were merged). See section 10.10.** Library format 8; standards: Editorial Exchange 1.3, Editorial Approach Guide 1.0, Web Content 1.6, Feature 1.2 (note). **NEXT:** the owner's acceptance test of section 12 of the spec on *Birds of Trinidad and Tobago* (identities from `website/editorial/identities.csv`, then the Mot Mot pilot through Claude, then publish), then his notes decide 0.11 (spec §11: more Perspectives, branching, split/merge/promote). The site's small 1.6 update is `docs/10_Site_Update_for_Standard_1.6.md` in `SCMWJTT/photo` (PR #2 there holds the standards copy and samples).
+**CURRENT RELEASE: 0.12.0 (12 Dec 2026; section 10.17: Image Objects build 1, library format 11). Before it 0.11.0 (11 Dec 2026; section 10.16: publishing rebuilt around orders and jobs, library format 10). Earlier: 0.10.4 (10 Dec 2026; section 10.14: publish logs, website build status, Details panel; fix for flattened Feature text)**. 0.10.3 (section 10.13: the Publish job queue, warn never block; library format 9). Before it 0.10.1–0.10.2 (sections 10.11–10.12). 0.10.0 (9 Dec 2026), built in ONE build from `docs/Facets_0.10_Spec.md` (the owner asked for one or two stages; Build 1 and Build 2 were merged). See section 10.10.** Library format 8; standards: Editorial Exchange 1.3, Editorial Approach Guide 1.0, Web Content 1.6, Feature 1.2 (note). **NEXT:** the owner's acceptance test of section 12 of the spec on *Birds of Trinidad and Tobago* (identities from `website/editorial/identities.csv`, then the Mot Mot pilot through Claude, then publish), then his notes decide 0.11 (spec §11: more Perspectives, branching, split/merge/promote). The site's small 1.6 update is `docs/10_Site_Update_for_Standard_1.6.md` in `SCMWJTT/photo` (PR #2 there holds the standards copy and samples).
 
 **0.9 is complete (0.9.0, 7 Dec 2026).** Build 1 (0.9.0-a) changed the model; Build 2 (0.9.0) changed the interface (section 10.8). **Next:** the owner uses 0.9.0 on his library and publishes to Fotografia for the first time (after the website session has brought the site to standard 1.5); his notes decide the next build. Loose ends Build 2 left are listed in section 10.8.
 
-Last updated: 11 December 2026: 0.11 publishing plan agreed (section 10.15); current release **0.10.4** (section 10.14). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
+Last updated: 12 December 2026: release **0.12.0**, Image Objects build 1 (section 10.17). Before that: 11 December 2026: 0.11 publishing plan agreed (section 10.15); current release **0.10.4** (section 10.14). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
 © Cynmark Systems Limited.
 
 ---
@@ -450,6 +450,56 @@ Owner's note from using 0.9.0: clicking a Story in the middle pane never changed
 - The tab reads **Story** when a Story is edited; the Story editor's heading is `COL-9: Birds › Birds of Tobago`, and clicking the Collection part goes back to the Collection. The status bar's Editing line follows.
 - The Story's "Write-up" is labelled **Narrative**, as on Collections (field unchanged).
 - Discussed, not built yet: Sources and an optional map position for Stories (needs format 8 and standard 1.6), one shared layout for the Collection and Story editors.
+
+### 10.17 0.12.0 (12 Dec 2026): Image Objects, build 1, built
+
+Agreed with the owner the same day and built in one session from `docs/Facets_0.12_IO_Build_1.md`. The owner's
+direction: everything is test data; trim the 1.0 rules to accelerate; Facets is content-agnostic; a **new, plain IO test
+site** (separate repository, not yet created) shows the result, Fotografia stays as it is until Facets is richer.
+
+**What was built (for the developer):**
+- **Storage** (library format 11): table `image_objects` (integer `id` for Tx/undo, `io_id` = `IO-<uuid>`, type, owner
+  kind + `series_id`/`part_id`/`site_id`, `slot`, `ord`, `status` draft|ready, `revision` (+1 on each Mark Ready), `data`
+  JSON in library row ids). Service `services/imageobjects.ts` (`readImageObjects` leaves out IOs of deleted Stories or
+  Collections and adds `live`/`waiting` site ids from `published_records` / `publish_orders`; `createIO` with defaults:
+  covers, Story card headline and destination, grid source = owner; `updateIO`, `setIOStatus`, `duplicateIO`,
+  `deleteIO`, `reorderIO`). `imageObjects` is in the snapshot and in deltas (touched `image_objects`, `series*`, `sites`)
+  and is re-sent after each queue sync. API: `imageObjects`, `ioCreate`, `ioUpdate`, `ioSetStatus`, `ioDuplicate`,
+  `ioDelete`, `ioReorder`, `ioTypes`.
+- **One type register**: `src/shared/io-types.ts` (`IO_TYPES`: owners, slots, photo counts, canvas tools, fixed aspect,
+  words, per-photo words, options, destination/source), plus `ioProblems`, `paragraphs`, `plainText`, `quoteOf`,
+  `clampBox`. Adding a type = an entry + its rough preview (`Preview` in `ImageObjects.tsx`) + a case in `fitIO` if needed.
+- **Publishing** (`publish/io.ts`): `buildRecords` adds `imageObjects` + `ioChecks` only when `site.config.imageObjects`
+  (absent otherwise, so older sites' deliveries are byte-for-byte as before). `buildIORecords` resolves Photo IDs,
+  `SER-…`/`p<no>`, cleans words with the delivery cleaner, rebuilds the body anchor quote from the delivered write-up,
+  writes options at top level (`fade`, `side`, `layout`). `fitIO` (items left out when their photo is not delivered,
+  links dropped, null when the page is missing or too few photos) is used both when building and in `mergeRecords`
+  (step 8), so the invariants hold with IOs. `Published.imageObjects`, `Plan.ios`, `published_records` kind `io`,
+  `planAll`, `publishedFrom(Folder)`, `savePublishedSet` all carry them. `orders.ts`: kind `io`, item key `io:IO-…`,
+  source `image objects`; Ready new → publish, changed hash → update, row deleted → remove, Draft → nothing (site keeps
+  its version), held (PUB-070, or PUB-071 with too few photos) → a Blocked order. Rules PUB-070 (locked Block) to
+  PUB-074 (Warn) in `rules.ts` and docs/Error_Codes.md. `diffAgainst` adds `io:<id>` record hashes; `deliveryFiles`
+  adds `manifest.imageObjects = { standard: '0.1', objects }` and `counts.imageObjects`; `standard` stays `1.6`.
+  `sitesWithWork` includes sites that own home-page IOs.
+- **Interface** (`components/ImageObjects.tsx`): Inspector tab **Image Objects** (key `imageObjects`, in the Collections
+  module's default tabs; the Library keeps its four defaults, the tab can be added with **+**): page list grouped by slot
+  with status (Draft / Ready / Waiting to publish / on site), problem count, menu (Edit, Ready/Draft, Duplicate, Move
+  up/down, Delete); one photo → its uses; several → Create Image Object from selection (type → page). Settings › Sites:
+  **Send Image Objects** + `SiteIOList`. The **editor** (`IOEditor`, store `ioEdit`) replaces the workspace (App.tsx)
+  rather than sitting in the centre pane between the panels: left photos, centre canvas (SVG overlay in 0–1 units, crop
+  mask, HTML handles and numbers, aspect presets, zoom), right words/options/anchor picker/links/rough preview. Leaving it
+  by a module button or Go to saves pending changes as one step; Back asks first. Publish › Go to on an `io` order or
+  check opens the editor (`cmd.goTo` kind `io`).
+- **Tests**: `tests/v012.test.ts` (storage + undo, defaults, problems, paragraphs; queue: no IO for a site without the
+  switch, publish/update/draft/remove, Blocked PUB-070, PUB-071; merge invariants with IOs; a delivery saved to a folder
+  carries the manifest section and hashes). Upgrade tests strip format 11 (`stripFormat11` in helpers).
+
+**Differences from the build spec:** reorder in the list is Move up/down (menu), not drag; the editor takes the whole
+workspace instead of the centre pane only; the Library's default tabs are unchanged (add Image Objects with **+**).
+
+**Next:** the owner creates the IO test site repository and adds it as a site with Send Image Objects on; a separate
+session builds the site from `docs/IO_Standard_0.1.md` and `docs/io/v0.1.example.json` (build spec §7). Then the
+acceptance checks of build spec §9; then the later items of §8 in order.
 
 ### 10.16 0.11.0 (11 Dec 2026): publishing rebuilt around orders and jobs, built
 

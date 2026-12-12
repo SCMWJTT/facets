@@ -4,7 +4,7 @@
 export type InspectorKey =
   | 'describe' | 'keywords' | 'locate' | 'collection' | 'shoot' | 'websites' | 'writers' | 'camera' | 'history' | 'preview'
   | 'keyword' | 'publishItem' | 'idRecord'
-  | 'story' | 'text' | 'editorial' | 'milestones'
+  | 'story' | 'text' | 'editorial' | 'milestones' | 'imageObjects'
 
 export const INSPECTORS: { key: InspectorKey; label: string; works: string }[] = [
   { key: 'describe', label: 'Describe', works: 'photos' },
@@ -15,6 +15,7 @@ export const INSPECTORS: { key: InspectorKey; label: string; works: string }[] =
   { key: 'text', label: 'Text', works: "the Story in focus: its headline, summary, narrative and its own photo titles and captions (0.10)" },
   { key: 'editorial', label: 'Editorial', works: 'the Story or Collection in focus: points, pins, requests (0.10)' },
   { key: 'milestones', label: 'Milestones', works: 'the Story or Collection in focus (0.10)' },
+  { key: 'imageObjects', label: 'Image Objects', works: "the Story or Collection in focus: its Image Objects; or one photo's uses, or several photos to make one (0.12)" },
   { key: 'shoot', label: 'Shoot', works: 'photos' },
   { key: 'websites', label: 'Websites', works: 'photos' },
   { key: 'writers', label: 'Writers', works: 'photos' },
@@ -32,7 +33,7 @@ export type ModuleKey = 'library' | 'map' | 'series' | 'editorial' | 'publish' |
 export const MODULE_TABS: Record<ModuleKey, InspectorKey[]> = {
   library: ['describe', 'keywords', 'locate', 'collection'],
   map: ['locate', 'describe'],
-  series: ['collection', 'story', 'text', 'editorial', 'milestones', 'writers', 'describe', 'keywords', 'locate'],
+  series: ['collection', 'story', 'text', 'imageObjects', 'editorial', 'milestones', 'writers', 'describe', 'keywords', 'locate'],
   editorial: ['writers', 'describe', 'collection', 'text'],
   publish: ['publishItem', 'websites'],
   hierarchies: ['keyword', 'describe'],
@@ -67,6 +68,8 @@ export const FIELD_HOME: Record<string, InspectorKey> = {
   headline: 'text', storySummary: 'text', narrative: 'text', storyPhotoTexts: 'text', readerNote: 'text',
   points: 'editorial', pins: 'editorial', editorialRequest: 'editorial',
   milestoneList: 'milestones',
+  // 0.12: Image Objects
+  imageObjectList: 'imageObjects', imageObjectEditor: 'imageObjects',
   // New read-only and history views
   cameraBody: 'camera', lens: 'camera', exposure: 'camera', pixelSize: 'camera', filePath: 'camera', dates: 'camera', variant: 'camera',
   changes: 'history'

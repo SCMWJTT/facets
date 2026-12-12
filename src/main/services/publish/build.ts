@@ -13,6 +13,7 @@ import { updateNotes } from '../story'
 import { checkPackage, readArticle, type Article } from '../articles'
 import { readV7Report } from '../../db/library'
 import { holdsPhoto, type Rules } from './rules'
+import { buildIORecords, takesIO, type IOCheck, type IORecord } from './io'
 
 export const STANDARD = '1.6'
 export const FORMAT = 'facets-export/1'
@@ -528,6 +529,9 @@ export interface Records {
   /** photo row id → record, for the checks */
   photoByRow: Map<number, PhotoRecord>
   seriesByRow: Map<number, SeriesRecord>
+  /** 0.12: the site's Image Objects (undefined = the site does not take them) and their checks. */
+  imageObjects?: IORecord[]
+  ioChecks?: Map<string, IOCheck[]>
 }
 
 /** A Feature Story with what a delivery needs (0.9; tags were migrated to Feature Stories in format 7). */
@@ -928,7 +932,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
   }
   for (const [k, v] of seriesByRow) seriesByRow.set(k, seriesRecs.find((x) => x.id === v.id) ?? v)
 
-  return {
+  const out: Records = {
     photos,
     series: seriesRecs,
     facets: {
@@ -941,6 +945,13 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
     photoByRow,
     seriesByRow
   }
+  // 0.12: Image Objects, only for sites that take them (absent otherwise: the delivery is exactly as before).
+  if (takesIO(c)) {
+    const io = buildIORecords(lib, c, out)
+    out.imageObjects = io.records
+    out.ioChecks = io.checks
+  }
+  return out
 }
 
 // ---------------------------------------------------------------- hashes and differences
@@ -970,6 +981,7 @@ export function diffAgainst(r: Records, ledger: Ledger | null): Diff {
     imageHashes[p.id] = p.imageHash
   }
   for (const s of r.series) recordHashes[`series:${s.id}`] = recordHash(s)
+  for (const o of r.imageObjects ?? []) recordHashes[`io:${o.id}`] = recordHash(o)
   const lr = ledger?.records ?? {}
   const li = ledger?.images ?? {}
   const d: Diff = { newPhotos: [], changedPhotos: [], removedPhotos: [], samePhotos: [], newSeries: [], changedSeries: [], removedSeries: [], imagesToSend: [], sidecarsFor: [], recordHashes, imageHashes }

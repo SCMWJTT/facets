@@ -275,7 +275,7 @@ export class Publisher {
   /** Sites that have anything to work out (ticked or published). */
   sitesWithWork(): number[] {
     const lib = this.d.lib()
-    return (lib.db.prepare("SELECT DISTINCT site_id AS id FROM series_sites WHERE ticked = 1 OR state = 'published' UNION SELECT DISTINCT site_id FROM published_records").all() as { id: number }[]).map((r) => r.id)
+    return (lib.db.prepare("SELECT DISTINCT site_id AS id FROM series_sites WHERE ticked = 1 OR state = 'published' UNION SELECT DISTINCT site_id FROM published_records UNION SELECT DISTINCT site_id FROM image_objects WHERE site_id IS NOT NULL").all() as { id: number }[]).map((r) => r.id)
       .filter((id) => readSites(lib).some((s) => s.id === id && !s.retired))
   }
 

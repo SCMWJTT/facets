@@ -1,0 +1,805 @@
+// 0.12: Image Objects (docs/Facets_0.12_IO_Build_1.md §3). The Inspector tab lists a page's Image Objects (or the
+// uses of one photo) and creates new ones; the editor opens over the workspace: photos, a canvas for crop, keep-visible
+// area and marks, the words and options of the type, a rough preview, and Save / Mark Ready / Draft / Duplicate / Delete.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { PhotoRow, Series, SeriesPart } from '@shared/types'
+import { IO_TYPES, SLOT_NAMES, clampBox, ioProblems, ioType, paragraphs, plainText, quoteOf, type Box, type ImageObject, type IOData, type IOItem, type IOMark, type IOOwnerKind, type IORef, type IOSlot, type IOType } from '@shared/io-types'
+import { useStore, editedStory } from '../store'
+import { act, thumbUrl } from '../api'
+import { Icon } from './Icon'
+import { confirm, openMenu, openMenuAt, type MenuItem } from './ui'
+
+// ---------------------------------------------------------------- helpers
+
+/** A Story and everything below it (its own photos first). */
+function branchOf(s: Series, partId: number): number[] {
+  const out: number[] = []
+  const walk = (id: number): void => {
+    const p = s.parts.find((x) => x.id === id)
+    if (!p) return
+    for (const m of p.members) if (!out.includes(m)) out.push(m)
+    for (const k of s.parts.filter((x) => x.parentId === id)) walk(k.id)
+  }
+  walk(partId)
+  return out
+}
+
+function ownerName(series: Series[], sites: { id: number; name: string }[], o: Pick<ImageObject, 'ownerKind' | 'seriesId' | 'partId' | 'siteId'>): string {
+  if (o.ownerKind === 'site') return `${sites.find((x) => x.id === o.siteId)?.name ?? 'Site'} · home page`
+  const s = series.find((x) => x.id === o.seriesId)
+  if (!s) return 'Collection'
+  if (o.ownerKind === 'collection') return s.title
+  const p = s.parts.find((x) => x.id === o.partId)
+  return `${p?.name ?? 'Story'} · ${s.title}`
+}
+
+export function refName(series: Series[], r: IORef | null | undefined): string {
+  if (!r) return 'nothing'
+  const s = series.find((x) => x.id === r.seriesId)
+  if (!s) return 'a deleted Collection'
+  if (r.kind === 'collection') return `Collection: ${s.title}`
+  return `Story: ${s.parts.find((x) => x.id === r.partId)?.name ?? '?'} · ${s.title}`
+}
+
+/** The photos that belong to the IO's page (for the picker). */
+function pagePhotos(series: Series[], o: Pick<ImageObject, 'ownerKind' | 'seriesId' | 'partId'>): number[] {
+  const s = series.find((x) => x.id === o.seriesId)
+  if (!s) return []
+  if (o.ownerKind === 'story' && o.partId) return branchOf(s, o.partId)
+  return s.members
+}
+
+const statusWords = (o: ImageObject): { text: string; cls: string } => {
+  if (o.waiting.length) return { text: 'Waiting to publish', cls: 'warn' }
+  if (o.status === 'ready' && o.live.length) return { text: 'Ready · on site', cls: 'ok' }
+  if (o.status === 'ready') return { text: 'Ready', cls: 'ok' }
+  if (o.live.length) return { text: 'Draft · site has an earlier version', cls: '' }
+  return { text: 'Draft', cls: '' }
+}
+
+export function openIO(id: number): void {
+  const st = useStore.getState()
+  if (st.dialog) st.closeDialog()
+  st.set({ ioEdit: id })
+}
+
+async function createIO(spec: { type: IOType; ownerKind: IOOwnerKind; seriesId?: number | null; partId?: number | null; siteId?: number | null; slot?: IOSlot; photos?: number[] }, open = true): Promise<void> {
+  const r = await act('ioCreate', spec)
+  const d = r?.data as { id: number } | undefined
+  if (d && open) openIO(d.id)
+}
+
+/** "Add Image Object" menu for one page. */
+export function addMenu(owner: { ownerKind: IOOwnerKind; seriesId?: number | null; partId?: number | null; siteId?: number | null }, photos: number[] = []): MenuItem[] {
+  return [
+    { head: 'Add Image Object' },
+    ...IO_TYPES.filter((d) => d.owners.includes(owner.ownerKind)).map((d) => ({ label: d.name, onClick: () => void createIO({ ...owner, type: d.type, photos: photos.length ? photos : undefined }) }))
+  ]
+}
+
+function Thumb({ id, size = 40, round }: { id: number | undefined; size?: number; round?: boolean }) {
+  const p = useStore((s) => (id !== undefined ? s.byId.get(id) : undefined))
+  const u = p ? thumbUrl(p.id, p.thumbVer) : null
+  return <div className="io-thumb" style={{ width: size, height: size, borderRadius: round ? size / 2 : 4 }}>{u ? <img src={u} alt="" /> : <Icon name="image" size={14} />}</div>
+}
+
+// ---------------------------------------------------------------- the Inspector tab
+
+export function ImageObjectsTab({ seriesId, photos }: { seriesId: number | null; photos: PhotoRow[] }) {
+  const workspace = useStore((s) => s.workspace)
+  const all = useStore((s) => s.imageObjects)
+  const series = useStore((s) => s.series)
+  const sites = useStore((s) => s.sites)
+  const focus = useStore((s) => { const ed = editedStory(s); return ed && ed.s.id === seriesId ? (ed.part?.id ?? 'collection') : null })
+  const s = series.find((x) => x.id === seriesId)
+  const ioSites = sites.filter((x) => !x.retired && x.config.imageObjects)
+  const noSite = ioSites.length === 0 && (
+    <div className="ed-note"><Icon name="alert" size={12} /> No site takes Image Objects yet. Turn on <b>Send Image Objects</b> for a site in Settings › Sites; until then they are kept but never sent.</div>
+  )
+
+  // The Collections module with a Story or Collection in focus: that page's Image Objects.
+  if (workspace === 'series' && s && focus !== null) {
+    const part = focus === 'collection' ? undefined : s.parts.find((x) => x.id === focus)
+    const owner = part ? { ownerKind: 'story' as const, seriesId: s.id, partId: part.id } : { ownerKind: 'collection' as const, seriesId: s.id }
+    const mine = all.filter((o) => o.ownerKind === owner.ownerKind && o.seriesId === s.id && (owner.ownerKind === 'collection' || o.partId === owner.partId))
+    return (
+      <div className="col">
+        <div className="ser-head">{part ? <>Story: <b>{part.name}</b></> : <>Collection: <b>{s.title}</b></>}</div>
+        {noSite}
+        <IOList list={mine} />
+        <div className="row">
+          <button className="btn small primary" onClick={(e) => openMenuAt(e.currentTarget, addMenu(owner, photos.map((p) => p.id)))}><Icon name="plus" size={12} />Add Image Object</button>
+          {photos.length > 0 && <span className="muted" style={{ fontSize: 11.5 }}>uses the {photos.length} selected photo{photos.length === 1 ? '' : 's'}</span>}
+        </div>
+        <Help />
+      </div>
+    )
+  }
+  // One photo: every Image Object that uses it.
+  if (photos.length === 1) {
+    const uses = all.filter((o) => o.items.some((i) => i.photo === photos[0].id))
+    return (
+      <div className="col">
+        <div className="hname">Used in {uses.length} Image Object{uses.length === 1 ? '' : 's'}</div>
+        {uses.length ? <IOList list={uses} showOwner /> : <div className="muted">This photo is not used in any Image Object yet.</div>}
+        <CreateFromSelection photos={photos} />
+      </div>
+    )
+  }
+  if (photos.length > 1) return <div className="col"><CreateFromSelection photos={photos} />{noSite}</div>
+  return <div className="muted" style={{ lineHeight: 1.5 }}>In Collections, click a Story or the Collection to see its Image Objects. Select a photo to see where it is used, or several to make an Image Object from them.</div>
+}
+
+function Help() {
+  return <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>An Image Object says what photos <i>do</i> on this page: a lead image, an inset beside a paragraph, a card, a poster, a grid, a sequence, an annotated detail or a small map, each with its own crop and words. Draft is never sent; <b>Ready</b> goes with the next publish to sites that take Image Objects.</div>
+}
+
+function CreateFromSelection({ photos }: { photos: PhotoRow[] }) {
+  const series = useStore((s) => s.series)
+  const sites = useStore((s) => s.sites)
+  const ids = photos.map((p) => p.id)
+  const owners = (): { label: string; owner: { ownerKind: IOOwnerKind; seriesId?: number; partId?: number; siteId?: number } }[] => {
+    const out: { label: string; owner: { ownerKind: IOOwnerKind; seriesId?: number; partId?: number; siteId?: number } }[] = []
+    const st = useStore.getState()
+    const ed = editedStory(st)
+    if (ed) out.push({ label: ed.part ? `This Story: ${ed.part.name}` : `This Collection: ${ed.s.title}`, owner: ed.part ? { ownerKind: 'story', seriesId: ed.s.id, partId: ed.part.id } : { ownerKind: 'collection', seriesId: ed.s.id } })
+    for (const s of series) {
+      for (const p of s.parts) if (ids.some((id) => p.members.includes(id)) && !(ed?.part?.id === p.id)) out.push({ label: `Story: ${p.name} · ${s.title}`, owner: { ownerKind: 'story', seriesId: s.id, partId: p.id } })
+      if (ids.some((id) => s.members.includes(id)) && !(ed && !ed.part && ed.s.id === s.id)) out.push({ label: `Collection: ${s.title}`, owner: { ownerKind: 'collection', seriesId: s.id } })
+    }
+    for (const x of sites.filter((y) => !y.retired && y.config.imageObjects)) out.push({ label: `${x.name} · home page`, owner: { ownerKind: 'site', siteId: x.id } })
+    return out.slice(0, 30)
+  }
+  const menu = (e: React.MouseEvent<HTMLElement>): void => {
+    openMenuAt(e.currentTarget, [
+      { head: 'Create Image Object from selection' },
+      ...IO_TYPES.filter((d) => !d.maxPhotos || ids.length <= d.maxPhotos).map((d) => ({
+        label: d.name,
+        sub: () => {
+          const os = owners().filter((o) => d.owners.includes(o.owner.ownerKind))
+          return [{ head: `${d.name}: which page?` }, ...(os.length ? os.map((o) => ({ label: o.label, onClick: () => void createIO({ ...o.owner, type: d.type, photos: ids }) })) : [{ label: 'No page holds these photos', disabled: true }])]
+        }
+      }))
+    ])
+  }
+  return <div className="row"><button className="btn small" onClick={menu}><Icon name="plus" size={12} />Create Image Object from selection ({ids.length})</button></div>
+}
+
+function IOList({ list, showOwner }: { list: ImageObject[]; showOwner?: boolean }) {
+  const series = useStore((s) => s.series)
+  const sites = useStore((s) => s.sites)
+  if (!list.length) return <div className="muted">No Image Objects on this page yet.</div>
+  const slots: IOSlot[] = ['lead', 'body', 'end']
+  return (
+    <div className="io-list">
+      {slots.map((slot) => {
+        const xs = list.filter((o) => o.slot === slot).sort((a, b) => a.order - b.order || a.ioId.localeCompare(b.ioId))
+        if (!xs.length) return null
+        return (
+          <div key={slot}>
+            <div className="io-slot">{SLOT_NAMES[slot]}</div>
+            {xs.map((o, i) => {
+              const d = ioType(o.type)
+              const st = statusWords(o)
+              const probs = ioProblems(o)
+              const move = (dir: -1 | 1): void => { const ids = xs.map((x) => x.id); const j = i + dir; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; void act('ioReorder', ids) }
+              const menu: MenuItem[] = [
+                { label: 'Edit…', icon: 'pencil', onClick: () => openIO(o.id) },
+                o.status === 'ready' ? { label: 'Back to Draft', onClick: () => void act('ioSetStatus', o.id, 'draft') } : { label: 'Mark Ready', onClick: () => void act('ioSetStatus', o.id, 'ready') },
+                { label: 'Duplicate', onClick: () => void act('ioDuplicate', o.id) },
+                { sep: true },
+                { label: 'Move up', icon: 'up', disabled: i === 0, onClick: () => move(-1) },
+                { label: 'Move down', icon: 'down', disabled: i === xs.length - 1, onClick: () => move(1) },
+                { sep: true },
+                { label: 'Delete', icon: 'trash', onClick: () => void act('ioDelete', [o.id]) }
+              ]
+              return (
+                <div key={o.id} className="io-row" onDoubleClick={() => openIO(o.id)} onContextMenu={(e) => openMenu(e, menu)}>
+                  <Thumb id={o.items[0]?.photo} />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="io-name">{d?.name ?? o.type}{o.text.headline ? <span className="muted"> · {o.text.headline}</span> : null}</div>
+                    <div className="io-meta">
+                      <span className={'io-pill ' + st.cls}>{st.text}</span>
+                      {probs.length > 0 && <span className="io-warn" title={probs.join('\n')}><Icon name="alert" size={11} /> {probs.length}</span>}
+                      {showOwner && <span className="muted">{ownerName(series, sites, o)}</span>}
+                    </div>
+                  </div>
+                  <button className="iconbtn small" title="Edit" onClick={() => openIO(o.id)}><Icon name="pencil" size={13} /></button>
+                  <button className="iconbtn small" title="More" onClick={(e) => openMenu(e, menu)}><Icon name="more" size={13} /></button>
+                </div>
+              )
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Settings › Sites: the site's home-page Image Objects. */
+export function SiteIOList({ siteId }: { siteId: number }) {
+  const all = useStore((s) => s.imageObjects)
+  const mine = all.filter((o) => o.ownerKind === 'site' && o.siteId === siteId)
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <div className="hname">Home page Image Objects <span className="meta">belong to this site only</span></div>
+      <IOList list={mine} />
+      <div className="row"><button className="btn small" onClick={(e) => openMenuAt(e.currentTarget, addMenu({ ownerKind: 'site', siteId }))}><Icon name="plus" size={12} />Add Image Object</button></div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- the editor
+
+type Tool = 'select' | 'crop' | 'keep' | 'point' | 'rect'
+type Sel = { kind: 'crop' } | { kind: 'keep' } | { kind: 'mark'; i: number } | null
+
+const ASPECTS: [string, number | null][] = [['Free', null], ['16:9', 16 / 9], ['3:2', 3 / 2], ['1:1', 1], ['4:5', 4 / 5]]
+
+export function IOEditor() {
+  const id = useStore((s) => s.ioEdit)!
+  const io = useStore((s) => s.imageObjects.find((o) => o.id === s.ioEdit))
+  const series = useStore((s) => s.series)
+  const sites = useStore((s) => s.sites)
+  const byId = useStore((s) => s.byId)
+  const selected = useStore((s) => s.selected)
+  const close = (): void => useStore.getState().set({ ioEdit: null })
+
+  const [data, setData] = useState<IOData | null>(null)
+  const [slot, setSlot] = useState<IOSlot>('end')
+  const [dirty, setDirty] = useState(false)
+  const [cur, setCur] = useState(0) // the photo shown on the canvas
+  const [tool, setTool] = useState<Tool>('select')
+  const [sel, setSel] = useState<Sel>(null)
+  const [aspect, setAspect] = useState<number | null>(null)
+  const [zoom, setZoom] = useState(1)
+  const [narrow, setNarrow] = useState(false)
+
+  // Load (and reload after Undo, Redo or a save) when the stored IO changes and nothing is being edited.
+  const stamp = io ? `${io.updated}|${io.status}|${io.slot}` : ''
+  useEffect(() => {
+    if (!io) return
+    if (dirty) return
+    setData({ items: io.items, text: io.text, destination: io.destination ?? null, source: io.source ?? null, anchor: io.anchor ?? null, options: io.options })
+    setSlot(io.slot)
+    setCur((c) => Math.min(c, Math.max(0, io.items.length - 1)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stamp, id])
+
+  // Leaving the editor another way (a module button, Go to) keeps the changes: they are saved as one step.
+  const pending = useRef<{ dirty: boolean; slot: IOSlot; data: IOData | null }>({ dirty: false, slot: 'end', data: null })
+  pending.current = { dirty, slot, data }
+  useEffect(() => () => { const p = pending.current; if (p.dirty && p.data) void act('ioUpdate', id, { slot: p.slot, data: p.data }) }, [id])
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent): void => {
+      if (!io || !data || useStore.getState().dialog) return
+      const t = e.target as HTMLElement
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
+      if (e.key === 'Escape') { if (sel) setSel(null); else void tryClose() }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSel() }
+      if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); void save() }
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  })
+
+  if (!io) return <div className="main"><div className="grow coming"><div className="card"><h2>Image Object not found</h2><div className="muted">It may have been deleted (Undo brings it back).</div><button className="btn" style={{ marginTop: 12 }} onClick={close}>Close</button></div></div></div>
+  if (!data) return <div className="main" />
+  const d = ioType(io.type)!
+  const change = (p: Partial<IOData>): void => { setData({ ...data, ...p }); setDirty(true) }
+  const item = data.items[cur] as IOItem | undefined
+  const setItem = (p: Partial<IOItem>): void => { if (!item) return; const items = data.items.slice(); items[cur] = { ...item, ...p }; change({ items }) }
+  const photo = item ? byId.get(item.photo) : undefined
+  const problems = ioProblems({ ...io, ...data, slot })
+
+  async function save(): Promise<boolean> {
+    if (!dirty && slot === io!.slot) return true
+    const r = await act('ioUpdate', id, { slot, data })
+    if (r) setDirty(false)
+    return !!r
+  }
+  async function tryClose(): Promise<void> {
+    if (dirty && !(await confirm('Close without saving?', 'Your changes to this Image Object are not saved yet.', 'Close without saving', true))) return
+    pending.current.dirty = false
+    close()
+  }
+  function removeSel(): void {
+    if (!item || !sel) return
+    if (sel.kind === 'crop') setItem({ crop: undefined })
+    else if (sel.kind === 'keep') setItem({ keep: undefined })
+    else setItem({ marks: (item.marks ?? []).filter((_, i) => i !== sel.i) })
+    setSel(null)
+  }
+
+  const owners = pagePhotos(series, io)
+  const addPhotos = (ids: number[]): void => {
+    const have = new Set(data.items.map((i) => i.photo))
+    let items = [...data.items, ...ids.filter((x) => !have.has(x)).map((photo) => ({ photo }))]
+    if (d.maxPhotos) items = items.slice(-d.maxPhotos)
+    change({ items })
+    setCur(Math.max(0, items.length - 1))
+  }
+  const movePhoto = (i: number, dir: -1 | 1): void => { const j = i + dir; if (j < 0 || j >= data.items.length) return; const items = data.items.slice(); [items[i], items[j]] = [items[j], items[i]]; change({ items }); setCur(j) }
+  const s = series.find((x) => x.id === io.seriesId)
+  const part = s && io.partId ? s.parts.find((p) => p.id === io.partId) : undefined
+  const st = statusWords(io)
+
+  return (
+    <div className="main io-editor">
+      {/* Left: photos */}
+      <div className="panel nav io-left">
+        <div className="io-head-l">
+          <button className="btn small ghost" onClick={() => void tryClose()}><Icon name="back" size={13} />Back</button>
+        </div>
+        <div className="hname" style={{ padding: '0 12px' }}>Photos <span className="meta">{d.maxPhotos === 1 ? 'one photo' : d.minPhotos > 1 ? `at least ${d.minPhotos}, in order` : 'in order'}</span></div>
+        <div className="io-photos">
+          {data.items.map((it, i) => {
+            const p = byId.get(it.photo)
+            return (
+              <div key={it.photo} className={'io-ph' + (i === cur ? ' on' : '')} onClick={() => { setCur(i); setSel(null) }}>
+                <Thumb id={it.photo} size={52} />
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="mono" style={{ fontSize: 11 }}>{p?.publicId ?? 'no Photo ID'}</div>
+                  <div className="muted ellipsis" style={{ fontSize: 11 }}>{it.caption || p?.title || ' '}</div>
+                  {owners.length > 0 && !owners.includes(it.photo) && <div className="io-warn" title="Not one of this page's photos: it only goes if it is delivered with another page">not on this page</div>}
+                </div>
+                <div className="col" style={{ gap: 0 }}>
+                  <button className="iconbtn small" title="Earlier" disabled={i === 0} onClick={(e) => { e.stopPropagation(); movePhoto(i, -1) }}><Icon name="up" size={11} /></button>
+                  <button className="iconbtn small" title="Later" disabled={i === data.items.length - 1} onClick={(e) => { e.stopPropagation(); movePhoto(i, 1) }}><Icon name="down" size={11} /></button>
+                  <button className="iconbtn small" title="Take out" onClick={(e) => { e.stopPropagation(); change({ items: data.items.filter((_, j) => j !== i) }); setCur(Math.max(0, Math.min(cur, data.items.length - 2))) }}><Icon name="x" size={11} /></button>
+                </div>
+              </div>
+            )
+          })}
+          {!data.items.length && <div className="muted" style={{ padding: 12 }}>{d.source ? 'No photos chosen: it shows the Story or Collection chosen on the right.' : d.type === 'map-inset' ? 'No photos chosen: the map shows every photo of the page that has a position.' : 'No photos yet.'}</div>}
+        </div>
+        <div className="col" style={{ gap: 6, padding: 12 }}>
+          <button className="btn small" disabled={!selected.size} onClick={() => addPhotos([...selected])}><Icon name="plus" size={12} />Add selected photos ({selected.size})</button>
+          {owners.length > 0 && <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, [{ head: "Add one of this page's photos" }, ...owners.slice(0, 60).map((pid) => ({ label: `${byId.get(pid)?.publicId ?? pid} ${byId.get(pid)?.title ?? ''}`, onClick: () => addPhotos([pid]) }))])}>Add a photo of this page…</button>}
+        </div>
+      </div>
+
+      {/* Centre: canvas */}
+      <div className="center io-center">
+        <div className="io-toolbar">
+          <b>{d.name}</b><span className="muted"> · {ownerName(series, sites, io)}</span>
+          <span className="grow" />
+          {d.tools.length > 0 && item && (
+            <>
+              <div className="seg">
+                <button className={tool === 'select' ? 'on' : ''} onClick={() => setTool('select')} title="Select and move">Select</button>
+                {d.tools.includes('crop') && <button className={tool === 'crop' ? 'on' : ''} onClick={() => setTool('crop')} title="Drag to draw the crop">Crop</button>}
+                {d.tools.includes('keep') && <button className={tool === 'keep' ? 'on' : ''} onClick={() => setTool('keep')} title="Drag to draw the area that must stay visible and free of words">Keep visible</button>}
+                {d.tools.includes('marks') && <button className={tool === 'point' ? 'on' : ''} onClick={() => setTool('point')} title="Click to place a numbered point">Point</button>}
+                {d.tools.includes('marks') && <button className={tool === 'rect' ? 'on' : ''} onClick={() => setTool('rect')} title="Drag to draw a numbered rectangle">Rectangle</button>}
+              </div>
+              {d.tools.includes('crop') && (
+                <select className="select" style={{ width: 90 }} value={d.aspect ? '1:1' : ASPECTS.find(([, v]) => v === aspect)?.[0] ?? 'Free'} disabled={!!d.aspect} title="Crop shape" onChange={(e) => setAspect(ASPECTS.find(([n]) => n === e.target.value)?.[1] ?? null)}>
+                  {ASPECTS.map(([n]) => <option key={n}>{n}</option>)}
+                </select>
+              )}
+            </>
+          )}
+          <select className="select" style={{ width: 80 }} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} title="Zoom">{[1, 1.5, 2, 3].map((z) => <option key={z} value={z}>{z * 100}%</option>)}</select>
+        </div>
+        {item && photo ? (
+          <Canvas key={`${item.photo}`} photo={photo} item={item} tool={tool} aspect={d.aspect ? 1 : aspect} zoom={zoom} sel={sel} setSel={setSel} onItem={setItem} marksTool={d.tools.includes('marks')} />
+        ) : (
+          <div className="grow coming"><div className="muted">{d.tools.length ? 'Add a photo on the left to frame it here.' : 'This type has nothing to draw: choose the photos and words.'}</div></div>
+        )}
+        {item && <BoxFields item={item} sel={sel} onItem={setItem} onClear={removeSel} />}
+      </div>
+
+      {/* Right: words, options, preview, actions */}
+      <div className="panel insp io-right">
+        <div className="insp-body col">
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <span className={'io-pill ' + st.cls}>{st.text}</span>
+            <span className="muted mono" style={{ fontSize: 11 }}>{io.ioId.slice(0, 13)}… · revision {io.revision}</span>
+            {dirty && <span className="io-pill warn">Not saved</span>}
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <button className="btn small primary" disabled={!dirty} onClick={() => void save()}>Save</button>
+            {io.status === 'draft'
+              ? <button className="btn small" onClick={async () => { if (await save()) void act('ioSetStatus', id, 'ready') }} title="Publishable: it goes with the next publish to sites that take Image Objects">Mark Ready</button>
+              : <button className="btn small" onClick={async () => { if (await save()) void act('ioSetStatus', id, 'draft') }} title="Not sent; what the site has stays">Back to Draft</button>}
+            <button className="btn small ghost" onClick={async () => { if (await save()) { const r = await act('ioDuplicate', id); const x = r?.data as { id: number } | undefined; if (x) useStore.getState().set({ ioEdit: x.id }) } }}>Duplicate</button>
+            <button className="btn small ghost danger" onClick={async () => { if (await confirm('Delete this Image Object?', 'Undo brings it back. If it is on a site, the next publish takes it off.', 'Delete', true)) { pending.current.dirty = false; setDirty(false); await act('ioDelete', [id]); close() } }}>Delete</button>
+          </div>
+          {problems.length > 0 && <div className="ed-note warn">{problems.map((p) => <div key={p}><Icon name="alert" size={11} /> {p}</div>)}</div>}
+
+          <div className="hsec">
+            <div className="hname">Place on the page</div>
+            <select className="select" value={slot} onChange={(e) => { setSlot(e.target.value as IOSlot); setDirty(true) }}>
+              {d.slots.map((x) => <option key={x} value={x}>{SLOT_NAMES[x]}</option>)}
+            </select>
+            {slot === 'body' && <AnchorPicker part={part} anchor={data.anchor ?? null} onChange={(anchor) => change({ anchor })} />}
+          </div>
+
+          {d.text.length > 0 && (
+            <div className="hsec">
+              <div className="hname">Words for this use <span className="meta">plain text</span></div>
+              {d.text.map((f) => (
+                <label key={f.key} className="col" style={{ gap: 3 }}>
+                  <span className="label">{f.label}{f.required ? ' *' : ''}{f.hint ? <span className="muted"> · {f.hint}</span> : null}</span>
+                  {f.long
+                    ? <textarea className="field" rows={3} value={data.text[f.key] ?? ''} onChange={(e) => change({ text: { ...data.text, [f.key]: e.target.value } })} />
+                    : <input className="field" value={data.text[f.key] ?? ''} onChange={(e) => change({ text: { ...data.text, [f.key]: e.target.value } })} />}
+                </label>
+              ))}
+            </div>
+          )}
+
+          {item && d.itemText.length > 0 && photo && (
+            <div className="hsec">
+              <div className="hname">This photo, in this use <span className="meta">empty = the photo's own text</span></div>
+              {d.itemText.map((f) => (
+                <label key={f} className="col" style={{ gap: 3 }}>
+                  <span className="label">{f === 'alt' ? 'Alt text' : f === 'caption' ? (d.type === 'photo-sequence' ? 'Step caption' : 'Caption') : 'Title'}</span>
+                  <input className="field" placeholder={(f === 'alt' ? photo.alt : f === 'caption' ? photo.caption : photo.title) || ''} value={item[f] ?? ''} onChange={(e) => setItem({ [f]: e.target.value || undefined })} />
+                </label>
+              ))}
+            </div>
+          )}
+
+          {item?.marks && item.marks.length > 0 && <MarksList item={item} sel={sel} setSel={setSel} onItem={setItem} />}
+
+          {(d.destination || d.source) && (
+            <div className="hsec">
+              {d.destination && <RefPicker label="Opens" value={data.destination ?? null} storyOnly={d.destination === 'story'} onChange={(destination) => change({ destination })} />}
+              {d.source && <RefPicker label="Shows" value={data.source ?? null} allowNone noneLabel="The photos chosen on the left" onChange={(source) => change({ source })} />}
+            </div>
+          )}
+
+          {d.options.length > 0 && (
+            <div className="hsec">
+              {d.options.map((o) => (
+                <label key={o.key} className="col" style={{ gap: 3 }}>
+                  <span className="label">{o.label}</span>
+                  <select className="select" value={data.options[o.key] ?? o.default} onChange={(e) => change({ options: { ...data.options, [o.key]: e.target.value } })}>
+                    {o.values.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
+
+          <div className="hsec">
+            <div className="row"><div className="hname grow">Rough preview <span className="meta">the site decides the final look</span></div>
+              <div className="seg"><button className={!narrow ? 'on' : ''} onClick={() => setNarrow(false)}>Wide</button><button className={narrow ? 'on' : ''} onClick={() => setNarrow(true)}>Narrow</button></div></div>
+            <Preview io={io} data={data} narrow={narrow} series={series} part={part} slot={slot} />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- canvas
+
+function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksTool }: {
+  photo: PhotoRow; item: IOItem; tool: Tool; aspect: number | null; zoom: number; sel: Sel; setSel: (s: Sel) => void; onItem: (p: Partial<IOItem>) => void; marksTool: boolean
+}) {
+  const wrap = useRef<HTMLDivElement>(null)
+  const [ratio, setRatio] = useState(photo.width && photo.height ? photo.width / photo.height : 1.5) // width / height of the upright photo
+  const [fit, setFit] = useState({ w: 600, h: 400 })
+  const url = thumbUrl(photo.id, photo.thumbVer, 'p') ?? thumbUrl(photo.id, photo.thumbVer)
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    const measure = (): void => {
+      const W = el.clientWidth - 32
+      const H = el.clientHeight - 32
+      const w = Math.min(W, H * ratio)
+      setFit({ w: Math.max(100, w * zoom), h: Math.max(60, (w / ratio) * zoom) })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ratio, zoom])
+
+  const drag = useRef<null | { kind: 'new'; what: 'crop' | 'keep' | 'rect'; x0: number; y0: number } | { kind: 'move'; target: Sel; dx: number; dy: number; box?: Box; at?: [number, number] } | { kind: 'resize'; target: Sel; corner: number; box: Box }>(null)
+  const pos = (e: React.MouseEvent | MouseEvent): [number, number] => {
+    const svg = wrap.current!.querySelector('svg')!.getBoundingClientRect()
+    return [Math.max(0, Math.min(1, (e.clientX - svg.left) / svg.width)), Math.max(0, Math.min(1, (e.clientY - svg.top) / svg.height))]
+  }
+  // A box with the crop shape (aspect is width / height in pixels).
+  const shaped = (x0: number, y0: number, x1: number, y1: number, want: number | null): Box => {
+    let w = Math.abs(x1 - x0)
+    let h = Math.abs(y1 - y0)
+    if (want) {
+      const k = want / ratio // in fractions: w / h
+      if (w / Math.max(h, 1e-6) > k) w = h * k
+      else h = w / k
+      if (w > 1) { w = 1; h = w / k }
+      if (h > 1) { h = 1; w = h * k }
+    }
+    const x = x1 >= x0 ? x0 : x0 - w
+    const y = y1 >= y0 ? y0 : y0 - h
+    return clampBox([x, y, w, h], 0.005)
+  }
+  const boxOf = (t: Sel): Box | undefined => (t?.kind === 'crop' ? item.crop : t?.kind === 'keep' ? item.keep : t?.kind === 'mark' ? item.marks?.[t.i]?.box : undefined)
+  const setBox = (t: Sel, b: Box): void => {
+    if (t?.kind === 'crop') onItem({ crop: b })
+    else if (t?.kind === 'keep') onItem({ keep: b })
+    else if (t?.kind === 'mark') { const marks = (item.marks ?? []).slice(); marks[t.i] = { ...marks[t.i], box: b }; onItem({ marks }) }
+  }
+
+  const down = (e: React.MouseEvent): void => {
+    if (e.button !== 0) return
+    const [x, y] = pos(e)
+    if (tool === 'crop' || tool === 'keep' || tool === 'rect') { drag.current = { kind: 'new', what: tool, x0: x, y0: y }; e.preventDefault() }
+    else if (tool === 'point' && marksTool) {
+      const marks = [...(item.marks ?? []), { shape: 'point' as const, at: [x, y] as [number, number], label: '', note: '' }]
+      onItem({ marks })
+      setSel({ kind: 'mark', i: marks.length - 1 })
+    } else setSel(null)
+  }
+  const startMove = (e: React.MouseEvent, target: Sel): void => {
+    if (tool !== 'select' || e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    setSel(target)
+    const [x, y] = pos(e)
+    const b = boxOf(target)
+    const m = target?.kind === 'mark' ? item.marks?.[target.i] : undefined
+    if (m?.shape === 'point') drag.current = { kind: 'move', target, dx: x - m.at![0], dy: y - m.at![1], at: m.at }
+    else if (b) drag.current = { kind: 'move', target, dx: x - b[0], dy: y - b[1], box: b }
+  }
+  const startResize = (e: React.MouseEvent, target: Sel, corner: number): void => {
+    e.stopPropagation()
+    e.preventDefault()
+    const b = boxOf(target)
+    if (b) drag.current = { kind: 'resize', target, corner, box: b }
+  }
+  useEffect(() => {
+    const move = (e: MouseEvent): void => {
+      const g = drag.current
+      if (!g || !wrap.current) return
+      const [x, y] = pos(e)
+      if (g.kind === 'new') {
+        const b = shaped(g.x0, g.y0, x, y, g.what === 'crop' ? aspect : null)
+        if (g.what === 'crop') onItem({ crop: b })
+        else if (g.what === 'keep') onItem({ keep: b })
+        else {
+          const marks = (item.marks ?? []).slice()
+          const last = marks[marks.length - 1]
+          if (last && (last as IOMark & { _new?: boolean })._new) marks[marks.length - 1] = { ...last, box: b }
+          else marks.push({ shape: 'rect', box: b, label: '', note: '', _new: true } as IOMark)
+          onItem({ marks })
+        }
+      } else if (g.kind === 'move') {
+        if (g.at && g.target?.kind === 'mark') {
+          const marks = (item.marks ?? []).slice()
+          marks[g.target.i] = { ...marks[g.target.i], at: [Math.max(0, Math.min(1, x - g.dx)), Math.max(0, Math.min(1, y - g.dy))] }
+          onItem({ marks })
+        } else if (g.box) setBox(g.target, clampBox([x - g.dx, y - g.dy, g.box[2], g.box[3]], 0.005))
+      } else if (g.kind === 'resize') {
+        const [bx, by, bw, bh] = g.box
+        const ox = g.corner === 0 || g.corner === 3 ? bx + bw : bx // the opposite corner stays
+        const oy = g.corner === 0 || g.corner === 1 ? by + bh : by
+        setBox(g.target, shaped(ox, oy, x, y, g.target?.kind === 'crop' ? aspect : null))
+      }
+    }
+    const up = (): void => {
+      const g = drag.current
+      drag.current = null
+      if (g?.kind === 'new') {
+        if (g.what === 'rect') {
+          const marks = (item.marks ?? []).map((m) => { const { _new, ...rest } = m as IOMark & { _new?: boolean }; void _new; return rest })
+          onItem({ marks })
+          setSel({ kind: 'mark', i: marks.length - 1 })
+        } else setSel({ kind: g.what })
+      }
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+    return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
+  })
+
+  const handles = (t: Sel, b: Box): React.ReactNode => {
+    if (tool !== 'select' || JSON.stringify(sel) !== JSON.stringify(t)) return null
+    const pts: [number, number][] = [[b[0], b[1]], [b[0] + b[2], b[1]], [b[0] + b[2], b[1] + b[3]], [b[0], b[1] + b[3]]]
+    return pts.map(([hx, hy], i) => <div key={i} className="io-handle" style={{ left: `${hx * 100}%`, top: `${hy * 100}%`, cursor: i % 2 === 0 ? 'nwse-resize' : 'nesw-resize' }} onMouseDown={(e) => startResize(e, t, i)} />)
+  }
+  const c = item.crop
+  const cursor = tool === 'select' ? 'default' : 'crosshair'
+  return (
+    <div className="io-canvas" ref={wrap}>
+      <div className="io-stage" style={{ width: fit.w, height: fit.h }}>
+        {url ? <img src={url} alt="" draggable={false} onLoad={(e) => { const im = e.currentTarget; if (im.naturalWidth && im.naturalHeight) setRatio(im.naturalWidth / im.naturalHeight) }} /> : <div className="ph" />}
+        <svg viewBox="0 0 1 1" preserveAspectRatio="none" style={{ cursor }} onMouseDown={down}>
+          {c && <path className="io-mask" fillRule="evenodd" d={`M0 0H1V1H0Z M${c[0]} ${c[1]}h${c[2]}v${c[3]}h${-c[2]}Z`} />}
+          {c && <rect className={'io-crop' + (sel?.kind === 'crop' ? ' on' : '')} x={c[0]} y={c[1]} width={c[2]} height={c[3]} onMouseDown={(e) => startMove(e, { kind: 'crop' })} />}
+          {item.keep && <rect className={'io-keep' + (sel?.kind === 'keep' ? ' on' : '')} x={item.keep[0]} y={item.keep[1]} width={item.keep[2]} height={item.keep[3]} onMouseDown={(e) => startMove(e, { kind: 'keep' })} />}
+          {(item.marks ?? []).map((m, i) => (m.shape === 'rect' && m.box
+            ? <rect key={i} className={'io-mark' + (sel?.kind === 'mark' && sel.i === i ? ' on' : '')} x={m.box[0]} y={m.box[1]} width={m.box[2]} height={m.box[3]} onMouseDown={(e) => startMove(e, { kind: 'mark', i })} />
+            : null))}
+        </svg>
+        {c && handles({ kind: 'crop' }, c)}
+        {item.keep && handles({ kind: 'keep' }, item.keep)}
+        {(item.marks ?? []).map((m, i) => (m.shape === 'rect' && m.box ? <span key={i}>{handles({ kind: 'mark', i }, m.box)}</span> : null))}
+        {/* Numbers and points are HTML so they keep their size whatever the photo's shape. */}
+        {(item.marks ?? []).map((m, i) => {
+          const at = m.shape === 'point' ? m.at! : [m.box![0], m.box![1]]
+          return <div key={i} className={'io-num' + (m.shape === 'point' ? ' pt' : '') + (sel?.kind === 'mark' && sel.i === i ? ' on' : '')} style={{ left: `${at[0] * 100}%`, top: `${at[1] * 100}%` }} onMouseDown={(e) => startMove(e, { kind: 'mark', i })} title={m.label || `Mark ${i + 1}`}>{i + 1}</div>
+        })}
+        {item.keep && <div className="io-tag keep" style={{ left: `${item.keep[0] * 100}%`, top: `${item.keep[1] * 100}%` }}>keep visible</div>}
+        {c && <div className="io-tag" style={{ left: `${c[0] * 100}%`, top: `${(c[1] + c[3]) * 100}%` }}>crop</div>}
+      </div>
+    </div>
+  )
+}
+
+function BoxFields({ item, sel, onItem, onClear }: { item: IOItem; sel: Sel; onItem: (p: Partial<IOItem>) => void; onClear: () => void }) {
+  const m = sel?.kind === 'mark' ? item.marks?.[sel.i] : undefined
+  const b = sel?.kind === 'crop' ? item.crop : sel?.kind === 'keep' ? item.keep : m?.box
+  const at = m?.shape === 'point' ? m.at : undefined
+  if (!sel || (!b && !at)) return <div className="io-boxfields muted">{item.crop || item.keep || item.marks?.length ? 'Click a box or mark (Select) to move it, drag its corners to resize, or type exact values.' : 'Choose a tool above and draw on the photo.'}</div>
+  const name = sel.kind === 'crop' ? 'Crop' : sel.kind === 'keep' ? 'Keep visible' : `Mark ${sel.i + 1}`
+  const num = (v: number, on: (n: number) => void, label: string) => (
+    <label className="row" style={{ gap: 4 }}><span className="muted">{label}</span><input className="field mono" style={{ width: 66 }} type="number" step={0.01} min={0} max={1} value={Math.round(v * 1000) / 1000} onChange={(e) => on(Number(e.target.value))} /></label>
+  )
+  const setB = (i: number, v: number): void => {
+    const nb = clampBox(b!.map((x, j) => (j === i ? v : x)) as Box, 0.005)
+    if (sel.kind === 'crop') onItem({ crop: nb })
+    else if (sel.kind === 'keep') onItem({ keep: nb })
+    else { const marks = (item.marks ?? []).slice(); marks[sel.i] = { ...marks[sel.i], box: nb }; onItem({ marks }) }
+  }
+  const setP = (i: number, v: number): void => { const marks = (item.marks ?? []).slice(); const p = [...marks[(sel as { i: number }).i].at!] as [number, number]; p[i] = Math.max(0, Math.min(1, v)); marks[(sel as { i: number }).i] = { ...marks[(sel as { i: number }).i], at: p }; onItem({ marks }) }
+  return (
+    <div className="io-boxfields row">
+      <b>{name}</b>
+      {b && <>{num(b[0], (v) => setB(0, v), 'x')}{num(b[1], (v) => setB(1, v), 'y')}{num(b[2], (v) => setB(2, v), 'width')}{num(b[3], (v) => setB(3, v), 'height')}</>}
+      {at && <>{num(at[0], (v) => setP(0, v), 'x')}{num(at[1], (v) => setP(1, v), 'y')}</>}
+      <span className="grow" />
+      <button className="btn small ghost" onClick={onClear}>{sel.kind === 'mark' ? 'Delete mark' : 'Reset (remove)'}</button>
+    </div>
+  )
+}
+
+function MarksList({ item, sel, setSel, onItem }: { item: IOItem; sel: Sel; setSel: (s: Sel) => void; onItem: (p: Partial<IOItem>) => void }) {
+  const marks = item.marks ?? []
+  const upd = (i: number, p: Partial<IOMark>): void => { const m = marks.slice(); m[i] = { ...m[i], ...p }; onItem({ marks: m }) }
+  const move = (i: number, d: -1 | 1): void => { const j = i + d; if (j < 0 || j >= marks.length) return; const m = marks.slice(); [m[i], m[j]] = [m[j], m[i]]; onItem({ marks: m }); setSel({ kind: 'mark', i: j }) }
+  return (
+    <div className="hsec">
+      <div className="hname">Marks <span className="meta">numbered in this order on the site</span></div>
+      {marks.map((m, i) => (
+        <div key={i} className={'io-markrow' + (sel?.kind === 'mark' && sel.i === i ? ' on' : '')} onClick={() => setSel({ kind: 'mark', i })}>
+          <div className="io-num static">{i + 1}</div>
+          <div className="col grow" style={{ gap: 4 }}>
+            <input className="field" placeholder="Label" value={m.label} onChange={(e) => upd(i, { label: e.target.value })} />
+            <textarea className="field" rows={2} placeholder="Note" value={m.note} onChange={(e) => upd(i, { note: e.target.value })} />
+          </div>
+          <div className="col" style={{ gap: 0 }}>
+            <button className="iconbtn small" disabled={i === 0} onClick={(e) => { e.stopPropagation(); move(i, -1) }}><Icon name="up" size={11} /></button>
+            <button className="iconbtn small" disabled={i === marks.length - 1} onClick={(e) => { e.stopPropagation(); move(i, 1) }}><Icon name="down" size={11} /></button>
+            <button className="iconbtn small" onClick={(e) => { e.stopPropagation(); onItem({ marks: marks.filter((_, j) => j !== i) }); setSel(null) }}><Icon name="x" size={11} /></button>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function AnchorPicker({ part, anchor, onChange }: { part: SeriesPart | undefined; anchor: IOData['anchor']; onChange: (a: IOData['anchor']) => void }) {
+  if (!part) return <div className="muted">Only Story pages have a write-up to go in.</div>
+  const ps = paragraphs(part.writeup)
+  if (!ps.length) return <div className="muted">This Story has no narrative yet (Text tab). The site puts it after the write-up until there is one.</div>
+  const at = anchor ? ps.findIndex((p) => quoteOf(p) === anchor.quote) : -1
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <div className="row" style={{ gap: 6 }}>
+        <span className="label grow">Next to the paragraph</span>
+        <div className="seg">
+          <button className={anchor?.side === 'before' ? 'on' : ''} onClick={() => anchor && onChange({ ...anchor, side: 'before' })}>Before</button>
+          <button className={anchor?.side !== 'before' ? 'on' : ''} onClick={() => anchor && onChange({ ...anchor, side: 'after' })}>After</button>
+        </div>
+      </div>
+      {anchor && at < 0 && <div className="ed-note warn"><Icon name="alert" size={11} /> Its paragraph (“{anchor.quote}…”) is no longer in the narrative. Choose one again.</div>}
+      <div className="io-paras">
+        {ps.map((p, i) => (
+          <div key={i} className={'io-para' + (i === at ? ' on' : '')} onClick={() => onChange({ quote: quoteOf(p), para: i, side: anchor?.side ?? 'after' })}>
+            <span className="muted mono">{i + 1}</span> {plainText(p).slice(0, 120)}{plainText(p).length > 120 ? '…' : ''}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function RefPicker({ label, value, onChange, storyOnly, allowNone, noneLabel }: { label: string; value: IORef | null; onChange: (r: IORef | null) => void; storyOnly?: boolean; allowNone?: boolean; noneLabel?: string }) {
+  const series = useStore((s) => s.series)
+  const opts: { key: string; label: string; ref: IORef }[] = []
+  for (const s of series) {
+    if (!storyOnly) opts.push({ key: `c${s.id}`, label: `Collection: ${s.title}`, ref: { kind: 'collection', seriesId: s.id } })
+    for (const p of s.parts) opts.push({ key: `s${p.id}`, label: ` ${'· '.repeat(Math.max(0, p.depth - 1))}Story: ${p.name}${storyOnly ? ` · ${s.title}` : ''}`, ref: { kind: 'story', seriesId: s.id, partId: p.id } })
+  }
+  const key = value ? (value.kind === 'collection' ? `c${value.seriesId}` : `s${value.partId}`) : ''
+  return (
+    <label className="col" style={{ gap: 3 }}>
+      <span className="label">{label}</span>
+      <select className="select" value={key} onChange={(e) => onChange(opts.find((o) => o.key === e.target.value)?.ref ?? null)}>
+        <option value="">{allowNone ? noneLabel : 'Choose…'}</option>
+        {opts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+      </select>
+    </label>
+  )
+}
+
+// ---------------------------------------------------------------- rough preview
+
+/** A photo shown through its crop (or whole), at a given width / height shape when no crop. */
+function Cropped({ id, crop, shape, round }: { id: number | undefined; crop?: Box; shape?: number; round?: boolean }) {
+  const p = useStore((s) => (id !== undefined ? s.byId.get(id) : undefined))
+  const u = p ? thumbUrl(p.id, p.thumbVer, 'p') ?? thumbUrl(p.id, p.thumbVer) : null
+  const ratio = p && p.width && p.height ? p.width / p.height : 1.5
+  const c = crop ?? null
+  const r = c ? (c[2] * ratio) / c[3] : shape ?? ratio
+  if (!u) return <div className="io-pv-img ph" style={{ aspectRatio: String(r), borderRadius: round ? '50%' : undefined }} />
+  if (!c) return <div className="io-pv-img" style={{ aspectRatio: String(r), borderRadius: round ? '50%' : undefined }}><img src={u} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /></div>
+  return (
+    <div className="io-pv-img" style={{ aspectRatio: String(r), borderRadius: round ? '50%' : undefined }}>
+      <img src={u} alt="" style={{ position: 'absolute', width: `${100 / c[2]}%`, height: `${100 / c[3]}%`, left: `${(-c[0] / c[2]) * 100}%`, top: `${(-c[1] / c[3]) * 100}%`, maxWidth: 'none' }} />
+    </div>
+  )
+}
+
+function Preview({ io, data, narrow, series, part, slot }: { io: ImageObject; data: IOData; narrow: boolean; series: Series[]; part: SeriesPart | undefined; slot: IOSlot }) {
+  const byId = useStore((s) => s.byId)
+  const t = data.text
+  const it = data.items
+  const first = it[0]
+  const photoText = (i: IOItem, f: 'caption' | 'title'): string => i[f] || byId.get(i.photo)?.[f] || ''
+  const body = useMemo(() => {
+    const s = series.find((x) => x.id === data.source?.seriesId)
+    switch (io.type) {
+      case 'full-width':
+        return <div className={'io-pv-fw fade-' + (data.options.fade ?? 'none')}><Cropped id={first?.photo} crop={first?.crop} />{t.caption && <div className="io-pv-cap">{t.caption}</div>}</div>
+      case 'inset-image': {
+        const ps = part ? paragraphs(part.writeup) : []
+        const at = data.anchor ? ps.findIndex((p) => quoteOf(p) === data.anchor!.quote) : -1
+        const side = data.options.side === 'start' ? 'left' : 'right'
+        const fig = <div key="fig" className="io-pv-inset" style={narrow ? {} : { float: side, [side === 'left' ? 'marginRight' : 'marginLeft']: 10 }}><Cropped id={first?.photo} crop={first?.crop} /><div className="io-pv-cap">{t.caption || 'Caption'}</div></div>
+        const show = ps.length ? ps.slice(Math.max(0, at - 1), Math.max(0, at - 1) + 3) : ['Narrative text…']
+        const start = ps.length ? Math.max(0, at - 1) : 0
+        return <div className="io-pv-text">{show.map((p, i) => <div key={i}>{data.anchor?.side === 'before' && start + i === at && fig}<p>{plainText(p).slice(0, 220)}</p>{data.anchor?.side !== 'before' && start + i === at && fig}</div>)}{at < 0 && fig}</div>
+      }
+      case 'gallery-grid': {
+        const ids = it.length ? it.map((x) => x.photo) : s ? (data.source?.kind === 'story' ? branchOf(s, data.source.partId) : s.members) : []
+        return <div>{t.headline && <div className="io-pv-h">{t.headline}</div>}<div className="io-pv-grid" style={{ gridTemplateColumns: `repeat(${narrow ? 2 : 4}, 1fr)` }}>{ids.slice(0, narrow ? 6 : 12).map((x) => <Cropped key={x} id={x} shape={1} />)}</div>{ids.length > (narrow ? 6 : 12) && <div className="muted" style={{ fontSize: 11 }}>+{ids.length - (narrow ? 6 : 12)} more</div>}{t.caption && <div className="io-pv-cap">{t.caption}</div>}</div>
+      }
+      case 'story-card':
+        return <div className="io-pv-card" style={{ width: narrow ? '70%' : '45%' }}><Cropped id={first?.photo} crop={first?.crop} shape={1} /><div className="io-pv-h small">{t.headline || 'Headline'}</div>{t.summary && <div className="io-pv-cap">{t.summary}</div>}</div>
+      case 'gallery-poster': {
+        const layout = narrow && data.options.layout === 'overlay' ? 'below' : data.options.layout ?? 'overlay'
+        const words = <div className="io-pv-words"><div className="io-pv-h big">{t.headline || 'Headline'}</div>{t.deck && <div>{t.deck}</div>}{t.actionLabel && <span className="io-pv-btn">{t.actionLabel}</span>}</div>
+        const k = first?.keep
+        const c = first?.crop
+        // Words away from the keep-visible area: the side of the crop it leaves most room on.
+        let left = true
+        if (k) { const cx = c ? (k[0] + k[2] / 2 - c[0]) / c[2] : k[0] + k[2] / 2; left = cx > 0.5 }
+        if (layout === 'overlay') return <div className="io-pv-poster"><Cropped id={first?.photo} crop={c} /><div className={'io-pv-over ' + (left ? 'l' : 'r')}>{words}</div></div>
+        if (layout === 'split') return <div className="io-pv-split" style={{ flexDirection: narrow ? 'column' : 'row' }}><div style={{ flex: 1 }}><Cropped id={first?.photo} crop={c} /></div><div style={{ flex: 1 }}>{words}</div></div>
+        return <div><Cropped id={first?.photo} crop={c} />{words}</div>
+      }
+      case 'photo-sequence':
+        return <div>{t.headline && <div className="io-pv-h">{t.headline}</div>}{t.deck && <div className="io-pv-cap">{t.deck}</div>}<div className="io-pv-seq" style={{ gridTemplateColumns: `repeat(${narrow ? 1 : Math.min(3, Math.max(1, it.length))}, 1fr)` }}>{it.map((x, i) => <div key={x.photo}><Cropped id={x.photo} crop={x.crop} /><div className="io-pv-cap"><b>{i + 1}.</b> {photoText(x, 'caption')}</div></div>)}</div></div>
+      case 'annotated-detail':
+        return <div><div style={{ position: 'relative' }}><Cropped id={first?.photo} crop={first?.crop} />{(first?.marks ?? []).map((m, i) => { const at = m.shape === 'point' ? m.at! : [m.box![0], m.box![1]]; const c = first?.crop; const x = c ? (at[0] - c[0]) / c[2] : at[0]; const y = c ? (at[1] - c[1]) / c[3] : at[1]; return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? <div key={i} className="io-num static pv" style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>{i + 1}</div> : null })}</div>
+          <ol className="io-pv-notes">{(first?.marks ?? []).map((m, i) => <li key={i}><b>{m.label || `Mark ${i + 1}`}</b>{m.note ? ` — ${m.note}` : ''}</li>)}</ol>{t.caption && <div className="io-pv-cap">{t.caption}</div>}</div>
+      case 'map-inset': {
+        const ids = it.length ? it.map((x) => x.photo) : pagePhotos(series, io)
+        const pts = ids.map((x) => byId.get(x)).filter((p): p is PhotoRow => !!p && p.lat !== null && p.lon !== null)
+        const lats = pts.map((p) => p.lat!), lons = pts.map((p) => p.lon!)
+        const [a, b, c2, d2] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)]
+        return <div>{t.headline && <div className="io-pv-h">{t.headline}</div>}<div className="io-pv-map" style={{ width: narrow ? '100%' : '55%' }}>{pts.map((p) => <span key={p.id} className="io-pv-dot" style={{ left: `${8 + ((p.lon! - c2) / Math.max(1e-6, d2 - c2)) * 84}%`, top: `${8 + (1 - (p.lat! - a) / Math.max(1e-6, b - a)) * 84}%` }} />)}<span className="io-pv-mapnote">{pts.length} of {ids.length} photos have a position · opens larger</span></div></div>
+      }
+    }
+    return null
+  }, [io, data, narrow, series, part, byId, t, it, first])
+  return <div className={'io-preview' + (narrow ? ' narrow' : '')}><div className="io-pv-slot">{SLOT_NAMES[slot]}</div>{body}</div>
+}

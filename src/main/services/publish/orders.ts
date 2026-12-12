@@ -12,8 +12,11 @@ import { readSeriesFull } from '../series'
 import { recordHash, storyBranch, storyPath, type Content, type FeatureRecord, type NodeRecord, type PartRecord, type PhotoRecord, type Records, type SeriesRecord } from './build'
 import { emptyPlan, withKept, type Action, type Plan, type Published } from './merge'
 import { ruleOf, type Rules } from './rules'
+import { readImageObjects } from '../imageobjects'
+import { ioLabel } from './io'
+import { SLOT_NAMES } from '@shared/io-types'
 
-export type OrderKind = 'story' | 'feature' | 'collection' | 'photo' | 'album'
+export type OrderKind = 'story' | 'feature' | 'collection' | 'photo' | 'album' | 'io'
 export type OrderStatus = 'ready' | 'warn' | 'blocked' | 'review' | 'cancelled' | 'sent'
 
 export type Target =
@@ -23,6 +26,7 @@ export type Target =
   | { kind: 'album'; nodeId: number }
   | { kind: 'feature'; seriesId: number; partId: number }
   | { kind: 'site'; siteId: number; tab?: string }
+  | { kind: 'io'; ioId: string } // 0.12: an Image Object (IO-…)
 
 export interface Check {
   code: string
@@ -358,6 +362,35 @@ export function candidates(lib: Library, x: SyncInput): Candidate[] {
     if (n && VERIFY.test(n.description)) { const r0 = rule(rules, 'PUB-030', `Album ${n.label}: the description has a [VERIFY] marker, so it goes without a description`, { kind: 'album', nodeId: n.id }); if (r0) ch.push(r0) }
     out.push({ kind: 'album', action: 'update', itemKey: `node:${id}`, seriesId: null, partId: null, photoId: null, nodeId: n?.id ?? null, label: `Album: ${FN.label}`, source: 'auto', auto: true, urgent: false, changes: words, affects: [`Album page: ${FN.label}`], checks: ch, fingerprint: recordHash(nodeOwn(FN)) })
   }
+
+  // 0.12: Image Objects (sites that take them). Ready and new → Publish; Ready and changed → Update; deleted (or its page
+  // deleted) → Remove. Back to Draft leaves the version on the site as it is. Held ones show as Blocked.
+  if (fresh.imageObjects !== undefined) {
+    const F = new Map(fresh.imageObjects.map((o) => [o.id, o]))
+    const ios = readImageObjects(lib)
+    const byIo = new Map(ios.map((o) => [o.ioId, o]))
+    const page = (o: (typeof ios)[number]): string => (o.ownerKind === 'site' ? 'Home page' : o.ownerKind === 'story' ? 'Story page' : 'Collection page')
+    for (const io of ios) {
+      const f = F.get(io.ioId)
+      const P = pub.imageObjects.get(io.ioId)
+      const own = fresh.ioChecks?.get(io.ioId) ?? []
+      if (!f && !own.some((x) => x.held)) continue // not Ready, or not this site's business
+      const checks: Check[] = []
+      for (const x of own) {
+        const r0 = rule(rules, x.code, `${ioLabel(lib, io)}: ${x.text}`, { kind: 'io', ioId: io.ioId })
+        if (x.held) checks.push({ code: x.code, level: 'block', text: `${ioLabel(lib, io)}: ${x.text}`, target: { kind: 'io', ioId: io.ioId } })
+        else if (r0) checks.push(r0)
+      }
+      if (f && P && recordHash(f) === recordHash(P)) continue
+      const base = { kind: 'io' as const, itemKey: `io:${io.ioId}`, seriesId: io.seriesId, partId: io.partId, photoId: null, nodeId: null, label: ioLabel(lib, io), source: 'image objects', urgent: false, auto: false, photos: io.items.length }
+      out.push({ ...base, action: P ? 'update' : 'publish', changes: [P ? `Image Object changed (revision ${io.revision})` : `new Image Object: ${SLOT_NAMES[io.slot].toLowerCase()}`], affects: [page(io)], checks, fingerprint: f ? recordHash(f) : `held:${recordHash(own)}` })
+    }
+    for (const [id] of pub.imageObjects) {
+      const io = byIo.get(id)
+      if (io) continue // still in the library (Ready, Draft or held): it stays or goes as above
+      out.push({ kind: 'io', action: 'remove', itemKey: `io:${id}`, seriesId: null, partId: null, photoId: null, nodeId: null, label: `Image Object ${id.slice(0, 11)}…`, source: 'image objects', urgent: false, auto: false, changes: ['the Image Object was deleted: take it off the site'], affects: ['its page'], checks: [], fingerprint: 'remove' })
+    }
+  }
   return out
 
   function storyChecks(s: Series, p: SeriesPart): Check[] {
@@ -440,6 +473,7 @@ export function planOf(orders: Order[], keep: Set<string>): Plan & { keep: Set<s
     else if (o.itemKey.startsWith('story:')) plan.stories.set(k, o.action)
     else if (o.itemKey.startsWith('photo:')) plan.photos.set(k, o.action)
     else if (o.itemKey.startsWith('node:')) plan.albums.add(k)
+    else if (o.itemKey.startsWith('io:')) plan.ios.set(k, o.action)
   }
   return { ...plan, keep }
 }

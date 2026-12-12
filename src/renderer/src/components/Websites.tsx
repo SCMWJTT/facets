@@ -1,4 +1,5 @@
 // 0.6.0: the "Publish on" ticks for Series and photos.
+import { SiteIOList } from './ImageObjects'
 import { useEffect, useState } from 'react'
 import { act, call } from '../api'
 import { Dialog, confirm, prompt } from './ui'
@@ -242,7 +243,10 @@ function SiteForm({ site }: { site: Site }) {
           ))}
         </div>
         <label className="check" style={{ marginTop: 6 }}><input type="checkbox" checked={c.askBeforeRemoving} onChange={(e) => void save({ config: { askBeforeRemoving: e.target.checked } })} />Ask before removing anything from the site</label>
+        <label className="check" style={{ marginTop: 6 }}><input type="checkbox" checked={!!c.imageObjects} onChange={(e) => void save({ config: { imageObjects: e.target.checked } })} />Send Image Objects (IO Standard 0.1: lead images, insets, cards, posters, grids, sequences, annotated details, small maps)</label>
+        {c.imageObjects && <div className="muted" style={{ fontSize: 11.5, margin: '2px 0 0 24px' }}>Only for a site whose pages read <span className="mono">manifest.json › imageObjects</span>. Other sites never get them.</div>}
       </div>
+      {c.imageObjects && <SiteIOList siteId={site.id} />}
       <SiteRules siteId={site.id} />
       <div className="row" style={{ alignItems: 'center', gap: 8 }}>
         <button className="btn primary" disabled={!!busy} onClick={() => void runTest()}>{busy === 'test' ? 'Testing…' : 'Test connection'}</button>

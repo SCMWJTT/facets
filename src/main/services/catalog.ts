@@ -24,6 +24,7 @@ import { readSeriesFull } from './series'
 import { readSites } from './sites'
 import { readFeatures } from './features'
 import { readGroups } from './groups'
+import { readImageObjects } from './imageobjects'
 
 const b = (v: unknown): boolean => v === 1 || v === true
 
@@ -289,6 +290,7 @@ export function snapshot(lib: Library): Snapshot {
     sites: readSites(lib),
     features: readFeatures(lib),
     groups: readGroups(lib),
+    imageObjects: readImageObjects(lib),
     canUndo: lib.undoLabel(),
     canRedo: lib.redoLabel()
   }
@@ -309,6 +311,7 @@ export function deltaFor(lib: Library, out: Pick<ActionOutcome<unknown>, 'touche
   if (t.has('sites')) d.sites = readSites(lib)
   if (t.has('features') || t.has('photo_features')) d.features = readFeatures(lib)
   if (t.has('working_groups') || t.has('working_group_members')) d.groups = readGroups(lib)
+  if (t.has('image_objects') || t.has('series_parts') || t.has('series') || t.has('sites')) d.imageObjects = readImageObjects(lib)
   if (out.touchedPhotos.size) {
     const ids = [...out.touchedPhotos]
     d.photos = readPhotos(lib, ids)

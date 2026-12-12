@@ -517,6 +517,7 @@ export type PublishTarget =
   | { kind: 'album'; nodeId: number }
   | { kind: 'feature'; seriesId: number; partId: number }
   | { kind: 'site'; siteId: number; tab?: string }
+  | { kind: 'io'; ioId: string } // 0.12: an Image Object (IO-…)
 
 const TEXT_FIELDS = new Set(['headline', 'summary', 'writeup'])
 
@@ -552,6 +553,10 @@ export function goTo(t: PublishTarget): void {
     showInHierarchies(t.nodeId)
   } else if (t.kind === 'site') {
     openSites()
+  } else if (t.kind === 'io') {
+    const o = s.imageObjects.find((x) => x.ioId === t.ioId)
+    if (o) s.set({ ioEdit: o.id })
+    else s.toast('That Image Object is no longer in the library.', 'warn')
   }
 }
 

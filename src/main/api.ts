@@ -34,6 +34,8 @@ import * as ST from './services/story'
 import { setPhotoEditorial } from './services/editorial/notes'
 import { exportPhotos, type ExportSpec } from './services/exporter'
 import { hasGps } from './services/exif'
+import * as IO from './services/imageobjects'
+import { ioType, type IOType } from '@shared/io-types'
 
 /** Electron's network stack (follows Windows proxy settings). */
 const netFetch: FetchFn = (url, init) => net.fetch(url, init as never)
@@ -1194,6 +1196,44 @@ export class Api {
 
   private ordersTimer: NodeJS.Timeout | null = null
   /** Work the publishing queues out again after edits (debounced); the interface hears 'orders' with the counts. */
+  // ---------------------------------------------------------------- 0.12: Image Objects
+
+  imageObjects() {
+    return IO.readImageObjects(this.need())
+  }
+
+  ioCreate(spec: IO.IOCreate) {
+    const name = ioType(spec.type)?.name ?? 'Image Object'
+    return this.act(`Add ${name}`, (tx, lib) => IO.createIO(tx, lib, spec), () => `${name} added (Draft)`)
+  }
+
+  ioUpdate(id: number, patch: IO.IOPatch) {
+    return this.act('Edit Image Object', (tx, lib) => IO.updateIO(tx, lib, id, patch), (v) => (v ? 'Image Object saved' : 'No change'))
+  }
+
+  ioSetStatus(id: number, status: 'ready' | 'draft') {
+    return this.act(status === 'ready' ? 'Mark Image Object Ready' : 'Image Object back to Draft', (tx, lib) => IO.setIOStatus(tx, lib, id, status),
+      () => (status === 'ready' ? 'Ready: it goes with the next publish to sites that take Image Objects' : 'Back to Draft: it is not sent (what the site has stays)'))
+  }
+
+  ioDuplicate(id: number) {
+    return this.act('Duplicate Image Object', (tx, lib) => IO.duplicateIO(tx, lib, id), () => 'Copy made (Draft)')
+  }
+
+  ioDelete(ids: number[]) {
+    return this.act('Delete Image Object', (tx) => IO.deleteIO(tx, ids), (n) => `${n} Image Object${n === 1 ? '' : 's'} deleted (Undo brings ${n === 1 ? 'it' : 'them'} back)`)
+  }
+
+  ioReorder(ids: number[]) {
+    return this.act('Reorder Image Objects', (tx) => IO.reorderIO(tx, ids), () => 'New order saved')
+  }
+
+  /** The types an owner can have (for menus). */
+  ioTypes(ownerKind: 'story' | 'collection' | 'site'): { type: IOType; name: string }[] {
+    return (['full-width', 'inset-image', 'gallery-grid', 'story-card', 'gallery-poster', 'photo-sequence', 'annotated-detail', 'map-inset'] as IOType[])
+      .map((t) => ioType(t)!).filter((d) => d.owners.includes(ownerKind)).map((d) => ({ type: d.type, name: d.name }))
+  }
+
   private scheduleOrders(): void {
     if (this.ordersTimer) clearTimeout(this.ordersTimer)
     this.ordersTimer = setTimeout(() => {
@@ -1204,6 +1244,8 @@ export class Api {
           const q = this.publisher.syncOrders(id).orders
           this.send('orders', { siteId: id, ready: q.filter((o) => o.status === 'ready' || o.status === 'warn').length, blocked: q.filter((o) => o.status === 'blocked').length, review: q.filter((o) => o.status === 'review').length, urgent: q.filter((o) => o.urgent).length })
         }
+        // 0.12: Image Objects show whether they wait in a queue or are on a site.
+        if (this.lib) this.send('delta', { imageObjects: IO.readImageObjects(this.lib), canUndo: this.lib.undoLabel(), canRedo: this.lib.redoLabel() })
       } catch (e) {
         this.lib?.log(`Working the publishing queue out failed: ${(e as Error).stack ?? e}`)
       }
@@ -1287,7 +1329,7 @@ export class Api {
     void this.publisher.publish(siteId, note).then(
       (r) => lib.log(`Publish ${r.publishId}: ${r.state}. ${r.message}`),
       (e) => lib.log(`Publish failed: ${(e as Error).message}`)
-    )
+    ).finally(() => this.scheduleOrders())
     return { started: true }
   }
 
@@ -1310,7 +1352,7 @@ export class Api {
       buttonLabel: 'Save here'
     })
     if (r.canceled || !r.filePaths[0]) return null
-    return this.publisher.saveToFolder(siteId, r.filePaths[0], note)
+    try { return await this.publisher.saveToFolder(siteId, r.filePaths[0], note) } finally { this.scheduleOrders() }
   }
 
 

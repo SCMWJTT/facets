@@ -1,6 +1,6 @@
 # Facets publishing error codes
 
-Version 0.11.0, 11 December 2026. © Cynmark Systems Limited.
+Version 0.12.0, 12 December 2026 (PUB-070 to PUB-074 added for Image Objects). © Cynmark Systems Limited.
 
 Every check, stop and result in Publish carries one of these codes: in the order or job row, in Details and in the log (docs/Facets_0.11_Publishing_Spec.md §9). The same list is in Facets under Help › Publishing error codes. Other modules may adopt the scheme later (EDT- for Editorial, LIB- for Library).
 
@@ -30,6 +30,11 @@ Set per site in Settings › Sites › Rules: Block, Warn or Off. Locked rules c
 | PUB-051 | A Story is under a Story that is not published | Block | the order |  |
 | PUB-052 | Nothing in it can go (no photos, or every photo is held) | Block | the order | locked |
 | PUB-060 | Edits to live content need review before they go | Off | the order |  |
+| PUB-070 | An Image Object's Story or Collection is not delivered to this site | Block | that Image Object | locked |
+| PUB-071 | A photo of an Image Object is not in this delivery (left out; held when too few are left) | Warn | that Image Object |  |
+| PUB-072 | An Image Object is incomplete (required words empty, no marks, no page to open) | Warn | that Image Object |  |
+| PUB-073 | An Image Object's paragraph is not in the write-up (the site puts it after the write-up) | Warn | that Image Object |  |
+| PUB-074 | The page an Image Object opens or shows is not delivered (it goes without it) | Warn | that Image Object |  |
 
 ## Sending (PUB-1xx)
 

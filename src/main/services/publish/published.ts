@@ -7,6 +7,7 @@ import type { Library } from '../../db/library'
 import { recordHash, sha256, type FeatureRecord, type LocationRecord, type NodeRecord, type PhotoRecord, type Records, type SeriesRecord, type ShootRecord } from './build'
 import { emptyPublished, type Published } from './merge'
 import type { DeliveryFile } from './delivery'
+import type { IORecord } from './io'
 
 export function loadPublished(lib: Library, siteId: number): Published {
   const out = emptyPublished()
@@ -22,6 +23,7 @@ export function loadPublished(lib: Library, siteId: number): Published {
     else if (r.kind === 'location') out.locations.set(r.public_id, v as LocationRecord)
     else if (r.kind === 'shoot') out.shoots.set(r.public_id, v as ShootRecord)
     else if (r.kind === 'article') out.articles.set(r.public_id, v as string)
+    else if (r.kind === 'io') out.imageObjects.set(r.public_id, v as IORecord)
   }
   return out
 }
@@ -31,7 +33,7 @@ export const publishedId = (lib: Library, siteId: number): string | null =>
   (lib.db.prepare('SELECT publish_id FROM published_records WHERE site_id = ? LIMIT 1').get(siteId) as { publish_id: string } | undefined)?.publish_id ?? null
 
 /** Replace the site's published set with these records (one transaction). */
-export function savePublished(lib: Library, siteId: number, r: Pick<Records, 'photos' | 'series' | 'features' | 'facets' | 'locations' | 'shoots'>, publishId: string, articles: Map<string, string>): void {
+export function savePublished(lib: Library, siteId: number, r: Pick<Records, 'photos' | 'series' | 'features' | 'facets' | 'locations' | 'shoots' | 'imageObjects'>, publishId: string, articles: Map<string, string>): void {
   const ins = lib.db.prepare('INSERT INTO published_records (site_id, kind, public_id, record, hash, publish_id) VALUES (?,?,?,?,?,?)')
   lib.db.transaction(() => {
     lib.db.prepare('DELETE FROM published_records WHERE site_id = ?').run(siteId)
@@ -43,6 +45,7 @@ export function savePublished(lib: Library, siteId: number, r: Pick<Records, 'ph
     for (const x of r.locations) put('location', x.id, x)
     for (const x of r.shoots) put('shoot', x.code, x)
     for (const [slug, h] of articles) put('article', slug, h)
+    for (const x of r.imageObjects ?? []) put('io', x.id, x)
     // An empty site still records which publish it matches.
     if (!r.photos.length && !r.series.length) put('series', '', null)
   })()
@@ -64,7 +67,7 @@ const readJson = <T>(file: string): T | null => { try { return JSON.parse(fs.rea
 
 /** A delivery folder (exports\sites\<site>\P-…) read back as a published set; null when it is not complete. */
 export function publishedFromFolder(folder: string): Published | null {
-  const man = readJson<{ publishId: string }>(path.join(folder, 'manifest.json'))
+  const man = readJson<{ publishId: string; imageObjects?: { objects?: IORecord[] } }>(path.join(folder, 'manifest.json'))
   const photos = readJson<PhotoRecord[]>(path.join(folder, 'photos.json'))
   const series = readJson<SeriesRecord[]>(path.join(folder, 'series.json'))
   if (!man || !photos || !series) return null
@@ -77,6 +80,7 @@ export function publishedFromFolder(folder: string): Published | null {
   facets.nodes.forEach((x) => out.nodes.set(x.id, x))
   ;(readJson<LocationRecord[]>(path.join(folder, 'locations.json')) ?? []).forEach((x) => out.locations.set(x.id, x))
   ;(readJson<ShootRecord[]>(path.join(folder, 'shoots.json')) ?? []).forEach((x) => out.shoots.set(x.code, x))
+  ;(man.imageObjects?.objects ?? []).forEach((x) => out.imageObjects.set(x.id, x))
   const files: DeliveryFile[] = []
   const fdir = path.join(folder, 'features')
   const walk = (d: string, rel: string): void => {
@@ -97,7 +101,8 @@ export function publishedFromFolder(folder: string): Published | null {
 export function savePublishedSet(lib: Library, siteId: number, p: Published): void {
   savePublished(lib, siteId, {
     photos: [...p.photos.values()], series: [...p.series.values()], features: [...p.features.values()],
-    facets: { trees: [], nodes: [...p.nodes.values()] }, locations: [...p.locations.values()], shoots: [...p.shoots.values()]
+    facets: { trees: [], nodes: [...p.nodes.values()] }, locations: [...p.locations.values()], shoots: [...p.shoots.values()],
+    imageObjects: [...p.imageObjects.values()]
   }, p.publishId ?? '', p.articles)
 }
 
