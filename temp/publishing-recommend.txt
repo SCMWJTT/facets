@@ -1,0 +1,28 @@
+# Facets publishing redesign
+
+Give editors one publishing queue for changes from across the archive. Each request names the destination and the version to send. Each submitted batch gets a job number and a result per request.
+
+In Facets 0.10.4, removing a queue entry can leave the underlying publish switch set, so the content can still go out. The P-0015 screen also showed **Live** while Facets couldn’t read the website build. The queue should control what changes, and **Live** should mean Facets verified the deployment.
+
+## How it works
+
+1. **Queue from where you work.** Stories, Feature Stories, and Collections offer **Queue for publishing**. Editorial offers **Approve and queue** after review. Library and Hierarchies can queue photo metadata or Album updates and show the affected pages. An edit to live content creates a proposed update marked **Needs review**. An editor marks the revision ready. **Remove from site** is a deliberate request.
+2. **Choose the destination.** Select one or more sites. Facets creates a request for each site and shows which setup it will use. Each site has its own baseline, delivery settings, checks, and job history. The same Story can be ready for one site and blocked on another.
+3. **Check before sending.** Show **Ready**, **Ready with warnings**, or **Blocked** as soon as a request is checked. Recheck at send time. Show the intended changes, dependencies, exclusions, and removals. Hold only the affected photo, Story, or Feature article when the rest can safely go. Hold the whole site batch when Facets can’t read the baseline, reach the destination, or produce a safe delivery.
+4. **Send one numbered job per site.** The **Publish** page sends that site’s ready requests together. Fotografia can still receive a complete snapshot built from its last accepted version plus the approved changes. Held requests and unqueued drafts stay out. A privacy change that affects live content gets an urgent withdrawal action.
+
+## What the Publish page shows
+
+| Area | What the user sees |
+|---|---|
+| **Left** | Site selector, **Queue** and **Jobs**, and counts of ready requests and requests needing attention. |
+| **Middle** | Queue rows show action, title, source module, status, and affected Stories and photos. Job rows show number, site, date, result, and change counts. Count photos affected separately from images uploaded. |
+| **Right** | What went out or was held, where the issue occurred, and what to do next. Link to the exact photo, Story field, site setting, receiving report, or build page. Keep the full log expandable and copyable. |
+
+During a job, show the current stage from delivery preparation through deployment verification. Afterward, lead with the outcome and recovery action. **Received · deployment unverified** is a separate outcome from **Live** and **Website build failed**. If the site already accepted the delivery, check or retry the deployment before sending the package again.
+
+## Keep the checks understandable
+
+Privacy, required IDs and references, and delivery integrity are fixed safeguards. Sites can set different editorial policies for captions, alt text, and cover fallbacks. Keep general editorial notes in the source module. Show a warning in Publish when it affects what goes out. Use the older Buccoo Reef report as a regression test: a `[VERIFY]` warning should open the exact source field, and a Story with no eligible photos should list each photo and its reason.
+
+**First acceptance test:** Queue updates from two modules for two sites. Remove one request, leave another blocked for just one site, and publish the ready requests. Verify that each site receives only its approved changes and that Facets shows **Live** only after verifying that site’s deployment.
