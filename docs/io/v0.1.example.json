@@ -1,0 +1,91 @@
+{
+  "standard": "0.1",
+  "objects": [
+    {
+      "id": "IO-0001-full",
+      "type": "full-width",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p1" },
+      "placement": { "slot": "lead", "order": 0 },
+      "items": [ { "photoId": "MKTA-00001", "crop": [0.0, 0.2, 1.0, 0.5625] } ],
+      "text": { "caption": "The first stalls open before sunrise." },
+      "fade": "bottom"
+    },
+    {
+      "id": "IO-0002-inset",
+      "type": "inset-image",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p1" },
+      "placement": { "slot": "body", "order": 0, "anchor": { "quote": "By seven the fish vendors have laid out the morning catch on", "side": "after" } },
+      "items": [ { "photoId": "MKTA-00004", "crop": [0.25, 0.1, 0.5, 0.8] } ],
+      "text": { "caption": "Kingfish on ice." },
+      "side": "end"
+    },
+    {
+      "id": "IO-0003-grid",
+      "type": "gallery-grid",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p1" },
+      "placement": { "slot": "end", "order": 0 },
+      "source": { "kind": "story", "collectionId": "SER-000003", "storyId": "p1" },
+      "text": { "headline": "All the photographs" }
+    },
+    {
+      "id": "IO-0004-card",
+      "type": "story-card",
+      "revision": 1,
+      "owner": { "kind": "collection", "collectionId": "SER-000003" },
+      "placement": { "slot": "end", "order": 0 },
+      "items": [ { "photoId": "MKTA-00007", "crop": [0.2, 0.0, 0.6, 1.0] } ],
+      "destination": { "kind": "story", "collectionId": "SER-000003", "storyId": "p2" },
+      "text": { "headline": "The spice sellers", "summary": "Three generations behind one stall." }
+    },
+    {
+      "id": "IO-0005-poster",
+      "type": "gallery-poster",
+      "revision": 2,
+      "owner": { "kind": "site" },
+      "placement": { "slot": "lead", "order": 0 },
+      "items": [ { "photoId": "MKTA-00012", "crop": [0.0, 0.1, 1.0, 0.5625], "keep": [0.55, 0.2, 0.4, 0.6] } ],
+      "destination": { "kind": "collection", "collectionId": "SER-000003" },
+      "text": { "headline": "Saturday at the market", "deck": "A morning among the stalls.", "actionLabel": "See the photographs" },
+      "layout": "overlay"
+    },
+    {
+      "id": "IO-0006-sequence",
+      "type": "photo-sequence",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p2" },
+      "placement": { "slot": "end", "order": 0 },
+      "items": [
+        { "photoId": "MKTA-00008", "caption": "Roasting the seeds." },
+        { "photoId": "MKTA-00009", "caption": "Grinding." },
+        { "photoId": "MKTA-00010", "caption": "Bagging for sale." }
+      ],
+      "text": { "headline": "From seed to bag" }
+    },
+    {
+      "id": "IO-0007-detail",
+      "type": "annotated-detail",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p2" },
+      "placement": { "slot": "end", "order": 1 },
+      "items": [ {
+        "photoId": "MKTA-00011",
+        "marks": [
+          { "shape": "point", "at": [0.32, 0.41], "label": "Turmeric", "note": "Ground fresh each week." },
+          { "shape": "rect", "box": [0.6, 0.3, 0.25, 0.3], "label": "Pepper sauces", "note": "Bottled at home by the family." }
+        ]
+      } ],
+      "text": { "caption": "What's on the table." }
+    },
+    {
+      "id": "IO-0008-map",
+      "type": "map-inset",
+      "revision": 1,
+      "owner": { "kind": "collection", "collectionId": "SER-000003" },
+      "placement": { "slot": "end", "order": 1 },
+      "text": { "headline": "Where the photographs were taken" }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Image Object (IO) Standard
 
-**Version 1.0 draft · 12 December 2026**
+**Version 1.0 draft · 12 December 2026** · *Long-term target. The working subset being built now is [IO Standard 0.1](IO_Standard_0.1.md).*
 
 ## 1. Scope and conformance
 
