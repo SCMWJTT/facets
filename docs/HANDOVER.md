@@ -8,7 +8,7 @@
 
 **0.9 is complete (0.9.0, 7 Dec 2026).** Build 1 (0.9.0-a) changed the model; Build 2 (0.9.0) changed the interface (section 10.8). **Next:** the owner uses 0.9.0 on his library and publishes to Fotografia for the first time (after the website session has brought the site to standard 1.5); his notes decide the next build. Loose ends Build 2 left are listed in section 10.8.
 
-Last updated: 10 December 2026, after release **0.10.4** (section 10.14). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
+Last updated: 11 December 2026: 0.11 publishing plan agreed (section 10.15); current release **0.10.4** (section 10.14). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
 © Cynmark Systems Limited.
 
 ---
@@ -449,6 +449,20 @@ Owner's note from using 0.9.0: clicking a Story in the middle pane never changed
 - The tab reads **Story** when a Story is edited; the Story editor's heading is `COL-9: Birds › Birds of Tobago`, and clicking the Collection part goes back to the Collection. The status bar's Editing line follows.
 - The Story's "Write-up" is labelled **Narrative**, as on Collections (field unchanged).
 - Discussed, not built yet: Sources and an optional map position for Stories (needs format 8 and standard 1.6), one shared layout for the Collection and Story editors.
+
+### 10.15 Next: 0.11, publishing rebuilt (agreed 11 Dec 2026, not built)
+
+After testing 0.10.4 (P-0014, P-0015 went through, Buccoo Reef and the Scarlet Ibis Feature published) the owner asked
+for publishing to be made user-focused. Agreed plan: **docs/Facets_0.11_Publishing_Spec.md** (merges the owner's model,
+Claude's proposal and a team member's review in `temp/publishing-recommend.txt`). In short: orders from every module
+go to a per-site queue, checked when queued (Ready / with warnings / Blocked, with error codes and Go to links); Publish
+sends the Ready orders as one numbered job; only ordered changes go (Facets keeps the last published record of each
+item); Live only after the website build is confirmed; per-site Rules (Block / Warn / Off, a few locked). The owner
+chose all of Claude's recommendations: edits to live content queue automatically as Ready, only ordered changes go,
+rules per site. Build it in a fresh session as one update.
+
+Known from P-0015: the website build check asks for the wrong permission in its message (needs **Checks: read**), and
+"Live" is shown while the build is unconfirmed; both are covered by the plan.
 
 ### 10.14 0.10.4 (10 Dec 2026): publish logs and the website build
 
