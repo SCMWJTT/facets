@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Image Object editorial packets v1",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "request"
+        },
+        "requestId": {
+          "$ref": "#/$defs/id"
+        },
+        "drafts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ioId": {
+                "$ref": "#/$defs/ioId"
+              },
+              "draftToken": {
+                "$ref": "#/$defs/id"
+              },
+              "baseRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "type": {
+                "enum": [
+                  "full-width",
+                  "gallery-poster",
+                  "story-icon",
+                  "story-card",
+                  "story-bar",
+                  "map-group",
+                  "map-inset",
+                  "inset-image",
+                  "photo-sequence",
+                  "annotated-detail",
+                  "gallery-grid"
+                ]
+              },
+              "values": {
+                "type": "object"
+              },
+              "allowedPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^/(?:[^~/]|~[01])*(?:/(?:[^~/]|~[01])*)*$"
+                },
+                "minItems": 1
+              },
+              "guidance": {
+                "$ref": "#/$defs/text"
+              },
+              "photoNotes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "photoId": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "note": {
+                      "$ref": "#/$defs/text"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "photoId",
+                    "note"
+                  ]
+                },
+                "minItems": 0
+              },
+              "attachments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "photoId": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "ref": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "kind": {
+                      "enum": [
+                        "preview",
+                        "marked-preview",
+                        "close-up"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "photoId",
+                    "ref",
+                    "kind"
+                  ]
+                },
+                "minItems": 0
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ioId",
+              "draftToken",
+              "type",
+              "values",
+              "allowedPaths"
+            ]
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "requestId",
+        "drafts"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "response"
+        },
+        "requestId": {
+          "$ref": "#/$defs/id"
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ioId": {
+                "$ref": "#/$defs/ioId"
+              },
+              "draftToken": {
+                "$ref": "#/$defs/id"
+              },
+              "changes": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "set"
+                        },
+                        "path": {
+                          "type": "string",
+                          "pattern": "^/(?:[^~/]|~[01])*(?:/(?:[^~/]|~[01])*)*$"
+                        },
+                        "value": {}
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "op",
+                        "path",
+                        "value"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "remove"
+                        },
+                        "path": {
+                          "type": "string",
+                          "pattern": "^/(?:[^~/]|~[01])*(?:/(?:[^~/]|~[01])*)*$"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "op",
+                        "path"
+                      ]
+                    }
+                  ]
+                },
+                "minItems": 1
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "ioId",
+              "draftToken",
+              "changes"
+            ]
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "requestId",
+        "proposals"
+      ]
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^\\S+$"
+    },
+    "ioId": {
+      "type": "string",
+      "pattern": "^IO-[A-Za-z0-9][A-Za-z0-9._-]{0,196}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  }
+}

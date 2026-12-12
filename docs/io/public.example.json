@@ -1,0 +1,401 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": "IO-full-width",
+      "revision": 1,
+      "type": "full-width",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "lead"
+      },
+      "items": [
+        {
+          "photoId": "PH-1",
+          "sourceRevision": "img-a",
+          "protectedRegion": {
+            "kind": "rectangle",
+            "bounds": [
+              0.2,
+              0.3,
+              0.5,
+              0.4
+            ]
+          }
+        }
+      ],
+      "fade": "left"
+    },
+    {
+      "id": "IO-gallery-poster",
+      "revision": 1,
+      "type": "gallery-poster",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "cover"
+      },
+      "items": [
+        {
+          "photoId": "PH-1",
+          "sourceRevision": "img-a",
+          "protectedRegion": {
+            "kind": "closed-path",
+            "start": [
+              0.2,
+              0.5
+            ],
+            "segments": [
+              {
+                "kind": "cubic",
+                "control1": [
+                  0.2,
+                  0.1
+                ],
+                "control2": [
+                  0.7,
+                  0.1
+                ],
+                "to": [
+                  0.8,
+                  0.5
+                ]
+              },
+              {
+                "kind": "line",
+                "to": [
+                  0.6,
+                  0.8
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "destination": {
+        "kind": "album",
+        "id": "AL-1"
+      },
+      "text": {
+        "headline": "The morning crossing",
+        "treatment": "floating",
+        "layout": "overlay"
+      }
+    },
+    {
+      "id": "IO-story-icon",
+      "revision": 1,
+      "type": "story-icon",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "card"
+      },
+      "items": [
+        {
+          "photoId": "PH-1"
+        }
+      ],
+      "destination": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "showCount": true
+    },
+    {
+      "id": "IO-story-card",
+      "revision": 1,
+      "type": "story-card",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "card",
+        "order": 1
+      },
+      "items": [
+        {
+          "photoId": "PH-1"
+        }
+      ],
+      "destination": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "text": {
+        "headline": "Before the crossing",
+        "place": "Harbour district",
+        "summary": "A morning on the water."
+      }
+    },
+    {
+      "id": "IO-story-bar",
+      "revision": 1,
+      "type": "story-bar",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "sidebar"
+      },
+      "items": [
+        {
+          "photoId": "PH-1"
+        }
+      ],
+      "destination": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "mapGroupId": "IO-map-group",
+      "text": {
+        "headline": "Along the harbour"
+      }
+    },
+    {
+      "id": "IO-map-group",
+      "revision": 1,
+      "type": "map-group",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "map"
+      },
+      "items": [
+        {
+          "photoId": "PH-1",
+          "title": "Harbour",
+          "description": "The Story begins at the quay."
+        }
+      ],
+      "destination": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "subgroups": [
+        {
+          "representative": {
+            "photoId": "PH-2",
+            "title": "Breakwater",
+            "description": "A closer look at the shelter."
+          },
+          "members": [
+            {
+              "photoId": "PH-3"
+            }
+          ]
+        }
+      ],
+      "anchor": {
+        "kind": "story-position"
+      },
+      "storyBarId": "IO-story-bar"
+    },
+    {
+      "id": "IO-map-inset",
+      "revision": 1,
+      "type": "map-inset",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "body",
+        "anchor": {
+          "side": "after",
+          "blockId": "opening",
+          "quote": "The boats leave at first light."
+        }
+      },
+      "destination": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "mapGroupId": "IO-map-group",
+      "expand": true
+    },
+    {
+      "id": "IO-inset-image",
+      "revision": 1,
+      "type": "inset-image",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "body",
+        "anchor": {
+          "side": "after",
+          "blockId": "opening",
+          "quote": "The boats leave at first light."
+        },
+        "order": 1
+      },
+      "items": [
+        {
+          "photoId": "PH-2",
+          "sourceRevision": "img-b",
+          "crop": [
+            0.1,
+            0.1,
+            0.7,
+            0.7
+          ]
+        }
+      ],
+      "text": {
+        "caption": "The quay soon fills with passengers."
+      },
+      "widthPercent": 45
+    },
+    {
+      "id": "IO-photo-sequence",
+      "revision": 1,
+      "type": "photo-sequence",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "gallery"
+      },
+      "items": [
+        {
+          "photoId": "PH-1",
+          "caption": "Before departure."
+        },
+        {
+          "photoId": "PH-2",
+          "caption": "At the breakwater."
+        },
+        {
+          "photoId": "PH-3",
+          "caption": "Outside the harbour."
+        }
+      ],
+      "visibleItems": 3
+    },
+    {
+      "id": "IO-annotated-detail",
+      "revision": 1,
+      "type": "annotated-detail",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "body",
+        "anchor": {
+          "side": "after",
+          "blockId": "opening",
+          "quote": "The boats leave at first light."
+        },
+        "order": 2
+      },
+      "items": [
+        {
+          "photoId": "PH-2",
+          "sourceRevision": "img-b",
+          "marks": [
+            {
+              "geometry": {
+                "kind": "point",
+                "point": [
+                  0.3,
+                  0.5
+                ]
+              },
+              "label": "Mooring",
+              "note": "The line loops around the cleat.",
+              "marker": {
+                "symbol": "number"
+              }
+            },
+            {
+              "geometry": {
+                "kind": "path",
+                "start": [
+                  0.3,
+                  0.5
+                ],
+                "segments": [
+                  {
+                    "kind": "line",
+                    "to": [
+                      0.55,
+                      0.7
+                    ]
+                  }
+                ]
+              },
+              "note": "The path of the mooring line.",
+              "vertices": [
+                {
+                  "index": 1,
+                  "label": "Line end"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "IO-gallery-grid",
+      "revision": 1,
+      "type": "gallery-grid",
+      "owner": {
+        "kind": "story",
+        "collectionId": "COL-1",
+        "storyId": "ST-1"
+      },
+      "placement": {
+        "surface": "story",
+        "slot": "gallery",
+        "order": 1
+      },
+      "source": {
+        "kind": "album",
+        "id": "AL-1"
+      },
+      "tileShape": "square",
+      "spacing": "standard"
+    }
+  ]
+}
