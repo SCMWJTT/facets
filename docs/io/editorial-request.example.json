@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "kind": "request",
+  "requestId": "ER-12",
+  "drafts": [
+    {
+      "ioId": "IO-gallery-poster",
+      "draftToken": "draft-7",
+      "baseRevision": 1,
+      "type": "gallery-poster",
+      "values": {
+        "items": [
+          {
+            "photoId": "PH-1"
+          }
+        ],
+        "text": {
+          "headline": "The morning crossing"
+        },
+        "destination": {
+          "kind": "album",
+          "id": "AL-1"
+        }
+      },
+      "allowedPaths": [
+        "/text/headline",
+        "/text/deck"
+      ],
+      "guidance": "Write for readers arriving here for the first time.",
+      "photoNotes": [
+        {
+          "photoId": "PH-1",
+          "note": "This is the first departure of the morning."
+        }
+      ]
+    }
+  ]
+}

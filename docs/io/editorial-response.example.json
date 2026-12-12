@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "kind": "response",
+  "requestId": "ER-12",
+  "proposals": [
+    {
+      "ioId": "IO-gallery-poster",
+      "draftToken": "draft-7",
+      "changes": [
+        {
+          "op": "set",
+          "path": "/text/deck",
+          "value": "Follow the boats from the quay to open water."
+        }
+      ]
+    }
+  ]
+}

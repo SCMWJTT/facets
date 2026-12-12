@@ -1,6 +1,6 @@
 # Facets: project handover
 
-**Image Objects handoff.** [Facets Image Objects](Facets_Image_Objects_Spec.md) is the implementation brief for the Inspector, all nine editorial layouts, and the proposed additive Web Content Standard 1.7 handoff to Fotografia. The brief is ready for implementation review. The current release and publishing contract remain as recorded below.
+**Image Objects handoff.** The proposed [Image Object Standard](Image_Object_Standard.md), [Facets implementation notes](Facets_IO_Implementation.md), and [publisher implementation notes](Publisher_IO_Implementation.md) supersede the nine-type brief. See [schemas and fixtures](io/README.md). Facets 0.11 still ships Web Content Standard 1.6.
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 

@@ -1,5 +1,7 @@
 # Facets Image Objects
 
+> **Historical brief.** See the revised [Image Object Standard](Image_Object_Standard.md), [Facets implementation notes](Facets_IO_Implementation.md), and [publisher implementation notes](Publisher_IO_Implementation.md).
+
 **Status:** Implementation specification, revision 1. Proposed addition to Web Content Standard 1.7 and the Feature Standard. The current shipping contract is Web Content Standard 1.6 on `facets-export/1`. Coordinate the shared standards update with Fotografia when the sender and receiver are ready.
 
 **Goal:** After Lightroom, the editor chooses what each photograph does in a Story, gallery, or map. Facets previews and publishes those choices. Fotografia applies them on every publish using its own layouts, with no page-by-page editing.
