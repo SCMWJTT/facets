@@ -12,6 +12,7 @@ import { readSeriesFull } from '../series'
 import { updateNotes } from '../story'
 import { checkPackage, readArticle, type Article } from '../articles'
 import { readV7Report } from '../../db/library'
+import { holdsPhoto, type Rules } from './rules'
 
 export const STANDARD = '1.6'
 export const FORMAT = 'facets-export/1'
@@ -187,6 +188,7 @@ export interface Blocked {
   photoId: number
   label: string // Photo ID or file name (the raw key never leaves, but this list is only shown in Facets)
   reason: string
+  code?: string // 0.11: PUB-010 / 011 / 020 / 021
 }
 export interface BlockedSeries {
   seriesId: number
@@ -194,6 +196,7 @@ export interface BlockedSeries {
   title: string
   reason: string
   storyId?: number // 0.9: set when one Story is blocked (the rest of its Collection may still publish)
+  code?: string // 0.11: PUB-022 / 046 / 051 / 052
 }
 
 /** A note from the publishing rule (0.9): shown under Warnings, never stops a publish. */
@@ -257,11 +260,16 @@ export function makeCleaner(lib: Library): (t: string, tally?: CleanTally) => st
 const NO_POSITION = new Set(['hidden', 'not_retained', 'unknown', 'missing_gps', 'not_applicable'])
 
 /** Why a photo cannot be published (standard 5.2), or null. Its own privacy counts; a Private Shoot or Collection does not block it. */
-export function photoBlock(p: PhotoRow, fileExists: (f: string) => boolean = () => true): string | null {
-  if (p.privacy === 'private') return 'The photo is Private'
-  if (p.privacy === 'internal') return 'The photo is Internal'
-  if (!p.publicId) return 'No Photo ID yet (put it in a Shoot, then Organise › Assign Photo IDs)'
-  if (p.fileOffline || !fileExists(p.filePath)) return 'The file is missing (drive not connected?)'
+export function photoBlock(p: PhotoRow, fileExists: (f: string) => boolean = () => true, rules?: Rules): string | null {
+  return photoHold(p, fileExists, rules)?.reason ?? null
+}
+
+/** 0.11: why a photo is held, with its rule code (Private and Internal follow the site's rules PUB-020 / PUB-021). */
+export function photoHold(p: PhotoRow, fileExists: (f: string) => boolean = () => true, rules?: Rules): { code: string; reason: string } | null {
+  if (p.privacy === 'private' && holdsPhoto(rules, 'PUB-020')) return { code: 'PUB-020', reason: 'The photo is Private' }
+  if (p.privacy === 'internal' && holdsPhoto(rules, 'PUB-021')) return { code: 'PUB-021', reason: 'The photo is Internal' }
+  if (!p.publicId) return { code: 'PUB-011', reason: 'No Photo ID yet (put it in a Shoot, then Organise › Assign Photo IDs)' }
+  if (p.fileOffline || !fileExists(p.filePath)) return { code: 'PUB-010', reason: 'The file is missing (drive not connected?)' }
   return null // 0.10.3: a [VERIFY] marker no longer blocks a photo; it is removed from what is sent and logged
 }
 
@@ -297,7 +305,8 @@ export function storyPath(s: Series, partId: number): string {
  * Story) its stored article passes the checks. A Collection needs a Primary Facet and a cover in one of its delivered
  * Stories (spec D1). [test]
  */
-export function selectContent(lib: Library, site: Site, fileExists: (f: string) => boolean = () => true): Content {
+export function selectContent(lib: Library, site: Site, fileExists: (f: string) => boolean = () => true, rules?: Rules): Content {
+  const relaxParent = !!rules && rules['PUB-051'] !== 'block'
   const trees = readTrees(lib)
   const allNodes = readNodes(lib)
   const nodes = new Map(allNodes.map((n) => [n.id, n]))
@@ -339,13 +348,13 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
   const candidates: { s: Series; stories: SeriesPart[] }[] = []
   for (const s of chosenSeries) {
     const base = { seriesId: s.id, publicId: s.publicId, title: s.title }
-    if (s.privacy !== 'public') { blockedSeries.push({ ...base, reason: `The Collection is ${s.privacy === 'internal' ? 'Internal' : 'Private'}` }); continue }
+    if (s.privacy !== 'public') { blockedSeries.push({ ...base, reason: `The Collection is ${s.privacy === 'internal' ? 'Internal' : 'Private'}`, code: 'PUB-022' }); continue }
     // 0.10.3: the Collection's Primary Facet; when it has none usable, its first published Story's (noted), else held.
     const usable = (id: number | null): id is number => id !== null && isPublicNode(id) && included.has(nodes.get(id)!.treeId)
     if (usable(s.primaryNodeId)) primaryOf.set(s.id, s.primaryNodeId)
     else {
       const alt = s.parts.find((p) => p.published && usable(p.primaryNodeId))?.primaryNodeId ?? null
-      if (alt === null) { blockedSeries.push({ ...base, reason: 'It needs a Primary Facet (Collection tab) that is Public and in a tree this site shows; none of its published Stories has one to borrow' }); continue }
+      if (alt === null) { blockedSeries.push({ ...base, reason: 'It needs a Primary Facet (Collection tab) that is Public and in a tree this site shows; none of its published Stories has one to borrow', code: 'PUB-046' }); continue }
       primaryOf.set(s.id, alt)
       notes.push({ kind: 'noprimary', text: `${s.title}: its own Primary Facet ${s.primaryNodeId === null ? 'is not set' : 'is not Public or not shown on this site'}, so ${nodes.get(alt)?.label ?? 'its first Story\'s'} was used`, photos: [], seriesId: s.id })
     }
@@ -354,10 +363,14 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     const stories: SeriesPart[] = []
     for (const p of s.parts) {
       if (!p.published) continue
-      if (!live(p)) { notes.push({ kind: 'parent', text: `${storyPath(s, p.id)} is ticked to publish, but a Story above it is not, so it did not go`, photos: [], seriesId: s.id, storyId: p.id }); blockedSeries.push({ ...base, title: storyPath(s, p.id), reason: 'A Story above it is not ticked to publish', storyId: p.id }); continue }
+      if (!live(p)) {
+        // 0.11: rule PUB-051 set to Warn or Off: the Story goes under its nearest published Story (or at the top).
+        if (relaxParent) { notes.push({ kind: 'parent', text: `${storyPath(s, p.id)}: a Story above it is not published; it goes under the nearest published one (PUB-051 relaxed)`, photos: [], seriesId: s.id, storyId: p.id }); stories.push(p); continue }
+        notes.push({ kind: 'parent', text: `${storyPath(s, p.id)} is ticked to publish, but a Story above it is not, so it did not go`, photos: [], seriesId: s.id, storyId: p.id }); blockedSeries.push({ ...base, title: storyPath(s, p.id), reason: 'A Story above it is not ticked to publish', storyId: p.id, code: 'PUB-051' }); continue
+      }
       stories.push(p)
     }
-    if (!stories.length) { blockedSeries.push({ ...base, reason: 'None of its Stories is published (only photos in a published Story are sent)' }); continue }
+    if (!stories.length) { blockedSeries.push({ ...base, reason: 'None of its Stories is published (only photos in a published Story are sent)', code: 'PUB-052' }); continue }
     candidates.push({ s, stories })
   }
 
@@ -368,8 +381,8 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
   for (const id of inStory) {
     const p = byId.get(id)
     if (!p) continue
-    const why = photoBlock(p, fileExists)
-    if (why) blocked.push({ photoId: p.id, label: p.publicId ?? path.basename(p.filePath), reason: why })
+    const why = photoHold(p, fileExists, rules)
+    if (why) blocked.push({ photoId: p.id, label: p.publicId ?? path.basename(p.filePath), reason: why.reason, code: why.code })
     else ok.add(id)
   }
   const direct = all.filter((p) => p.siteTicks.includes(site.id) && !inStory.has(p.id)).map((p) => p.id)
@@ -384,9 +397,9 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     const okStories = new Set<number>()
     const dead = new Set<number>()
     for (const p of stories) {
-      if (p.parentId !== null && (dead.has(p.parentId) || !okStories.has(p.parentId))) { dead.add(p.id); continue }
+      if (p.parentId !== null && (dead.has(p.parentId) || !okStories.has(p.parentId)) && !(relaxParent && !stories.some((x) => x.id === p.parentId))) { dead.add(p.id); continue }
       const why = storyBlock(lib, s, p, ok, articles, byId, notes)
-      if (why) { blockedSeries.push({ ...base, title: storyPath(s, p.id), reason: why, storyId: p.id }); dead.add(p.id); continue }
+      if (why) { blockedSeries.push({ ...base, title: storyPath(s, p.id), reason: why, storyId: p.id, code: 'PUB-052' }); dead.add(p.id); continue }
       okStories.add(p.id)
     }
     // Delivered photos: own photos of the delivered Stories, in Collection order.
@@ -396,7 +409,7 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
     if (!m.length) {
       const held = stories.flatMap((p) => p.members).map((id) => blocked.find((b) => b.photoId === id)?.reason).filter((x): x is string => !!x)
       const why = [...new Set(held)].map((r) => `${held.filter((x) => x === r).length} × ${r}`).join('; ')
-      blockedSeries.push({ ...base, reason: `No photo in its published Stories can go${why ? ` (${why})` : ''}` }); continue
+      blockedSeries.push({ ...base, reason: `No photo in its published Stories can go${why ? ` (${why})` : ''}`, code: 'PUB-052' }); continue
     }
     // 0.10.3: no cover among what is sent: the first photo sent is used (noted).
     if (s.coverPhotoId === null || !delivered.has(s.coverPhotoId)) notes.push({ kind: 'cover', text: `${s.title}: its cover ${s.coverPhotoId === null ? 'is not set' : 'is not in a published Story'}, so the first photo sent was used`, photos: [], seriesId: s.id })
@@ -712,17 +725,26 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
       return { lat: round(ps.reduce((t, x) => t + x.lat, 0) / ps.length, d), lon: round(ps.reduce((t, x) => t + x.lon, 0) / ps.length, d) }
     }
     const pubStoryNode = (id: number): boolean => c.isPublicNode(id) && c.included.has(c.nodes.get(id)!.treeId)
+    // 0.11: a Story's parent is its nearest delivered Story above it (the same as its own parent unless rule PUB-051 is relaxed).
+    const sent = c.stories.get(s.id)
+    const upOf = (part: SeriesPart): SeriesPart | undefined => {
+      let cur = part.parentId !== null ? s.parts.find((x) => x.id === part.parentId) : undefined
+      let g = 0
+      while (cur && sent && !sent.has(cur.id) && g++ < 10) cur = cur.parentId !== null ? s.parts.find((x) => x.id === cur!.parentId) : undefined
+      return cur
+    }
+    const depthIn = (part: SeriesPart): number => { let d = 1; let cur = upOf(part); let g = 0; while (cur && g++ < 10) { d++; cur = upOf(cur) } return d }
     const slugPath = (part: SeriesPart): string[] => {
       const out: string[] = []
       let cur: SeriesPart | undefined = part
       let g = 0
-      while (cur && g++ < 10) { out.unshift(cur.slug || slugify(cur.name)); cur = cur.parentId !== null ? s.parts.find((x) => x.id === cur!.parentId) : undefined }
+      while (cur && g++ < 10) { out.unshift(cur.slug || slugify(cur.name)); cur = upOf(cur) }
       return [s.slug || slugify(s.title), ...out]
     }
     const parts: PartRecord[] = []
     for (const { part, own, all } of lay.parts) {
       const rep = part.coverPhotoId !== null && all.includes(part.coverPhotoId) ? part.coverPhotoId : all[0]
-      const parent = part.parentId !== null ? s.parts.find((x) => x.id === part.parentId) : undefined
+      const parent = upOf(part)
       const primary = part.primaryNodeId !== null && pubStoryNode(part.primaryNodeId) ? c.nodes.get(part.primaryNodeId)!.publicId : null
       const sec = part.secondary.filter(pubStoryNode)
       const kw = part.supporting.filter((id) => pubStoryNode(id) && !part.secondary.includes(id) && id !== part.primaryNodeId)
@@ -735,7 +757,7 @@ export function buildRecords(lib: Library, c: Content, images: Map<number, Image
         summary: pub(part.summary),
         writeup: pub(part.writeup),
         order: part.order,
-        depth: part.depth,
+        depth: parent?.id === part.parentId ? part.depth : depthIn(part),
         primary,
         kind: part.kind === 'feature' ? 'feature' : 'story',
         slug: part.slug || slugify(part.name),
@@ -1170,7 +1192,7 @@ export interface Audit {
 }
 
 /** The last look before anything leaves: every data file and sidecar as text, checked for anything that must not leave. */
-export function privacyAudit(lib: Library, c: Content, r: Records, files: { name: string; text: string }[]): Audit {
+export function privacyAudit(lib: Library, c: Content, r: Records, files: { name: string; text: string }[], opts: { rules?: Rules; fresh?: Set<string> } = {}): Audit {
   const problems: string[] = []
   if (files.some((f) => /(^|\/)private\.json$/i.test(f.name))) problems.push('A file named private.json is in the delivery.')
   const keys = (lib.db.prepare('SELECT raw_key, file_path FROM photos').all() as { raw_key: string; file_path: string }[])
@@ -1219,8 +1241,14 @@ export function privacyAudit(lib: Library, c: Content, r: Records, files: { name
   const tooFine = (x: number): boolean => (x.toString().split('.')[1]?.length ?? 0) > d
   for (const p of r.photos) if (p.position && (tooFine(p.position.lat) || tooFine(p.position.lon))) problems.push(`${p.id} has a position finer than the site allows.`)
   // Nothing Private.
-  const priv = new Set(lib.db.prepare("SELECT public_id FROM photos WHERE privacy IN ('private','internal') AND public_id IS NOT NULL").all().map((x) => (x as { public_id: string }).public_id))
-  for (const p of r.photos) if (priv.has(p.id)) problems.push(`${p.id} is Private or Internal.`)
+  // 0.11: only photos sent fresh are checked here (one carried from the last publish is already on the site; making it
+  // Private queues an urgent removal), and rules PUB-020 / PUB-021 set to Warn or Off let a Private or Internal photo go.
+  const privacy = new Map((lib.db.prepare("SELECT public_id, privacy FROM photos WHERE privacy IN ('private','internal') AND public_id IS NOT NULL").all() as { public_id: string; privacy: string }[]).map((x) => [x.public_id, x.privacy]))
+  for (const p of r.photos) {
+    const pv = privacy.get(p.id)
+    if (!pv || (opts.fresh && !opts.fresh.has(p.id))) continue
+    if (holdsPhoto(opts.rules, pv === 'private' ? 'PUB-020' : 'PUB-021')) problems.push(`${p.id} is ${pv === 'private' ? 'Private' : 'Internal'}.`)
+  }
   const privS = new Set(lib.db.prepare("SELECT public_id FROM series WHERE privacy <> 'public'").all().map((x) => (x as { public_id: string }).public_id))
   for (const s of r.series) if (privS.has(s.id)) problems.push(`${s.id} is not Public.`)
   for (const p of r.photos) for (const s of p.series) if (privS.has(s.id)) problems.push(`${p.id} names ${s.id}, which is not Public.`)

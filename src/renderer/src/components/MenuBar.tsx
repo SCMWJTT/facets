@@ -232,6 +232,7 @@ function helpMenu(): MenuItem[] {
     { label: 'Glossary', icon: 'book', onClick: () => s.openDialog('glossary') },
     { label: 'Workflow guide', onClick: () => s.openDialog('workflow') },
     { label: 'Setting up a website', icon: 'globe', onClick: () => s.openDialog('siteGuide') },
+    { label: 'Publishing error codes', icon: 'info', onClick: () => s.openDialog('errorCodes') },
     { label: 'Open log folder', icon: 'folder', onClick: () => void call('openLogFolder') },
     { label: 'Licences', onClick: () => s.openDialog('about', { licences: true }) },
     { sep: true },

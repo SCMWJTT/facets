@@ -38,6 +38,7 @@ Last updated: 11 December 2026: 0.11 publishing plan agreed (section 10.15); cur
 | 0.7.0 | 6 Dec 2026 | Built from `docs/Facets_0.7_Spec.md`: Series module with Structure (Part tree, three levels) over the photos and the normal inspector beside it; Parts with names, covers, summaries, write-ups; photos in several Parts (move/copy/take out); New (empty) Series; permanent Delete Series; short names to 30; Theme rationale a warning; title maker; publishing history per Series; Working groups in the library (G1…, twelve colours, dots on tiles); sticky selection; short context menus; Hierarchies module (Facets / Keywords / Places columns, Detail pane, cross-tree move, merge with redirects, delete, suggestions, Website view); Subject › Unsorted no longer published; library format 5; standard 1.3 in both repositories |
 | **0.9.0-a** | 7 Dec 2026 | **0.9 Build 1** (pre-release, rough check only), from `docs/Facets_0.9_Spec.md` §3–7: Series → **Collections**, Parts → **Stories** everywhere the owner reads (`COL-12`); **Stories with their own identity** (own slug and address, Primary and Secondary Facets from any Facet, keywords, cover, publish switch; parent's Facets offered, never copied); **only photos in published Stories publish**; Collection and Story covers required; **Feature Stories** with photo roles (Cover / Key / Supporting) and Feature notes, articles stored in the library and delivered; Feature tags turned into Feature Stories; *Make a Story from* these photos / a keyword / a Working group; editorial exchange 1.2 (`collection` request asking for everything, standards in every request, house style, folder workflow with **Answer ready**, editorial state); library format 7; standards 1.5 / 1.2 / 1.2 in both repositories; one-time upgrade note |
 | 0.9.0 | 7 Dec 2026 | **0.9 Build 2, the interface** (section 10.8): three-pane frame in every module (Hierarchies, Editorial, Publish, Registry rebuilt into it); Inspector as small separate tabs (Describe, Keywords, Locate, Collection, Shoot, Websites, Writers, Camera, History, Preview, Keyword, Publish item, ID record) chosen per module; one shared thumbnail with display profiles per place and presets (Settings › Thumbnails); Collections module rebuilt (Story trees on the left, sections in the middle, Windows move/copy); one photo menu everywhere (≤ 8 items); selection buffer and Ctrl+Alt+Z; status bar with Last action · Undo; paste positions from Google Maps and map search; photos publish only through published Stories ("will publish") |
+| **0.11.0** | 11 Dec 2026 | **Publishing rebuilt around orders and jobs** (section 10.16): library format 10; orders worked out from the library (ticks, untick of live items, every edit to live content), checks when queued with error codes and Go to, per-site Rules, only ordered changes go (published records + merge), numbered jobs, Live only after the website build is confirmed, urgent Withdraw now, Editorial › Approve and queue, Help › Publishing error codes |
 | **0.10.0** | 9 Dec 2026 | **The Living Story Tree** (section 10.10): library format 8; Story base layer (Intention, Needs, Stage, Sources, own map position), the *General* Perspective (headline, reader note, takeaway, what next) and the Story's own photo titles and captions; pins and Points for writers; identities for many photos, Identify every photo, CSV import; milestones (auto at request close and publish, by hand; compare; go back); review prompts and `scope` requests; Collection Origin / Scope / Coverage / Wanted / Stage, Collection pool; editorial 1.3 (perspective, textsFor, approach notes, Approach Guide, working protocol, stable Answer ready, refs → Photo IDs, close options: pinned → Key, clear points and pins); Web Content 1.6; new Inspector tabs Story, Text, Editorial, Milestones; New Story and Identify windows; end-to-end test on the owner's Birds sample |
 | 0.9.0-a | 7 Dec 2026 | **0.9 Build 1** (pre-release, section 10.6): Collections and Stories, library format 7, only published Stories publish, Feature Stories, editorial 1.2, standards 1.5 / 1.2 / 1.2 |
 | 0.8.0 | 6 Dec 2026 | **Editorial module** (Editorial Exchange Standard 1.1): request folders and zips for Claude or another writer (types identify / photos / part / series / album / feature; fields; brief; image size 1024/1568/2048 and JPEG quality 60/70/80 per request; marked copies and close-ups; contact sheets; keyword scope), import of `response.json` / CSV / zip, review with Accept / Edit / Reject / Accept all, provenance, Undo import; "What's in it" identities with marks (boxes) and briefs on photos, Parts, Series and keywords; **Feature Parts** with slug and **key photos**; **Back** button (5 places; Alt+Left, mouse back); keyword paths (`Birds > Hummingbirds > Copper-rumped`) in quick keywords and found in text; **Export** selected photos (size, quality, names, CSV/JSON); Working groups shown as small solid **downward triangles**; `[VERIFY` text never published; library format 6; standards 1.4 / 1.1 / 1.1 in both repositories |
@@ -49,7 +50,7 @@ All installers are published as GitHub Releases on `SCMWJTT/facets` (tags `v0.1.
 
 Publishing to websites (0.6.0) is specified in `docs/Facets_0.6_Publishing_Spec.md` and `docs/Web_Content_Standard.md` (now 1.4); 0.7.0 in `docs/Facets_0.7_Spec.md`; 0.8.0 in `docs/Editorial_Exchange_Standard.md` (1.1) and `docs/Feature_Standard.md` (1.1). See section 10.
 
-Tests: **163 automated tests, all passing** (0.10.4; 0.10.3 with `tests/v0103.test.ts` for the job queue; 0.10.0: `tests/v0100.test.ts` holds the 0.10 tests and the end-to-end workflow on `samples/birdsoftt`) (`npm test`), also run on Windows in CI before every installer is built.
+Tests: **173 automated tests, all passing** (0.11.0: `tests/v011.test.ts` for the merge, the queue and the rules, and the spec's acceptance tests at the end of `tests/v060.test.ts`; 0.10.4; 0.10.3 with `tests/v0103.test.ts` for the job queue; 0.10.0: `tests/v0100.test.ts` holds the 0.10 tests and the end-to-end workflow on `samples/birdsoftt`) (`npm test`), also run on Windows in CI before every installer is built.
 
 ---
 
@@ -450,7 +451,58 @@ Owner's note from using 0.9.0: clicking a Story in the middle pane never changed
 - The Story's "Write-up" is labelled **Narrative**, as on Collections (field unchanged).
 - Discussed, not built yet: Sources and an optional map position for Stories (needs format 8 and standard 1.6), one shared layout for the Collection and Story editors.
 
-### 10.15 Next: 0.11, publishing rebuilt (agreed 11 Dec 2026, not built)
+### 10.16 0.11.0 (11 Dec 2026): publishing rebuilt around orders and jobs, built
+
+Built in one session from `docs/Facets_0.11_Publishing_Spec.md` (the owner asked for the publishing module first; the
+Image Objects spec (`docs/Facets_Image_Objects_Spec.md`, "IO" with its VIP images) waits: its gaps (an order kind for IO
+edits, the complete IO list built from published records + orders, IO rule codes, VIP vs Key, the site's preview
+profile) are to be settled and the spec shortened with the owner before it is built on top of 0.11).
+
+**How it works (for the developer):**
+- **Orders are worked out, not stored by ticks** (`publish/orders.ts`): `candidates()` compares what the library would
+  send now (`selectContent` + `buildRecords`, with image details of photos not made yet taken from the published record)
+  with `published_records`, and `applyCandidates()` brings `publish_orders` in line: new orders for new candidates,
+  updated ones (same id; the changes list grows), waiting ones with no candidate removed (so Undo takes an order away).
+  A cancelled order keeps its `fingerprint` and returns only when its item changes again. `queueJob` (0.10.3) is now a
+  no-op; `publish_jobs` stays in the library unused (the waiting 0.10.x jobs are worked out again as orders, not copied).
+- **When:** `Library.onChange` (new, called after every action, undo and redo) → `Api.scheduleOrders()` (2.5 s
+  debounce) → `Publisher.syncOrders()` for each site with work, then an `orders` event to the interface (status bar
+  count, queue refresh). Preview and Publish work it out again themselves.
+- **Only ordered changes go** (`publish/merge.ts`, pure): `mergeRecords(fresh, published, plan)`; Collections, Stories,
+  photos and Albums take the fresh record only when ordered (a Collection's first Publish takes all its ticked Stories);
+  memberships, counts, Album numbers and Shoot dates are worked out again from the result. Tested invariants: nothing
+  ordered = exactly the published set; everything ordered = exactly the fresh build. Live photos held only for a missing
+  file or Photo ID stay in their Stories as they are (`plan.keep`).
+- **Published records** (`publish/published.ts`): saved after the site received a job (`Publisher.delivered`), after
+  Save to folder, and caught up from the delivery folder when a job is confirmed later (`catchUpLocal`). Before every
+  preview and job `ensurePublished` compares with the site's ledger: newer on the site (first run after the upgrade, a
+  rollback) → read from the delivery folder of that publish, else from the site's `content/*.json`; if neither can be
+  read, PUB-001 holds the job. Feature packages not ordered are copied from the last delivery folder.
+- **Jobs** are rows of `publishes` with `job_no`, `result` (live, received, build_failed, refused, failed, waiting, saved),
+  `result_code`, `build_url`, `info`. `webStatus` (Check again) moves the result between received / build_failed / live.
+  Orders of a job that failed or was refused go back to the queue with the reason (`returned`).
+- **Rules** (`publish/rules.ts`, table `site_rules`): codes, defaults, locked ones; PUB-020/021 change what
+  `selectContent`/`photoHold` hold and what the privacy audit checks (only photos sent fresh); PUB-051 at Warn/Off sends a
+  Story under its nearest published Story (`buildRecords` re-parents). Extra codes added beyond the spec's table:
+  PUB-022 (Collection Private/Internal, locked), PUB-046 (no Primary Facet anywhere, locked), PUB-052 (nothing in it can
+  go, locked), PUB-1xx/2xx as listed in `docs/Error_Codes.md`.
+- **Interface:** `components/Publish.tsx` rewritten (Left: Queue / Jobs tabs with counts; Middle: order or job table and
+  the Publish button; Inspector › Details: order or job). Settings › Sites › **Rules** (`Websites.tsx` `SiteRules`).
+  `commands.ts`: `goTo(target)` (Go to; `Commit` fields carry `data-field`), `publishStory` / `tickCollection` ask before
+  unticking something live. Editorial review: **Approve and queue** (`approveAndQueue` in `api.ts`). Help › Publishing
+  error codes (`ErrorCodesDialog`).
+- **Spec deviations (small):** orders keep `kind` (story, feature, collection, photo, album) plus a separate `action`
+  (publish, update, remove) instead of a "remove" kind; Save to folder is the "test destination" (a second site without
+  GitHub works through it); a job's log is per Publish ID as in 0.10.4.
+- Tests: `tests/v011.test.ts` (merge invariants, queue, Undo, Cancel, codes, rules, review) and "0.11: orders and jobs
+  (spec §12)" in `tests/v060.test.ts` (two destinations, un-ordered edits stay out, Live means verified, held photos
+  listed, rules, urgent withdrawal, upgrade). Screenshot library (`tests/shotlib.test.ts`) makes a queue with every
+  status. In this sandbox Electron needs `--disable-gpu --disable-dev-shm-usage --in-process-gpu` for screenshots.
+
+**Open / next:** the owner's Fotografia note (skip a Feature it cannot read instead of failing the whole build); the
+clean-up of hidden rules in other modules (new Shoots default to Private, etc.); then the Image Objects spec, shortened.
+
+### 10.15 0.11, publishing rebuilt (agreed 11 Dec 2026; built as 0.11.0, section 10.16)
 
 After testing 0.10.4 (P-0014, P-0015 went through, Buccoo Reef and the Scarlet Ibis Feature published) the owner asked
 for publishing to be made user-focused. Agreed plan: **docs/Facets_0.11_Publishing_Spec.md** (merges the owner's model,

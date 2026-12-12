@@ -189,6 +189,15 @@ function RequestView({ r, reload, ready }: { r: EdRequest; reload: () => void; r
             <div className="seg"><button className={show === 'pending' ? 'on' : ''} onClick={() => setShow('pending')}>To review</button><button className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All</button></div>
             <button className="btn small" disabled={!r.pending} title="Accept every remaining proposal, except those replacing your own text, new keywords and identities"
               onClick={async () => { await act('acceptAllEditorial', r.id, {}); after() }}><Icon name="check" size={13} />Accept all remaining</button>
+            {/* 0.11: the accepted text goes into the Story's publishing order (ticked to publish if it was not). */}
+            <button className="btn small" disabled={!r.accepted || !items.some((x) => x.objKind === 'part' && x.status === 'accepted')} title="Put the Stories whose text you accepted into the publishing queue (Publish › Queue)"
+              onClick={async () => {
+                const parts = [...new Set(items.filter((x) => x.objKind === 'part' && x.status === 'accepted').map((x) => x.objId))]
+                let n = 0
+                for (const pid of parts) { const res = await act('approveAndQueue', pid); n += (res as unknown as { queued?: number } | null)?.queued ?? 0 }
+                useStore.getState().toast(n ? `${parts.length} Stor${parts.length === 1 ? 'y' : 'ies'} queued for publishing: see Publish › Queue` : 'Nothing new to send for these Stories (or their Collection is not ticked for a site)')
+                after()
+              }}><Icon name="send" size={13} />Approve and queue</button>
             <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, [
               { label: 'Import the response again…', icon: 'import', onClick: () => void imp(true) },
               { label: 'Undo this import…', icon: 'undo', disabled: !r.accepted, onClick: async () => { if (await confirm(`Undo ${r.requestId}?`, 'Every accepted change that you have not edited since goes back to what it was, and accepted keywords are taken off. You can then review again.', 'Undo import', true)) { await act('undoEditorialImport', r.id); after() } } },

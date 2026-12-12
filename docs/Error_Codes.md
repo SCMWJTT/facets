@@ -1,0 +1,53 @@
+# Facets publishing error codes
+
+Version 0.11.0, 11 December 2026. © Cynmark Systems Limited.
+
+Every check, stop and result in Publish carries one of these codes: in the order or job row, in Details and in the log (docs/Facets_0.11_Publishing_Spec.md §9). The same list is in Facets under Help › Publishing error codes. Other modules may adopt the scheme later (EDT- for Editorial, LIB- for Library).
+
+## Checks (PUB-0xx)
+
+Set per site in Settings › Sites › Rules: Block, Warn or Off. Locked rules cannot be changed because there is no way to publish around them. What Block holds: the whole job, one photo (the rest goes), or the order.
+
+| Code | Check | Default | Block holds | |
+|---|---|---|---|---|
+| PUB-001 | The site cannot be reached or its last version cannot be read | Block | the whole job | locked |
+| PUB-002 | The image store cannot be reached | Block | the whole job | locked |
+| PUB-010 | A photo's image file is missing | Block | that photo | locked |
+| PUB-011 | A photo has no Photo ID | Block | that photo | locked |
+| PUB-012 | A GPS position, camera file name or other private detail would leave (privacy check) | Block | the whole job | locked |
+| PUB-020 | A photo is Private | Block | that photo |  |
+| PUB-021 | A photo is Internal | Block | that photo |  |
+| PUB-022 | The Collection is Private or Internal | Block | the order | locked |
+| PUB-030 | Text has a [VERIFY] marker (removed when sent) | Warn | the order |  |
+| PUB-031 | Text names a camera file (swapped for its Photo ID when sent) | Warn | the order |  |
+| PUB-040 | No cover, or the cover is not in what is sent (first photo used) | Warn | the order |  |
+| PUB-041 | The Collection has no usable Primary Facet (its first Story's is used) | Warn | the order |  |
+| PUB-042 | A Story has no Primary Facet (it appears in no Album) | Warn | the order |  |
+| PUB-043 | A photo has no alt text | Off | the order |  |
+| PUB-044 | A photo has no caption | Off | the order |  |
+| PUB-046 | The Collection has no Primary Facet at all (none of its Stories has one to borrow) | Block | the order | locked |
+| PUB-050 | A Feature article has problems (the article is held, its Story goes) | Warn | the order |  |
+| PUB-051 | A Story is under a Story that is not published | Block | the order |  |
+| PUB-052 | Nothing in it can go (no photos, or every photo is held) | Block | the order | locked |
+| PUB-060 | Edits to live content need review before they go | Off | the order |  |
+
+## Sending (PUB-1xx)
+
+| Code | Meaning |
+|---|---|
+| PUB-100 | Nothing is Ready to publish |
+| PUB-101 | GitHub refused the key (check the key and its permissions) |
+| PUB-102 | The branch moved while sending (Facets tried again) |
+| PUB-103 | Uploading images failed, so nothing was sent |
+| PUB-104 | The commit to GitHub failed, so nothing was sent |
+| PUB-105 | Images could not be made, so nothing was sent |
+| PUB-106 | Stopped by you before anything was sent |
+
+## The site (PUB-2xx)
+
+| Code | Meaning |
+|---|---|
+| PUB-201 | The site refused the delivery (its receiving job said no); nothing changed |
+| PUB-202 | The website build failed; the live site still shows the previous version |
+| PUB-203 | Received, but the website build could not be confirmed (the GitHub key needs read access to Checks) |
+| PUB-204 | The site has no receiving job yet; the delivery waits in incoming/ |

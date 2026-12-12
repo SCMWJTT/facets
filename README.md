@@ -120,6 +120,21 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.11.0: publishing rebuilt around orders and jobs
+
+Built from [docs/Facets_0.11_Publishing_Spec.md](docs/Facets_0.11_Publishing_Spec.md). Library format 10 (your library is backed up and upgraded the first time; nothing is removed).
+
+- **Orders.** Anything you want on or off a site becomes an order in that site's queue: ticking a Story or Collection (Publish), unticking a live one (Remove, after a question), and **any edit to live content** (a Story's text, a photo's caption, a cover, Facets, an Album's description) as an Update, Ready by default. One waiting order per item; later edits add to its list of changes. Undo takes an order away again.
+- **Only what you ordered changes on the site.** Facets keeps the last record it published of every Collection, Story, photo and Album; a job sends the site's last version plus the Ready orders only. Cancel an order and its change stays out; it comes back only if you change the item again.
+- **Checked when queued:** Ready, Ready with warnings, Blocked or Needs review, with plain reasons. Every reason has an **error code** and a **Go to** that opens the exact place (the Story field with the `[VERIFY]` marker, the photo with no Photo ID). Notes about other Stories no longer appear in a job.
+- **Hold only what is affected:** a Private photo holds that photo; a Story whose photos are all held is held and lists each one; a Feature article with problems holds the article, not its Story. The whole job is held only when the site or image store cannot be reached, the site's last version cannot be read, or the privacy check fails.
+- **Jobs:** each press of **Publish N orders to Fotografia** is a numbered job (J-0002 · P-0016) with its result, its orders and its log. **Live** only after the website build is confirmed; otherwise "Received, website build not confirmed" (with **Check again** and how to fix the key: it needs read access to **Checks**), "Website build failed", "Refused by the site" or "Failed (nothing sent)". Failed or refused orders go back to the queue with the reason.
+- **Urgent:** making a live photo Private queues an urgent removal with **Withdraw now** (its images are deleted from the store at once, then a job with only that order removes it from the pages).
+- **Rules per site** (Settings › Sites › Rules): each check with its code, Block, Warn or Off; a few are locked. A relaxed rule is noted in every job that relied on it. **Edits to live content need review** (off by default) makes edits wait until marked ready.
+- **The Publish page**, three parts as every module: left the Queue and Jobs tabs with their counts; middle one row per order (or per job) and the Publish button; right the Details of the order or job (changes, checks with Go to, Cancel; for a job its result, next step, orders, links and full log). All text can be selected and copied.
+- **Editorial › Approve and queue** puts the Stories whose text you accepted into the queue. **Help › Publishing error codes** lists every code (also in docs/Error_Codes.md). The status bar shows how many orders are ready.
+- The site contract (Web Content Standard 1.6) does not change: Fotografia still receives a complete delivery.
+
 ## Version 0.10.4: publish logs, website build status, details on the right
 
 - **Fix:** 0.10.3 flattened the spacing of a Feature article when it swapped a camera file name, which broke Fotografia's build (P-0012 and P-0013 reached the site's repository, but the site did not rebuild). Only the spot where a name is taken out is tidied now.

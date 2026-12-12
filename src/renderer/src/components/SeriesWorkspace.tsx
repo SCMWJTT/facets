@@ -201,7 +201,7 @@ function storyMenu(s: Series, p: SeriesPart): MenuItem[] {
     { label: 'Make a sub-Story from', icon: 'plus', disabled: p.depth >= PART_MAX_DEPTH, sub: () => makeStoryMenu(s, p.id) },
     { label: 'Select its photos', icon: 'check', onClick: () => st.select(partPhotos(s, p.id, true)) },
     { label: p.kind === 'feature' ? 'Make it an ordinary Story' : 'Make it a Feature Story', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
-    { label: 'Websites', icon: 'globe', sub: () => [{ head: 'Only photos in a published Story publish' }, { label: p.published ? 'Do not publish this Story' : 'Publish this Story', icon: 'globe', onClick: () => void act('setStoryPublished', s.id, [p.id], !p.published) }] },
+    { label: 'Websites', icon: 'globe', sub: () => [{ head: 'Only photos in a published Story publish' }, { label: p.published ? 'Do not publish this Story' : 'Publish this Story', icon: 'globe', onClick: () => void cmd.publishStory(s.id, [p.id], !p.published) }] },
     { label: 'Editorial request…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'story', seriesId: s.id, partId: p.id }) },
     { label: 'Identify every photo…', icon: 'eye', onClick: () => st.openDialog('identifyStory', { seriesId: s.id, partId: p.id }) },
     ...(p.reviewChanges > 0 && s.parts.some((x) => x.parentId === p.id) ? [{ label: 'Ask a writer to review its narrative…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'scope', seriesId: s.id, partId: p.id }) }] : [])

@@ -1505,3 +1505,56 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .hist-job .dot.notes { background: var(--warn); }
 .hist-job .dot.failed { background: var(--bad, #e05a4f); }
 .hist-job .dot.waiting { background: var(--accent); }
+
+/* 0.11: Settings › Sites › Rules */
+.rules-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rules-table td { padding: 5px 6px; border-top: 1px solid var(--bg3); vertical-align: top; }
+.rules-table td:first-child { width: 64px; color: var(--text3); padding-top: 7px; }
+.rules-table tr.changed td:first-child { color: var(--warn); }
+
+/* 0.11: the Publish module: queue and jobs */
+.pub-sitepick { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px 8px; border-bottom: 1px solid var(--bg3); margin-bottom: 6px; }
+.pub-sitepick button { display: flex; gap: 8px; align-items: center; border: 0; background: none; color: var(--text2); padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 12.5px; }
+.pub-sitepick button:hover { background: var(--bg2); }
+.pub-sitepick button.on { background: var(--bg3); color: var(--text); }
+.pub-ltab { display: flex; flex-direction: column; gap: 4px; width: 100%; border: 0; background: none; color: var(--text2); text-align: left; padding: 10px 12px; border-radius: 8px; margin: 2px 0; }
+.pub-ltab:hover { background: var(--bg2); }
+.pub-ltab.on { background: var(--bg3); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
+.pub-ltab b { font-size: 13.5px; color: var(--text); }
+.pub-counts { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; }
+.pub-counts .c { color: var(--text3); }
+.pub-counts .c.live { color: var(--ok); }
+.pub-counts .c.notes, .pub-counts .c.waiting { color: var(--warn); }
+.pub-counts .c.failed { color: var(--bad); }
+.pub-runline { border-radius: 8px; padding: 8px 10px; margin: 4px 0 10px; background: var(--bg2); display: flex; flex-direction: column; gap: 4px; }
+.pub-runline.failed { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.pub-runline.done { background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.pub-runline .bar { height: 4px; background: var(--bg4); border-radius: 2px; overflow: hidden; }
+.pub-runline .bar i { display: block; height: 100%; background: var(--accent); }
+.spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--bg4); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pub-orders { width: 100%; border-collapse: collapse; font-size: 12.5px; user-select: text; }
+.pub-orders th { text-align: left; font-weight: 500; color: var(--text3); font-size: 11px; padding: 4px 6px; border-bottom: 1px solid var(--bg3); }
+.pub-orders td { padding: 6px; border-bottom: 1px solid var(--bg2); vertical-align: top; }
+.pub-orders tr:hover td { background: var(--bg2); }
+.pub-orders tr.on td { background: var(--bg3); }
+.pub-orders tr.urgent td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+.pub-orders .num { text-align: right; white-space: nowrap; }
+.pub-orders .ttl { min-width: 200px; }
+.pub-orders.jobs td { white-space: nowrap; }
+.act { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 4px; margin-right: 4px; background: var(--bg3); color: var(--text2); }
+.act.publish { color: var(--ok); }
+.act.update { color: var(--accent2, var(--accent)); }
+.act.remove { color: var(--bad); }
+.act.urgent { background: var(--bad); color: #fff; }
+.pub-foot { border-top: 1px solid var(--bg3); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.pub-check { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; padding: 5px 7px; border-radius: 6px; background: var(--bg2); }
+.pub-check .mono { color: var(--text3); font-size: 11px; padding-top: 1px; }
+.pub-check .lv { font-weight: 600; }
+.pub-check.block .lv { color: var(--bad); }
+.pub-check.warn .lv { color: var(--warn); }
+.pub-check.held .lv { color: var(--text2); }
+.pub-jorder { font-size: 12.5px; padding: 4px 0; border-bottom: 1px solid var(--bg2); }
+.goto-flash { box-shadow: 0 0 0 2px var(--accent) !important; transition: box-shadow .3s; }
+.statusbar .task.urgent { color: var(--bad); }
+.pub-orders td:nth-child(4) { white-space: nowrap; }

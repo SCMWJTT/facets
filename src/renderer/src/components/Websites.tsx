@@ -32,7 +32,7 @@ export function SeriesWebsites({ s }: { s: Series }) {
         const live = s.sitesLive.includes(w.id)
         return (
           <label key={w.id} className={'check' + (pub ? '' : ' disabled')}>
-            <input type="checkbox" checked={on} disabled={!pub && !on} onChange={(e) => void act('tickSeries', w.id, [s.id], e.target.checked)} />
+            <input type="checkbox" checked={on} disabled={!pub && !on} onChange={(e) => void cmd.tickCollection(w.id, s.id, e.target.checked)} />
             {w.name}
             {live && <span className={'webtag ' + (on ? 'live' : 'remove')}>{on ? 'live' : 'live, will be removed'}</span>}
           </label>
@@ -243,6 +243,7 @@ function SiteForm({ site }: { site: Site }) {
         </div>
         <label className="check" style={{ marginTop: 6 }}><input type="checkbox" checked={c.askBeforeRemoving} onChange={(e) => void save({ config: { askBeforeRemoving: e.target.checked } })} />Ask before removing anything from the site</label>
       </div>
+      <SiteRules siteId={site.id} />
       <div className="row" style={{ alignItems: 'center', gap: 8 }}>
         <button className="btn primary" disabled={!!busy} onClick={() => void runTest()}>{busy === 'test' ? 'Testing…' : 'Test connection'}</button>
         <button className="btn" disabled={!!busy} onClick={() => void runLook()}>{busy === 'look' ? 'Reading…' : "What's on the site"}</button>
@@ -388,5 +389,43 @@ export function SiteGuideDialog({ close }: { close: () => void }) {
         <p className="muted">Never paste a key into a chat or an email. If a key leaks, delete it on GitHub or Cloudflare and save a new one here.</p>
       </div>
     </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------- Settings › Sites › Rules (0.11)
+
+interface RuleRow { code: string; text: string; scope: string; default: 'block' | 'warn' | 'off'; locked: boolean; setting: 'block' | 'warn' | 'off' }
+
+/** The site's publishing rules: each check with its code, Block / Warn / Off; locked rules cannot be changed. */
+function SiteRules({ siteId }: { siteId: number }) {
+  const [rows, setRows] = useState<RuleRow[] | null>(null)
+  useEffect(() => { void call<RuleRow[]>('publishRules', siteId).then(setRows).catch(() => setRows([])) }, [siteId])
+  const set = async (code: string, v: RuleRow['setting']): Promise<void> => {
+    try { setRows(await call<RuleRow[]>('setPublishRule', siteId, code, v)) } catch (e) { useStore.getState().toast((e as Error).message, 'error') }
+  }
+  const word = { block: 'Block', warn: 'Warn', off: 'Off' }
+  const what = (r: RuleRow): string => (r.scope === 'job' ? 'holds the whole job' : r.scope === 'photo' ? 'holds that photo; the rest goes' : 'holds the order')
+  return (
+    <div className="hsec">
+      <div className="hname">Rules <span className="meta">what holds an order back, what only warns · "if we break our own rules it will be our fault": a relaxed rule is noted in every job that relied on it</span></div>
+      {!rows && <div className="muted">Reading…</div>}
+      {rows && (
+        <table className="rules-table">
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.code} className={r.setting !== r.default ? 'changed' : ''}>
+                <td className="mono">{r.code}</td>
+                <td>{r.text}<div className="muted" style={{ fontSize: 11 }}>Block {what(r)}{r.setting !== r.default ? ` · default ${word[r.default]}` : ''}</div></td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  {r.locked
+                    ? <span className="muted" title="There is no way to publish around this check"><Icon name="lock" size={12} /> {word[r.setting]} (locked)</span>
+                    : <div className="seg">{(['block', 'warn', 'off'] as const).map((v) => <button key={v} className={r.setting === v ? 'on' : ''} onClick={() => void set(r.code, v)}>{word[v]}</button>)}</div>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   )
 }

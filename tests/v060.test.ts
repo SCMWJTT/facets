@@ -107,7 +107,7 @@ describe('Choosing and records (standard 4–6)', () => {
   it('eligibility: Private photo blocked; Private Series absent; Private and Internal nodes left out', () => {
     const c = selectContent(fx.lib, fx.site)
     expect(c.photos.map((p) => p.id)).toEqual([fx.ids[0], fx.ids[1], fx.ids[2]])
-    expect(c.blocked).toEqual([{ photoId: fx.ids[3], label: pubId(fx, 3), reason: 'The photo is Private' }])
+    expect(c.blocked).toEqual([{ photoId: fx.ids[3], label: pubId(fx, 3), reason: 'The photo is Private', code: 'PUB-020' }])
     const r = buildRecords(fx.lib, c, new Map())
     const p0 = r.photos[0]
     expect(p0.series).toEqual([{ id: r.series[0].id, part: 2, parts: ['p2'], order: 1 }]) // the Private Collection is not named
@@ -288,7 +288,7 @@ describe('Images, sidecars and privacy (standard 7–8)', () => {
 
 // ---------------------------------------------------------------- a fake GitHub + R2 + image host
 
-interface FakeOpts { receiver?: boolean; refuse?: boolean; webFail?: boolean; failPut?: boolean; moveBranchOnce?: boolean }
+interface FakeOpts { receiver?: boolean; refuse?: boolean; webFail?: boolean; failPut?: boolean; moveBranchOnce?: boolean; noChecks?: boolean }
 
 function fakeWorld(opts: FakeOpts = {}) {
   let n = 0
@@ -403,6 +403,7 @@ function fakeWorld(opts: FakeOpts = {}) {
     if (m) { const f = files().get(decodeURIComponent(m[1])); return f === undefined ? J({ message: 'Not Found' }, 404) : new Response(f) }
     if (p === '/commits' && method === 'GET') { const out: unknown[] = []; for (let c: string | undefined = head; c && commits.has(c); c = commits.get(c)!.parents[0]) out.push({ sha: c, html_url: 'https://github.com/c/' + c, commit: { message: commits.get(c)!.message } }); return J(out) }
     m = /^\/commits\/(.+)\/check-runs$/.exec(p)
+    if (m && opts.noChecks) return J({ message: 'Resource not accessible by personal access token' }, 403)
     if (m) return J({ check_runs: [{ name: 'Cloudflare Pages', status: 'completed', conclusion: opts.webFail ? 'failure' : 'success', output: { title: opts.webFail ? 'Building' : 'Deployed' }, details_url: 'https://dash.cloudflare/x' }] })
     if (p === '/actions/runs') return J({ workflow_runs: runs.filter((r) => r.head_sha === u.searchParams.get('head_sha')) })
     if (p === '/actions/workflows/rollback.yml/dispatches') { dispatches.push(body); return J(null, 204) }
@@ -434,7 +435,8 @@ describe('Publishing (fake GitHub and R2)', () => {
     const pv = await pub.preview(fx.site.id)
     expect(pv.counts).toMatchObject({ photos: 3, series: 1, newPhotos: 3, changedPhotos: 0, removedPhotos: 0, imagesToMake: 3 })
     expect(pv.canPublish).toBe(true)
-    expect(pv.summary).toMatch(/^3 new photos, 1 new Collection; 3 photos, 1 Collection and \d+ Albums in all/)
+    expect(pv.summary).toBe('1 order ready: 3 new photos, 1 new Collection.')
+    expect(pv.orders.map((o) => [o.kind, o.action])).toEqual([['collection', 'publish']])
     const r = await pub.publish(fx.site.id, 'first')
     expect(r).toMatchObject({ publishId: 'P-0001', state: 'waiting' })
     expect(world.r2Puts).toHaveLength(9) // 3 photos × 3 sizes
@@ -448,8 +450,11 @@ describe('Publishing (fake GitHub and R2)', () => {
     expect(pub.history(fx.site.id)[0]).toMatchObject({ publishId: 'P-0001', state: 'waiting', note: 'first' })
     expect(events.map((e) => e.step)).toEqual(expect.arrayContaining(['checking', 'images', 'uploading', 'sending', 'waiting']))
     expect(fs.existsSync(path.join(fx.lib.dir, 'exports', 'sites', 'fotografia', 'P-0001', 'manifest.json'))).toBe(true)
-    // A second publish replaces the waiting delivery and uploads nothing new.
+    // 0.11: with nothing ordered, nothing goes.
+    await expect(pub.publish(fx.site.id, '')).rejects.toThrow(/Nothing is Ready/)
+    // A second job (a caption changed) replaces the waiting delivery and uploads nothing new.
     world.r2Puts.length = 0
+    fx.lib.action('cap', (tx) => C.applyEdits(tx, [fx.ids[0]], [{ field: 'caption', value: 'Pods on the tree.' }]))
     const r2 = await pub.publish(fx.site.id, '')
     expect(r2.publishId).toBe('P-0002')
     expect(world.r2Puts).toHaveLength(0)
@@ -493,7 +498,8 @@ describe('Publishing (fake GitHub and R2)', () => {
     const world = fakeWorld({ receiver: true })
     const pub = publisherFor(fx, world)
     const r = await pub.publish(fx.site.id, 'first')
-    expect(r.message).toMatch(/website is rebuilt/)
+    expect(r.message).toMatch(/website build is confirmed/)
+    expect(r.result).toBe('live')
     const log = pub.readLog(fx.site.id, 'P-0001')
     expect(log).toMatch(/==== P-0001 · /)
     expect(log).toMatch(/Commit c\d+/)
@@ -505,7 +511,8 @@ describe('Publishing (fake GitHub and R2)', () => {
     const p2 = publisherFor(fx2, bad, events)
     const r2 = await p2.publish(fx2.site.id, '')
     expect(r2.state).toBe('live')
-    expect(r2.message).toMatch(/website build failed/)
+    expect(r2.message).toMatch(/Website build failed/)
+    expect([r2.result, r2.code]).toEqual(['build_failed', 'PUB-202'])
     expect(events.at(-1)).toMatchObject({ step: 'failed', finished: true })
     expect(p2.history(fx2.site.id)[0].error).toMatch(/^Website build failed \(Cloudflare Pages: Building\)/)
     expect(p2.readLog(fx2.site.id, 'P-0001')).toMatch(/WEBSITE failed/)
@@ -576,4 +583,105 @@ describe('Record hashes', () => {
     expect(recordHash(rec)).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(diffAgainst({ photos: [], series: [], facets: { trees: [], nodes: [] }, locations: [], shoots: [], features: [], photoByRow: new Map(), seriesByRow: new Map() }, { records: { 'photo:A': 'x' } }).removedPhotos).toEqual(['A'])
   })
+})
+
+// ---------------------------------------------------------------- 0.11 acceptance (spec §12)
+
+describe('0.11: orders and jobs (spec §12)', () => {
+  const readDelivery = (fx: Fx, pid: string, file: string): unknown => JSON.parse(fs.readFileSync(path.join(fx.lib.dir, 'exports', 'sites', 'fotografia', pid, file), 'utf8'))
+  const storyId = (fx: Fx): number => S.readSeriesFull(fx.lib, [fx.ser])[0].parts[0].id
+
+  it('1. two destinations: each receives only its approved changes; a cancelled or blocked order stays out', async () => {
+    const fx = await fixture('v011a1')
+    const world = fakeWorld({ receiver: true })
+    const pub = publisherFor(fx, world)
+    const test = fx.lib.action('site2', (tx) => W.createSite(tx, fx.lib, 'Test folder', { config: { url: 'https://test.example', imageStore: 'repository' } as never })).value
+    fx.lib.action('tick2', (tx) => W.tickSeries(tx, fx.lib, test, [fx.ser], true))
+    // Blocked for the test destination only (its rule PUB-042 is Block: the Story has no Primary Facet).
+    const { setRule } = await import('../src/main/services/publish/rules')
+    setRule(fx.lib, test, 'PUB-042', 'block')
+    expect(pub.syncOrders(fx.site.id).orders.map((o) => o.status)).toEqual(['warn'])
+    expect(pub.syncOrders(test).orders.map((o) => o.status)).toEqual(['blocked'])
+    await expect(pub.saveToFolder(test, freshDir('v011a1t'), '')).rejects.toThrow(/Nothing is Ready/)
+    expect((await pub.publish(fx.site.id, '')).result).toBe('live')
+    // Two updates queued for Fotografia (a photo, a Story); one cancelled: only the other goes.
+    fx.lib.action('cap', (tx) => C.applyEdits(tx, [fx.ids[0]], [{ field: 'caption', value: 'A new caption.' }]))
+    fx.lib.action('sum', (tx) => S.updatePart(tx, fx.lib, fx.ser, storyId(fx), { summary: 'A new summary.' }))
+    const q = pub.syncOrders(fx.site.id).orders
+    expect(q.map((o) => [o.kind, o.action]).sort()).toEqual([['photo', 'update'], ['story', 'update']])
+    const { cancelOrder } = await import('../src/main/services/publish/orders')
+    cancelOrder(fx.lib, q.find((o) => o.kind === 'story')!.id)
+    const r = await pub.publish(fx.site.id, '')
+    expect(r.publishId).toBe('P-0002')
+    const series = readDelivery(fx, 'P-0002', 'series.json') as { parts: { summary: string }[] }[]
+    expect(series[0].parts[0].summary).toBe('') // 2. the un-ordered edit stayed out
+    const photos = readDelivery(fx, 'P-0002', 'photos.json') as { id: string; caption: string }[]
+    expect(photos.find((p) => p.id === pubId(fx, 0))!.caption).toBe('A new caption.')
+    expect(pub.jobOrders(fx.site.id, pub.history(fx.site.id)[0].id).map((o) => o.kind)).toEqual(['photo'])
+    expect(pub.history(fx.site.id)[0]).toMatchObject({ jobNo: 2, result: 'live', orders: 1 })
+  }, 120000)
+
+  it('3. Live means verified: without Checks access "Received, website build not confirmed" (PUB-203); a failing build PUB-202', async () => {
+    const fx = await fixture('v011a3')
+    const pub = publisherFor(fx, fakeWorld({ receiver: true, noChecks: true }))
+    const r = await pub.publish(fx.site.id, '')
+    expect([r.result, r.code]).toEqual(['received', 'PUB-203'])
+    expect(pub.history(fx.site.id)[0]).toMatchObject({ result: 'received', resultCode: 'PUB-203', resultLabel: 'Received, website build not confirmed' })
+    const w = await pub.webStatus(fx.site.id, r.publishId)
+    expect(w.text).toMatch(/Checks: Read-only/)
+  }, 120000)
+
+  it('4. a Story with no photo that can go lists each photo and its reason; Go to opens the photo', async () => {
+    const fx = await fixture('v011a4')
+    const pub = publisherFor(fx, fakeWorld({ receiver: true }))
+    const st = fx.lib.action('st', (tx) => { const id = S.storyFromPhotos(tx, fx.lib, fx.ser, [fx.ids[3]], 'Only private'); S.setStoryPublished(tx, fx.lib, fx.ser, [id], true); return id }).value
+    const o = pub.syncOrders(fx.site.id).orders[0]
+    const held = o.checks.filter((c) => c.code === 'PUB-020')
+    expect(held.length).toBeGreaterThan(0)
+    expect(held[0]).toMatchObject({ level: 'held', target: { kind: 'photo', photoId: fx.ids[3] } })
+    expect(held[0].text).toMatch(new RegExp(`^${pubId(fx, 3)}: The photo is Private`))
+    expect(o.checks.some((c) => c.code === 'PUB-052' && c.text.includes('Only private'))).toBe(true)
+    void st
+  }, 120000)
+
+  it('5. rules: PUB-020 at Warn lets a Private photo go and the job log says so; locked rules cannot change', async () => {
+    const fx = await fixture('v011a5')
+    const pub = publisherFor(fx, fakeWorld({ receiver: true }))
+    const { setRule } = await import('../src/main/services/publish/rules')
+    expect(() => setRule(fx.lib, fx.site.id, 'PUB-010', 'warn')).toThrow(/locked/)
+    setRule(fx.lib, fx.site.id, 'PUB-020', 'warn')
+    const r = await pub.publish(fx.site.id, '')
+    const photos = readDelivery(fx, r.publishId, 'photos.json') as { id: string }[]
+    expect(photos.map((p) => p.id)).toContain(pubId(fx, 3))
+    expect(pub.readLog(fx.site.id, r.publishId)).toMatch(/RULE {2}PUB-020 is warn \(default block\)/)
+  }, 120000)
+
+  it('6. urgent withdrawal: a live photo made Private queues an urgent Remove; Withdraw now deletes its images and removes it', async () => {
+    const fx = await fixture('v011a6')
+    const world = fakeWorld({ receiver: true })
+    const pub = publisherFor(fx, world)
+    await pub.publish(fx.site.id, '')
+    const id0 = pubId(fx, 0)
+    expect([...world.r2.keys()].some((k) => k.includes(id0))).toBe(true)
+    fx.lib.action('priv', (tx) => C.applyEdits(tx, [fx.ids[0]], [{ field: 'privacy', value: 'private' }]))
+    const o = pub.syncOrders(fx.site.id).orders.find((x) => x.urgent)!
+    expect([o.kind, o.action]).toEqual(['photo', 'remove'])
+    const out = await pub.withdrawNow(fx.site.id, o.id)
+    expect(out.message).toMatch(/deleted from the image store/)
+    expect([...world.r2.keys()].some((k) => k.includes(id0))).toBe(false)
+    const photos = readDelivery(fx, 'P-0002', 'photos.json') as { id: string }[]
+    expect(photos.map((p) => p.id)).not.toContain(id0)
+  }, 120000)
+
+  it('7. upgrade: a site published by 0.10.4 (no published records) reads its last delivery; nothing changes until ordered', async () => {
+    const fx = await fixture('v011a7')
+    const pub = publisherFor(fx, fakeWorld({ receiver: true }))
+    await pub.publish(fx.site.id, '')
+    fx.lib.db.prepare('DELETE FROM published_records').run()
+    fx.lib.db.prepare('DELETE FROM publish_orders').run()
+    const pv = await pub.preview(fx.site.id)
+    expect(pv.orders).toEqual([])
+    expect(pv.counts).toMatchObject({ newPhotos: 0, changedPhotos: 0, removedPhotos: 0 })
+    expect(pub.hasPublished(fx.site.id)).toBe(true)
+  }, 120000)
 })

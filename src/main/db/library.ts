@@ -363,6 +363,8 @@ export class Library {
   db: Database.Database
   readonly dir: string
   private undoStack: number[] = []
+  /** 0.11: called after every action, undo and redo that changed something (the publishing queue follows). */
+  onChange: ((o: { touchedTables: Set<string>; source: string }) => void) | null = null
   private redoStack: number[] = []
   private lockPath: string
 
@@ -612,6 +614,7 @@ export class Library {
       return { value, changed }
     })
     const { value, changed } = run()
+    if (changed > 0) { try { this.onChange?.({ touchedTables: tx.touchedTables, source: opts.source ?? 'manual' }) } catch { /* never stops an action */ } }
     if (changed > 0 && undoable) {
       this.undoStack.push(tx.opId)
       if (this.undoStack.length > 500) this.undoStack.shift()
@@ -707,6 +710,7 @@ export class Library {
       this.touchModified(modifiedPhotos)
     })()
     const label = this.opLabel(opId) ?? ''
+    try { this.onChange?.({ touchedTables, source: backwards ? 'undo' : 'redo' }) } catch { /* ignore */ }
     return { value: label, touchedPhotos, touchedTables, opId }
   }
 }

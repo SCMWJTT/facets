@@ -468,7 +468,7 @@ export function seriesSitesMenu(seriesId: number): MenuItem[] {
     { sep: true },
     ...sites.map((w) =>
       x.sites.includes(w.id)
-        ? { label: `Stop publishing on ${w.name}`, icon: 'globe', onClick: () => void act('tickSeries', w.id, [seriesId], false) }
+        ? { label: `Stop publishing on ${w.name}`, icon: 'globe', onClick: () => void tickCollection(w.id, seriesId, false) }
         : { label: `Publish on ${w.name}`, icon: 'globe', onClick: () => void act('tickSeries', w.id, [seriesId], true) }
     )
   ]
@@ -505,4 +505,73 @@ export async function pastePosition(ids: number[], text?: string): Promise<void>
   const had = ids.filter((id) => st().byId.get(id)?.lat != null).length
   if (had && !(await confirm(`Replace the position of ${had === 1 ? '1 photo' : `${had} photos`}?`, `${had === ids.length ? 'They already have' : `${had} of the ${ids.length} already have`} a position. The new one is ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}. You can undo this.`, 'Replace'))) return
   await act('setPosition', ids, Math.round(pos.lat * 1e6) / 1e6, Math.round(pos.lon * 1e6) / 1e6)
+}
+
+// ---------------------------------------------------------------- publishing (0.11: orders)
+
+/** Where a publishing check points ("Go to"): the exact Story field, photo, Album or site setting. */
+export type PublishTarget =
+  | { kind: 'story'; seriesId: number; partId: number; field?: string; photoId?: number }
+  | { kind: 'collection'; seriesId: number; field?: string }
+  | { kind: 'photo'; photoId: number; field?: string }
+  | { kind: 'album'; nodeId: number }
+  | { kind: 'feature'; seriesId: number; partId: number }
+  | { kind: 'site'; siteId: number; tab?: string }
+
+const TEXT_FIELDS = new Set(['headline', 'summary', 'writeup'])
+
+/** Focus a field once its Inspector tab has drawn (best effort). */
+function focusField(field: string | undefined): void {
+  if (!field) return
+  let tries = 0
+  const t = setInterval(() => {
+    const el = document.querySelector<HTMLElement>(`[data-field="${field}"]`)
+    if (el || ++tries > 20) {
+      clearInterval(t)
+      if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); el.classList.add('goto-flash'); setTimeout(() => el.classList.remove('goto-flash'), 1600) }
+    }
+  }, 100)
+}
+
+export function goTo(t: PublishTarget): void {
+  const s = st()
+  if (t.kind === 'story' || t.kind === 'feature') {
+    s.set({ workspace: 'series', seriesTarget: t.seriesId, partFocus: t.partId })
+    const field = t.kind === 'story' ? t.field : undefined
+    if (t.kind === 'story' && t.photoId) s.select([t.photoId], t.photoId)
+    s.openInspector(field && (TEXT_FIELDS.has(field) || /^(caption|title):/.test(field)) ? 'text' : t.kind === 'feature' ? 'story' : field === 'cover' || field === 'primary' ? 'collection' : 'story')
+    focusField(field && TEXT_FIELDS.has(field) ? field : undefined)
+  } else if (t.kind === 'collection') {
+    s.set({ workspace: 'series', seriesTarget: t.seriesId, partFocus: null })
+    s.openInspector('collection')
+  } else if (t.kind === 'photo') {
+    s.set({ workspace: 'library' })
+    s.select([t.photoId], t.photoId)
+    s.openInspector('describe')
+  } else if (t.kind === 'album') {
+    showInHierarchies(t.nodeId)
+  } else if (t.kind === 'site') {
+    openSites()
+  }
+}
+
+/** Tick or untick "Publish this Story"; unticking a Story that may be live asks first (it queues a removal). */
+export async function publishStory(seriesId: number, partIds: number[], on: boolean): Promise<void> {
+  const x = st().series.find((y) => y.id === seriesId)
+  if (!on && x?.sitesLive.length) {
+    const names = x.parts.filter((p) => partIds.includes(p.id)).map((p) => p.name).join(', ')
+    const sites = activeSites().filter((w) => x.sitesLive.includes(w.id)).map((w) => w.name).join(', ')
+    if (!(await confirm(`Take ${names} off ${sites || 'the website'}?`, 'A "Remove from site" order goes into the publishing queue; nothing leaves the site until you press Publish. Unticking a Story that is not on the site yet just cancels its order.', 'Untick and queue the removal'))) return
+  }
+  void act('setStoryPublished', seriesId, partIds, on)
+}
+
+/** Tick or untick a Collection for a site; unticking a live one asks first (it queues a removal). */
+export async function tickCollection(siteId: number, seriesId: number, on: boolean): Promise<void> {
+  const x = st().series.find((y) => y.id === seriesId)
+  const w = activeSites().find((y) => y.id === siteId)
+  if (!on && x?.sitesLive.includes(siteId)) {
+    if (!(await confirm(`Take ${x.title} off ${w?.name ?? 'the website'}?`, 'A "Remove from site" order goes into the publishing queue for the Collection and all its Stories; nothing leaves the site until you press Publish.', 'Untick and queue the removal'))) return
+  }
+  void act('tickSeries', siteId, [seriesId], on)
 }

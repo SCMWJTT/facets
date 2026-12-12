@@ -746,6 +746,58 @@ export const MIGRATIONS: string[] = [
     held TEXT NOT NULL DEFAULT ''                -- why the last publish could not take it (it stays waiting)
   );
   CREATE INDEX publish_jobs_site ON publish_jobs(site_id, publish_row);
+  `,
+  // ---- 10 (0.11): publishing rebuilt around orders and jobs. An order is one request for one site (publish, update or
+  //   remove one Collection, Story, photo or Album); Publish sends the site's Ready orders as one numbered job (a row of
+  //   publishes). Facets keeps the last record it published of every item, so only ordered changes go.
+  `
+  CREATE TABLE publish_orders (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,                          -- story | feature | collection | photo | album
+    action TEXT NOT NULL,                        -- publish | update | remove
+    item_key TEXT NOT NULL,                      -- series:SER-… | story:SER-…/p3 | photo:ABCD-00001 | node:K-…
+    series_id INTEGER,
+    part_id INTEGER,
+    photo_id INTEGER,
+    node_id INTEGER,
+    label TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'auto',         -- story | collection | editorial | library | hierarchies | auto
+    changes TEXT NOT NULL DEFAULT '[]',          -- JSON list of plain words: what changed
+    affects TEXT NOT NULL DEFAULT '[]',          -- JSON list: the pages it affects
+    photos INTEGER NOT NULL DEFAULT 0,           -- photos it affects
+    status TEXT NOT NULL DEFAULT 'ready',        -- ready | warn | blocked | review | cancelled | sent
+    checks TEXT NOT NULL DEFAULT '[]',           -- JSON list of { code, level, text, target }
+    fingerprint TEXT NOT NULL DEFAULT '',        -- what the order would send; a cancelled order comes back only when this changes
+    reviewed INTEGER NOT NULL DEFAULT 0,
+    urgent INTEGER NOT NULL DEFAULT 0,
+    created TEXT NOT NULL,
+    updated TEXT NOT NULL,
+    job_id INTEGER,                              -- publishes.id of the job that carried it (NULL = in the queue)
+    result TEXT NOT NULL DEFAULT '',             -- what happened to it in its job, or why the last try failed
+    result_code TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX publish_orders_site ON publish_orders(site_id, job_id, status);
+  CREATE TABLE published_records (
+    site_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,                          -- photo | series | feature | node | location | shoot | article
+    public_id TEXT NOT NULL,
+    record TEXT NOT NULL,                        -- the record exactly as delivered (JSON)
+    hash TEXT NOT NULL,
+    publish_id TEXT NOT NULL,
+    PRIMARY KEY (site_id, kind, public_id)
+  );
+  CREATE TABLE site_rules (
+    site_id INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    setting TEXT NOT NULL,                       -- block | warn | off
+    PRIMARY KEY (site_id, code)
+  );
+  ALTER TABLE publishes ADD COLUMN job_no INTEGER;
+  ALTER TABLE publishes ADD COLUMN result TEXT;
+  ALTER TABLE publishes ADD COLUMN result_code TEXT;
+  ALTER TABLE publishes ADD COLUMN build_url TEXT;
+  ALTER TABLE publishes ADD COLUMN info TEXT NOT NULL DEFAULT '{}';
   `
 ]
 

@@ -9,6 +9,8 @@ import {
   newTally, type Audit, type Content, type Diff, type ImageInfo, type Ledger, type Records, type Warning, type WithdrawnRecord
 } from './build'
 import { publicSidecar, type Made } from './images'
+import type { Merged, Published } from './merge'
+import type { Rules } from './rules'
 
 export interface Prepared {
   site: Site
@@ -23,6 +25,8 @@ export interface Prepared {
   previousPublishId: string | null
   images: Map<number, ImageInfo>
   sidecars: Map<string, string> // Photo ID → XMP text (new or changed photos only)
+  features?: DeliveryFile[] // 0.11: the Feature packages of this delivery (fresh ones and those carried from the last publish)
+  merged?: Merged // 0.11: how the delivery was put together (orders)
 }
 
 /** Work out everything for one publish. `images` may be partial (preview) or complete (publish). */
@@ -54,9 +58,10 @@ export function prepare(lib: Library, site: Site, ledger: Ledger | null, images:
  * Files of the Feature packages of the delivered Feature Stories: features/<slug>/… (1.5). briefs.md never leaves.
  * 0.10.3: text files go cleaned (camera names → Photo IDs, [VERIFY] markers removed); with `log`, what was done is noted.
  */
-export function featureFiles(c: Content, log = false): DeliveryFile[] {
+export function featureFiles(c: Content, log = false, only?: Set<string>): DeliveryFile[] {
   const out: DeliveryFile[] = []
   for (const [storyId, a] of [...c.articles].sort(([, x], [, y]) => x.slug.localeCompare(y.slug))) {
+    if (only && !only.has(a.slug)) continue
     const t = newTally()
     for (const rel of a.files) {
       if (rel === 'briefs.md') continue
@@ -126,7 +131,7 @@ export function deliveryFiles(p: Prepared, opts: { appVersion: string; note: str
   const site = p.site
   const files: DeliveryFile[] = dataFiles(p.records, p.withdrawn).map(([name, text]) => ({ path: name, text }))
   for (const [id, x] of [...p.sidecars].sort(([a], [b]) => a.localeCompare(b))) files.push({ path: `xmp/${id}.xmp`, text: x })
-  files.push(...featureFiles(p.content))
+  files.push(...(p.features ?? featureFiles(p.content)))
   const send = new Set(p.diff.imagesToSend)
   if (site.config.imageStore === 'repository') {
     for (const ph of p.content.photos) {
@@ -335,4 +340,62 @@ export async function checkDelivery(folder: string, readGps: ReadGps, fetchBytes
     }
   }
   return rep
+}
+
+/**
+ * 0.11: a delivery put together from the site's last version and the ordered changes (merge.ts). Feature packages of the
+ * Feature Stories that go fresh come from the library now; the others are copied from the last delivery folder (exactly
+ * as sent), or from the library when that folder is gone. Only photos sent fresh are checked for privacy settings.
+ */
+export function prepareMerged(lib: Library, site: Site, ledger: Ledger | null, content: Content, merged: Merged, images: Map<number, ImageInfo>, knownIds: string[], opts: { rules: Rules; pubFolder: string | null; log?: (t: string) => void; pub?: Published }): Prepared {
+  const records = merged.records
+  // 0.11: when the site's ledger cannot be read (preview offline, a Save-to-folder site), compare with what Facets
+  // last published there instead, so the counts say what this job changes.
+  if (!ledger && opts.pub?.publishId) ledger = ledgerFrom(opts.pub)
+  const diff = diffAgainst(records, ledger)
+  const withdrawn = buildWithdrawn(lib, records, diff, ledger?.publishedAt ?? null)
+  const warnings = runChecks(content, records, ledger, images)
+  const sidecars = new Map<string, string>()
+  const sideSet = new Set(diff.sidecarsFor)
+  for (const p of records.photos) if (sideSet.has(p.id)) sidecars.set(p.id, publicSidecar(p, records))
+  // Feature packages.
+  const features: DeliveryFile[] = []
+  const withPkg = records.features.filter((f) => f.package).map((f) => f.slug)
+  const freshSlugs = new Set(withPkg.filter((s) => merged.freshFeatures.has(s)))
+  const fromLib = new Set(freshSlugs)
+  for (const slug of withPkg) {
+    if (freshSlugs.has(slug)) continue
+    const dir = opts.pubFolder ? path.join(opts.pubFolder, 'features', slug) : null
+    if (dir && fs.existsSync(dir)) {
+      const walk = (d: string, rel: string): void => {
+        for (const n of fs.readdirSync(d).sort()) {
+          const f = path.join(d, n)
+          const r = `${rel}/${n}`
+          if (fs.statSync(f).isDirectory()) walk(f, r)
+          else features.push(TEXT.test(n) ? { path: r, text: fs.readFileSync(f, 'utf8') } : { path: r, file: f })
+        }
+      }
+      walk(dir, `features/${slug}`)
+    } else {
+      fromLib.add(slug)
+      opts.log?.(`NOTE  Feature ${slug}: its article as last sent is not in the deliveries folder, so the article in the library goes`)
+    }
+  }
+  features.push(...featureFiles(content, !!opts.log, fromLib))
+  features.sort((a, b) => a.path.localeCompare(b.path))
+  const files = dataFiles(records, withdrawn).map(([name, text]) => ({ name, text }))
+  for (const [id, x] of sidecars) files.push({ name: `xmp/${id}.xmp`, text: x })
+  for (const f of features) if (f.text !== undefined) files.push({ name: f.path, text: f.text })
+  const audit = privacyAudit(lib, content, records, files, { rules: opts.rules, fresh: merged.freshPhotos })
+  const publishId = nextPublishId(ledger?.latest, ...knownIds)
+  return { site, content, records, diff, withdrawn, warnings, audit, ledger, publishId, previousPublishId: ledger?.latest ?? null, images, sidecars, features, merged }
+}
+
+/** A ledger as the site would write it, from the records Facets last published there (standard 10.3). */
+export function ledgerFrom(p: Published): Ledger {
+  const records: Record<string, string> = {}
+  const images: Record<string, string> = {}
+  for (const x of p.photos.values()) { records[`photo:${x.id}`] = recordHash(x); images[x.id] = x.imageHash }
+  for (const x of p.series.values()) records[`series:${x.id}`] = recordHash(x)
+  return { latest: p.publishId ?? undefined, records, images }
 }

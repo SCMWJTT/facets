@@ -599,7 +599,7 @@ function StoryPublish({ s, part }: { s: Series; part: SeriesPart }) {
     <div className="hsec">
       <div className="row" style={{ gap: 10, alignItems: 'center' }}>
         <label className="check" title={colLive ? 'Only photos in a published Story are sent to the website' : 'Tick the Collection for a website first (Collection tab › Websites)'}>
-          <input type="checkbox" checked={part.published} disabled={!colLive && !part.published} onChange={(e) => void act('setStoryPublished', s.id, [part.id], e.target.checked)} />Publish this Story
+          <input type="checkbox" checked={part.published} disabled={!colLive && !part.published} onChange={(e) => void cmd.publishStory(s.id, [part.id], e.target.checked)} />Publish this Story
         </label>
         {state && <span className={'ed-state ' + state}>{words[state]}</span>}
         <span className="grow" />

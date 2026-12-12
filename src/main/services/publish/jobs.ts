@@ -1,4 +1,4 @@
-// The publish job queue (0.10.3). Ticking "Publish this Story" (or a Collection for a site, or unticking either when it
+// The publish job queue of 0.10.3 (replaced by orders in 0.11: see orders.ts). Ticking "Publish this Story" (or a Collection for a site, or unticking either when it
 // is live) adds a job. The next publish takes every waiting job: each job then points at that publish (its state is the
 // publish's state: sent, live, failed) and keeps the notes about it. A job the publish could not take stays waiting
 // with the reason. Jobs are written through the Tx, so Undo of a tick also removes its job.
@@ -39,19 +39,13 @@ function labelOf(lib: Library, sid: number, partId: number | null): string {
 const isLive = (lib: Library, sid: number, siteId: number): boolean =>
   !!lib.db.prepare("SELECT 1 FROM series_sites WHERE series_id = ? AND site_id = ? AND state = 'published'").get(sid, siteId)
 
-/** Add a job for every site the Collection is ticked for (or the one site given). A waiting job for the same item is replaced. */
-export function queueJob(tx: Tx, lib: Library, sid: number, partId: number | null, on: boolean, siteId?: number): void {
-  const sites = siteId !== undefined ? [siteId] : (lib.db.prepare('SELECT site_id FROM series_sites WHERE series_id = ? AND ticked = 1').all(sid) as { site_id: number }[]).map((r) => r.site_id)
-  const kindRow = partId !== null ? (lib.db.prepare('SELECT kind FROM series_parts WHERE id = ?').get(partId) as { kind: string } | undefined) : undefined
-  for (const site of sites) {
-    // A waiting job for the same item is replaced by this one (ticking twice, or tick then untick, leaves one or none).
-    const old = lib.db.prepare(`SELECT id, kind FROM publish_jobs WHERE site_id = ? AND series_id = ? AND part_id ${partId === null ? 'IS NULL' : '= ?'} AND publish_row IS NULL`).all(...(partId === null ? [site, sid] : [site, sid, partId])) as { id: number; kind: string }[]
-    for (const o of old) tx.delete('publish_jobs', o.id)
-    if (!on && old.some((o) => o.kind !== 'remove') && !isLive(lib, sid, site)) continue // queued and taken back before it went out
-    const kind: JobKind = !on ? 'remove' : partId === null ? 'collection' : kindRow?.kind === 'feature' ? 'feature' : 'story'
-    if (!on && !isLive(lib, sid, site)) continue // nothing on the site to remove
-    tx.insert('publish_jobs', { site_id: site, series_id: sid, part_id: partId, kind, label: labelOf(lib, sid, partId), created: new Date().toISOString(), publish_row: null, notes: '[]', held: '' })
-  }
+/**
+ * 0.11: the queue is worked out from the library (orders.ts, syncOrders), so ticking adds no row here any more. Kept so
+ * older callers compile; publish_jobs stays in the library (format 9) but is no longer written.
+ */
+export function queueJob(_tx: Tx, _lib: Library, _sid: number, _partId: number | null, _on: boolean, _siteId?: number): void {
+  void labelOf
+  void isLive
 }
 
 export function readJobs(lib: Library, siteId: number, limit = 200): Job[] {

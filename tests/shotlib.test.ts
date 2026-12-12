@@ -13,7 +13,8 @@ import { addSamplePhotos, buildBirdsCollection } from './birds'
 
 import * as W from '../src/main/services/sites'
 import { selectContent } from '../src/main/services/publish/build'
-import { takeJobs } from '../src/main/services/publish/jobs'
+import { Publisher } from '../src/main/services/publish/run'
+import { savePublished } from '../src/main/services/publish/published'
 const OUT = process.env.FACETS_MAKE_SHOT
 
 describe.skipIf(!OUT)('screenshot library', () => {
@@ -58,8 +59,13 @@ describe.skipIf(!OUT)('screenshot library', () => {
     const site = act((tx) => W.createSite(tx, lib, 'Fotografia', { config: { url: 'https://fotografia.cynmark.app', repo: 'SCMWJTT/photo', imageStore: 'repository' } as never }))
     act((tx) => { W.tickSeries(tx, lib, site, [sid], true); S.setStoryPublished(tx, lib, sid, [mot], true) })
     const c0 = selectContent(lib, W.readSites(lib)[0])
-    const row = Number(lib.db.prepare("INSERT INTO publishes (site_id, publish_id, created_at, state, counts, note) VALUES (?, 'P-0001', ?, 'live', ?, 'Mot Mot, first version')").run(site, new Date(Date.now() - 86400000).toISOString(), JSON.stringify({ photos: 6, series: 1, added: 6 })).lastInsertRowid)
-    takeJobs(lib, site, row, [], c0.notes)
+    // 0.11: job J-0001 went (its records are what the site holds); then edits and new ticks make orders.
+    const pubr = new Publisher({ lib: () => lib, keys: { get: () => null }, fetch: (async () => { throw new Error('offline') }) as never, emit: () => {}, appVersion: '0.11.0', readGps: async () => false })
+    const st0 = pubr.syncOrders(site)
+    savePublished(lib, site, st0.fresh, 'P-0001', new Map())
+    lib.db.prepare("UPDATE series_sites SET state = 'published' WHERE site_id = ?").run(site)
+    const row = Number(lib.db.prepare("INSERT INTO publishes (site_id, publish_id, created_at, state, counts, note, job_no, result, result_code) VALUES (?, 'P-0001', ?, 'live', ?, 'Mot Mot, first version', 1, 'build_failed', 'PUB-202')").run(site, new Date(Date.now() - 86400000).toISOString(), JSON.stringify({ photos: 6, series: 1, added: 6, photosAffected: 6, imagesSent: 6 })).lastInsertRowid)
+    lib.db.prepare('UPDATE publish_orders SET job_id = ?, status = \'sent\', result = \'Went: put the Collection on the site\' WHERE site_id = ?').run(row, site)
     lib.db.prepare("UPDATE publishes SET error = 'Website build failed (Cloudflare Pages: Building). The delivery is in the site''s repository; the live site still shows the previous version. Open the build log for the reason.' WHERE id = ?").run(row)
     const key = W.readSites(lib)[0].key
     fs.mkdirSync(path.join(lib.dir, 'exports', 'sites', key, 'logs'), { recursive: true })
@@ -76,6 +82,10 @@ describe.skipIf(!OUT)('screenshot library', () => {
     ].join('\n') + '\n')
     const owls = act((tx) => S.createPart(tx, lib, sid, null, 'Owls'))
     act((tx) => S.setStoryPublished(tx, lib, sid, [stories.get('Scarlet Ibis')!, owls], true))
+    act((tx) => S.updatePart(tx, lib, sid, mot, { summary: 'The Trinidad Motmot of the Main Ridge, Tobago. [VERIFY: range]' }))
+    const anyPhoto = st0.content.photos[1].id
+    act((tx) => C.applyEdits(tx, [anyPhoto], [{ field: 'privacy', value: 'private' }]))
+    pubr.syncOrders(site)
     lib.close()
     expect(fs.existsSync(path.join(dir, 'library.sqlite'))).toBe(true)
   }, 120000)

@@ -161,10 +161,10 @@ export function TextTab({ seriesId }: { seriesId: number | null }) {
       </div>
       {tab === 'words' ? (
         <>
-          <Commit label={`Headline (optional, up to 70 characters${part.headline ? `; ${part.headline.length} now` : ''}; else the Story's name shows)`} value={part.headline} onCommit={(v) => upd({ headline: v })} />
-          <Commit label={`Summary (one or two sentences${part.summary.length ? `, ${part.summary.length} characters` : ''}; the Atlas and cards use it)`} value={part.summary} multiline rows={2}
+          <Commit label={`Headline (optional, up to 70 characters${part.headline ? `; ${part.headline.length} now` : ''}; else the Story's name shows)`} value={part.headline} field="headline" onCommit={(v) => upd({ headline: v })} />
+          <Commit label={`Summary (one or two sentences${part.summary.length ? `, ${part.summary.length} characters` : ''}; the Atlas and cards use it)`} value={part.summary} field="summary" multiline rows={2}
             onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { summary: v })} />
-          <Commit label="Narrative (paragraphs; *italic*, **bold**, ## headings, links)" value={part.writeup} multiline rows={12}
+          <Commit label="Narrative (paragraphs; *italic*, **bold**, ## headings, links)" value={part.writeup} field="writeup" multiline rows={12}
             onCommit={(v) => void act('updateSeriesPart', s.id, part.id, { writeup: v })} />
           <div className="hsec">
             <div className="hname">For this Story's reader <span className="meta">optional: only when it differs from Settings › Editorial › General</span></div>

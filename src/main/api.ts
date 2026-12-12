@@ -1,6 +1,7 @@
 declare const __BUILD_DATE__: string
 // Every request from the interface arrives here. Mutating calls run as one action and return a delta.
-import { dropJob } from './services/publish/jobs'
+import { cancelOrder, markReady, markSource } from './services/publish/orders'
+import { CODES, RULES, readRules, setRule, type Setting } from './services/publish/rules'
 import { BrowserWindow, clipboard, dialog, shell, app, net, safeStorage } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -175,6 +176,9 @@ export class Api {
 
   private attach(lib: Library): void {
     this.lib = lib
+    // 0.11: every change that could touch a website works its queue out again (shortly after, in one go).
+    lib.onChange = (o) => { if (o.source !== 'publish' && o.source !== 'migration') this.scheduleOrders() }
+    setTimeout(() => this.scheduleOrders(), 1500)
     C.ensureDefaultTrees(lib)
     C.rebuildClosure(lib)
     const prefs = loadPrefs()
@@ -1186,7 +1190,90 @@ export class Api {
       (n) => `${n} photo${n === 1 ? '' : 's'} of the Set ${on ? 'ticked for' : 'unticked from'} ${s.name}`)
   }
 
-  // ------------------------------------------------ publishing (0.6.0)
+  // ------------------------------------------------ publishing (0.6.0; orders and jobs 0.11)
+
+  private ordersTimer: NodeJS.Timeout | null = null
+  /** Work the publishing queues out again after edits (debounced); the interface hears 'orders' with the counts. */
+  private scheduleOrders(): void {
+    if (this.ordersTimer) clearTimeout(this.ordersTimer)
+    this.ordersTimer = setTimeout(() => {
+      this.ordersTimer = null
+      if (!this.lib || this.publisher.running) return
+      try {
+        for (const id of this.publisher.sitesWithWork()) {
+          const q = this.publisher.syncOrders(id).orders
+          this.send('orders', { siteId: id, ready: q.filter((o) => o.status === 'ready' || o.status === 'warn').length, blocked: q.filter((o) => o.status === 'blocked').length, review: q.filter((o) => o.status === 'review').length, urgent: q.filter((o) => o.urgent).length })
+        }
+      } catch (e) {
+        this.lib?.log(`Working the publishing queue out failed: ${(e as Error).stack ?? e}`)
+      }
+    }, 2500)
+  }
+
+  /** 0.11: the site's queue, worked out now (no network). */
+  publishQueue(siteId: number) {
+    return this.publisher.syncOrders(siteId).orders
+  }
+
+  /** 0.11: cancel an order (it comes back only if its item changes again). */
+  cancelPublishOrder(siteId: number, orderId: number) {
+    cancelOrder(this.need(), orderId)
+    return this.publisher.syncOrders(siteId).orders
+  }
+
+  /** 0.11: Needs review → Ready. */
+  markOrderReady(siteId: number, orderId: number) {
+    markReady(this.need(), orderId)
+    return this.publisher.syncOrders(siteId).orders
+  }
+
+  /** 0.11: the orders a job carried. */
+  jobOrders(siteId: number, jobId: number) {
+    return this.publisher.jobOrders(siteId, jobId)
+  }
+
+  /** 0.11: an urgent removal: delete the images now and publish only that order (runs in the background). */
+  withdrawNow(siteId: number, orderId: number): { started: boolean } {
+    keys()
+    const lib = this.need()
+    void this.publisher.withdrawNow(siteId, orderId).then((r) => lib.log(`Withdraw now: ${r.message}`), (e) => lib.log(`Withdraw now failed: ${(e as Error).message}`))
+    return { started: true }
+  }
+
+  /** 0.11: Settings › Sites › Rules. */
+  publishRules(siteId: number) {
+    const set = readRules(this.need(), siteId)
+    return RULES.map((r) => ({ code: r.code, text: r.text, scope: r.scope, default: r.default, locked: !!r.locked, setting: set[r.code] }))
+  }
+
+  setPublishRule(siteId: number, code: string, setting: Setting) {
+    setRule(this.need(), siteId, code, setting)
+    this.need().log(`Rule ${code} for site ${siteId} set to ${setting}`)
+    this.scheduleOrders()
+    return this.publishRules(siteId)
+  }
+
+  /** 0.11: every error code with its meaning (Help). */
+  errorCodes(): { code: string; text: string }[] {
+    return Object.entries(CODES).sort(([a], [b]) => a.localeCompare(b)).map(([code, text]) => ({ code, text }))
+  }
+
+  /**
+   * 0.11: Editorial › Approve and queue: make sure the Story is ticked to publish, then its waiting order (on every site
+   * its Collection is ticked for) comes from Editorial and needs no further review.
+   */
+  approveAndQueue(partId: number): ActionResult & { queued: number } {
+    const lib = this.need()
+    const row = lib.db.prepare('SELECT series_id, published FROM series_parts WHERE id = ?').get(partId) as { series_id: number; published: number } | undefined
+    if (!row) throw new Error('That Story no longer exists.')
+    const res = this.act('Publish this Story', (tx, l) => (row.published ? 0 : S.setStoryPublished(tx, l, row.series_id, [partId], true)), () => 'Story ticked to publish')
+    let queued = 0
+    for (const sid of (lib.db.prepare('SELECT site_id FROM series_sites WHERE series_id = ? AND ticked = 1').all(row.series_id) as { site_id: number }[]).map((r) => r.site_id)) {
+      this.publisher.syncOrders(sid)
+      queued += markSource(lib, sid, partId, 'editorial')
+    }
+    return { ...res, queued, message: queued ? `Queued for publishing (${queued} site${queued === 1 ? '' : 's'})` : 'Nothing to send: the Story is already on the site as it is (or its Collection is not ticked for a site).' }
+  }
 
   async previewPublish(siteId: number) {
     keys()
@@ -1226,10 +1313,6 @@ export class Api {
     return this.publisher.saveToFolder(siteId, r.filePaths[0], note)
   }
 
-  /** 0.10.3: take a waiting job off the queue (the Story or Collection stays ticked). */
-  dropPublishJob(jobId: number): void {
-    dropJob(this.need(), jobId)
-  }
 
   /** 0.10.4: the log of one publish (empty when there is none). */
   publishLog(siteId: number, publishId: string): string {

@@ -776,7 +776,7 @@ function ShootTab({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx }) {
 }
 
 
-export function Commit({ label, value, onCommit, multiline, rows = 3, mono }: { label: string; value: string; onCommit: (v: string) => void; multiline?: boolean; rows?: number; mono?: boolean }) {
+export function Commit({ label, value, onCommit, multiline, rows = 3, mono, field }: { label: string; value: string; onCommit: (v: string) => void; multiline?: boolean; rows?: number; mono?: boolean; field?: string }) {
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
   const done = (): void => { if (v !== value) onCommit(v) }
@@ -784,9 +784,9 @@ export function Commit({ label, value, onCommit, multiline, rows = 3, mono }: { 
     <div>
       <div className="label">{label}</div>
       {multiline ? (
-        <textarea className="field" rows={rows} value={v} onChange={(e) => setV(e.target.value)} onBlur={done} />
+        <textarea className="field" data-field={field} rows={rows} value={v} onChange={(e) => setV(e.target.value)} onBlur={done} />
       ) : (
-        <input className={'field' + (mono ? ' mono' : '')} value={v} onChange={(e) => setV(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+        <input className={'field' + (mono ? ' mono' : '')} data-field={field} value={v} onChange={(e) => setV(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
       )}
     </div>
   )

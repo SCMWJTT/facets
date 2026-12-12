@@ -1,5 +1,8 @@
-// Publishing to a website, end to end (standard 10.2): preview, make images, upload to R2, one commit to GitHub,
-// watch the site, record the result; Save to folder; rollback; Remove images now; Check a delivery.
+// Publishing to a website, end to end (0.11, docs/Facets_0.11_Publishing_Spec.md): anything you want on or off the site
+// is an order in the site's queue (orders.ts); Publish sends the site's Ready orders as one numbered job. The delivery is
+// the site's last published version plus the ordered changes only (merge.ts); images are made and uploaded only for what
+// goes fresh; one commit to GitHub; then the site's answer and the website build. A job is Live only after the build is
+// confirmed. Also: Save to folder, rollback, Remove images now, Check a delivery.
 import fs from 'fs'
 import path from 'path'
 import type { Library, ActionOutcome } from '../../db/library'
@@ -8,11 +11,14 @@ import { readSites } from '../sites'
 import { GitHub, Sender, GitHubError, type CommitFile } from './github'
 import { R2, listKeys } from './r2'
 import type { FetchFn } from './net'
-import { prepare, deliveryFiles, writeDeliveryFolder, pruneDeliveries, r2Key, publicUrl, checkDelivery, type Prepared, type DeliveryReport, type ReadGps } from './delivery'
+import { deliveryFiles, writeDeliveryFolder, pruneDeliveries, r2Key, publicUrl, checkDelivery, featureFiles, prepareMerged, type Prepared, type DeliveryReport, type ReadGps } from './delivery'
 import { lookupImages, makeImages, type Made } from './images'
-import type { Audit, Blocked, BlockedSeries, Ledger, Warning } from './build'
+import { buildRecords, selectContent, type Audit, type Blocked, type BlockedSeries, type Content, type ImageInfo, type Ledger, type PhotoRecord, type Records, type SeriesRecord, type FeatureRecord, type NodeRecord, type LocationRecord, type ShootRecord, type Warning } from './build'
 import { makeMilestone } from '../story'
-import { readJobs, takeJobs, type Job } from './jobs'
+import { mergeRecords, type Merged, type Published } from './merge'
+import { applyCandidates, candidates, goes, planOf, readOrders, type Order } from './orders'
+import { articleHashes, hasPublished, loadPublished, pNumber, publishedFromFolder, publishedId, savePublished, savePublishedSet } from './published'
+import { CODES, readRules, relaxed, type Rules } from './rules'
 
 export type Step = 'checking' | 'images' | 'uploading' | 'sending' | 'processing' | 'building' | 'live' | 'waiting' | 'failed' | 'saved' | 'rollback'
 
@@ -26,12 +32,34 @@ export interface Progress {
   finished?: boolean
   error?: string
   reportUrl?: string
+  code?: string // 0.11: the error code of a stop or result
+  result?: Result
+  jobNo?: number
+}
+
+/** 0.11: a job's result (spec §3). */
+export type Result = 'live' | 'received' | 'build_failed' | 'refused' | 'failed' | 'waiting' | 'saved' | 'running'
+export const RESULT_LABEL: Record<Result, string> = {
+  live: 'Live',
+  received: 'Received, website build not confirmed',
+  build_failed: 'Website build failed',
+  refused: 'Refused by the site',
+  failed: 'Failed (nothing sent)',
+  waiting: 'Sent, waiting for the site',
+  saved: 'Saved to folder',
+  running: 'Running'
+}
+
+/** An error with its code (PUB-1xx sending, PUB-0xx checks). */
+export class CodedError extends Error {
+  constructor(public code: string, message: string) { super(message) }
 }
 
 export interface PreviewResult {
   siteId: number
   publishId: string
   previousPublishId: string | null
+  jobNo: number
   ledger: { read: boolean; message: string; latest: string | null; publishedAt: string | null }
   waiting: string[]
   summary: string
@@ -40,6 +68,7 @@ export interface PreviewResult {
     newPhotos: number; changedPhotos: number; removedPhotos: number; samePhotos: number
     newSeries: number; changedSeries: number; removedSeries: number
     imagesToMake: number; imagesToSend: number
+    ready: number; warn: number; blocked: number; review: number; photosAffected: number
   }
   lists: {
     newPhotos: number[]
@@ -53,24 +82,30 @@ export interface PreviewResult {
   }
   audit: Audit
   canPublish: boolean
-  stops: string[] // plain reasons Publish is not possible right now
-  jobs: (Job & { ready: string })[] // 0.10.3: the queue; `ready` is what the next publish would do with a waiting job
-  general: string[] // 0.10.3: notes about no particular job
+  stops: { code: string; text: string }[] // plain reasons the whole job cannot go right now
+  orders: Order[] // 0.11: the queue
+  relaxed: string[] // rules set away from their defaults ("PUB-020 is Warn")
 }
 
 export interface HistoryRow {
   id: number
   publishId: string
+  jobNo: number | null
   createdAt: string
   state: string
+  result: Result | null
+  resultCode: string | null
+  resultLabel: string
   counts: Record<string, number>
   note: string
   reportUrl: string | null
+  buildUrl: string | null
   error: string | null
   rollbackOf: string | null
   folder: string | null
   commit: string | null
   hasLog: boolean // 0.10.4: a log file exists for this publish
+  orders: number
 }
 
 /** 0.10.4: what the website build said about a publish (Cloudflare Pages, read from the site commit's checks). */
@@ -85,6 +120,17 @@ export interface Deps {
   readGps: ReadGps
   sleep?: (ms: number) => Promise<void>
   pollMs?: number
+}
+
+/** What the library would send now, and the queue worked out from it (syncOrders). */
+export interface SiteState {
+  site: Site
+  rules: Rules
+  content: Content
+  fresh: Records
+  pub: Published
+  keep: Set<string>
+  orders: Order[]
 }
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n.toLocaleString()} ${n === 1 ? one : many}`
@@ -135,19 +181,108 @@ export class Publisher {
   }
 
   /** Read the site's ledger and the deliveries still waiting in incoming/. */
-  async readSite(site: Site): Promise<{ ledger: Ledger | null; read: boolean; message: string; waiting: string[] }> {
+  async readSite(site: Site): Promise<{ ledger: Ledger | null; read: boolean; message: string; waiting: string[]; connected: boolean }> {
     const gh = this.github(site)
-    if (!gh) return { ledger: null, read: false, message: 'Not connected (no GitHub key or repository): everything counts as new.', waiting: [] }
+    if (!gh) return { ledger: null, read: false, connected: false, message: 'Not connected (no GitHub key or repository).', waiting: [] }
     try {
       const [ledger, waiting] = await Promise.all([gh.readJson<Ledger>('content/published.json'), new Sender(gh).waiting()])
-      return { ledger, read: true, message: ledger?.latest ? `Live on the site: ${ledger.latest}` : 'Nothing published on the site yet.', waiting: waiting.map((w) => w.name).filter((n) => /^P-\d+$/.test(n)).sort() }
+      return { ledger, read: true, connected: true, message: ledger?.latest ? `Live on the site: ${ledger.latest}` : 'Nothing published on the site yet.', waiting: waiting.map((w) => w.name).filter((n) => /^P-\d+$/.test(n)).sort() }
     } catch (e) {
-      return { ledger: null, read: false, message: `The site could not be read: ${(e as Error).message}`, waiting: [] }
+      return { ledger: null, read: false, connected: true, message: `The site could not be read: ${(e as Error).message}`, waiting: [] }
     }
   }
 
   private localIds(siteId: number): string[] {
     return (this.d.lib().db.prepare('SELECT publish_id FROM publishes WHERE site_id = ?').all(siteId) as { publish_id: string }[]).map((r) => r.publish_id)
+  }
+
+  // ---------------------------------------------------------------- what the site holds (published_records)
+
+  /**
+   * No network: when the newest publish this library knows went to the site (live, saved by hand or waiting) is newer than
+   * the published records, take the records from its delivery folder (after a publish that was confirmed later).
+   */
+  private catchUpLocal(site: Site): void {
+    const lib = this.d.lib()
+    const cur = publishedId(lib, site.id)
+    const rows = lib.db.prepare("SELECT publish_id FROM publishes WHERE site_id = ? AND state IN ('live','by_hand','waiting') AND publish_id LIKE 'P-%'").all(site.id) as { publish_id: string }[]
+    const newest = rows.map((r) => r.publish_id).sort((a, b) => pNumber(b) - pNumber(a))[0]
+    if (!newest || pNumber(newest) <= pNumber(cur)) return
+    const p = publishedFromFolder(path.join(this.deliveriesDir(site), newest))
+    if (p) savePublishedSet(lib, site.id, p)
+  }
+
+  /**
+   * Make sure the published records match the site's latest publish (first run after the upgrade, a publish confirmed
+   * later, a rollback on the site): from the delivery folder of that publish when Facets has it, else from the site's
+   * own content/ files. Returns a stop when the site holds content Facets cannot read (PUB-001).
+   */
+  async ensurePublished(site: Site, s: Awaited<ReturnType<Publisher['readSite']>>): Promise<{ code: string; text: string } | null> {
+    const lib = this.d.lib()
+    this.catchUpLocal(site)
+    if (!s.read) return s.connected ? { code: 'PUB-001', text: `${s.message} Facets needs the site's last version to send only what you ordered.` } : null
+    const latest = s.ledger?.latest ?? null
+    if (!latest) return null
+    const cur = publishedId(lib, site.id)
+    if (cur && pNumber(latest) <= pNumber(cur)) return null
+    const local = publishedFromFolder(path.join(this.deliveriesDir(site), latest))
+    if (local) { savePublishedSet(lib, site.id, local); this.lg?.(`Site version ${latest} read from its delivery folder`); return null }
+    const gh = this.github(site)
+    try {
+      const read = async <T>(f: string): Promise<T | null> => gh!.readJson<T>(`content/${f}`)
+      const [photos, series, facets, locations, shoots, features] = await Promise.all([
+        read<PhotoRecord[]>('photos.json'), read<SeriesRecord[]>('series.json'), read<{ nodes: NodeRecord[] }>('facets.json'),
+        read<LocationRecord[]>('locations.json'), read<ShootRecord[]>('shoots.json'), read<FeatureRecord[]>('features.json')
+      ])
+      if (!photos || !series) throw new Error('its content files are missing')
+      // The articles as they are on the site are not read back: their present text counts as published.
+      const c = selectContent(lib, site, fs.existsSync, readRules(lib, site.id))
+      const articles = articleHashes(featureFiles(c))
+      savePublished(lib, site.id, { photos, series, features: features ?? [], facets: { trees: [], nodes: facets?.nodes ?? [] }, locations: locations ?? [], shoots: shoots ?? [] }, latest, articles)
+      this.lg?.(`Site version ${latest} read from the site's content folder`)
+      return null
+    } catch (e) {
+      return { code: 'PUB-001', text: `Facets cannot read the site's last version (${latest}): ${(e as Error).message}. Nothing can be sent until it can, so nothing on the site changes by mistake.` }
+    }
+  }
+
+  // ---------------------------------------------------------------- the queue
+
+  /**
+   * Work the site's queue out from the library (no network). `images`: images already made (default: the cache).
+   * Photos whose image is not made yet keep the picture details they were published with.
+   */
+  syncOrders(siteId: number, images?: Map<number, ImageInfo>): SiteState {
+    const lib = this.d.lib()
+    const site = this.site(siteId)
+    this.catchUpLocal(site)
+    const rules = readRules(lib, siteId)
+    const content = selectContent(lib, site, fs.existsSync, rules)
+    const imgs = images ?? new Map([...lookupImages(lib, site, content.photos)].map(([k, v]) => [k, { ...v, cached: true }] as [number, ImageInfo]))
+    const fresh = buildRecords(lib, content, imgs)
+    const pub = loadPublished(lib, siteId)
+    for (const [row, r] of fresh.photoByRow) {
+      if (imgs.get(row)?.cached) continue
+      const pp = pub.photos.get(r.id)
+      if (pp) { r.imageHash = pp.imageHash; r.width = pp.width; r.height = pp.height; r.aspect = pp.aspect }
+    }
+    const keep = new Set(content.blocked.filter((b) => (b.code === 'PUB-010' || b.code === 'PUB-011') && pub.photos.has(b.label)).map((b) => b.label))
+    const articles = articleHashes(featureFiles(content))
+    applyCandidates(lib, siteId, candidates(lib, { site, content, fresh, pub, rules, articles, keep }), rules)
+    return { site, rules, content, fresh, pub, keep, orders: readOrders(lib, siteId, { queue: true }) }
+  }
+
+  /** Sites that have anything to work out (ticked or published). */
+  sitesWithWork(): number[] {
+    const lib = this.d.lib()
+    return (lib.db.prepare("SELECT DISTINCT site_id AS id FROM series_sites WHERE ticked = 1 OR state = 'published' UNION SELECT DISTINCT site_id FROM published_records").all() as { id: number }[]).map((r) => r.id)
+      .filter((id) => readSites(lib).some((s) => s.id === id && !s.retired))
+  }
+
+  /** The job number the next press of Publish gets. */
+  private nextJobNo(siteId: number): number {
+    const r = this.d.lib().db.prepare('SELECT MAX(job_no) AS n FROM publishes WHERE site_id = ?').get(siteId) as { n: number | null }
+    return (r.n ?? 0) + 1
   }
 
   // ---------------------------------------------------------------- preview
@@ -157,21 +292,31 @@ export class Publisher {
     const site = this.site(siteId)
     const s = await this.readSite(site)
     if (s.read) syncLive(lib, site, s.ledger)
-    const content0 = (await import('./build')).selectContent(lib, site, fs.existsSync)
-    const cached = lookupImages(lib, site, content0.photos)
-    const p = prepare(lib, site, s.ledger, cached, [...s.waiting, ...this.localIds(siteId)], fs.existsSync)
-    return this.toPreview(p, s, cached.size)
+    const stop = await this.ensurePublished(site, s)
+    const st = this.syncOrders(siteId)
+    const ready = st.orders.filter(goes)
+    const merged = mergeRecords(st.fresh, st.pub, planOf(ready, st.keep))
+    const cached = new Map([...lookupImages(lib, site, st.content.photos)].map(([k, v]) => [k, { ...v, cached: true }] as [number, ImageInfo]))
+    const p = prepareMerged(lib, site, s.ledger, st.content, merged, cached, [...s.waiting, ...this.localIds(siteId)], { rules: st.rules, pubFolder: st.pub.publishId ? path.join(this.deliveriesDir(site), st.pub.publishId) : null, pub: st.pub })
+    const stops: { code: string; text: string }[] = []
+    if (stop) stops.push(stop)
+    if (!p.audit.passed) stops.push(...p.audit.problems.map((x) => ({ code: 'PUB-012', text: `Privacy check: ${x}` })))
+    if (!this.github(site)) stops.push({ code: 'PUB-101', text: 'No GitHub key or repository: Settings › Sites. (Save to folder still works.)' })
+    if (site.config.imageStore === 'r2' && !this.r2(site)) stops.push({ code: 'PUB-002', text: 'The image store is not set up (R2 keys, bucket or S3 address): Settings › Sites.' })
+    return this.toPreview(p, s, st, cached.size, stops)
   }
 
-  private toPreview(p: Prepared, s: { read: boolean; message: string; waiting: string[] }, cachedCount: number): PreviewResult {
+  private toPreview(p: Prepared, s: { read: boolean; message: string; waiting: string[] }, st: SiteState, cachedCount: number, stops: { code: string; text: string }[]): PreviewResult {
     const lib = this.d.lib()
-    const rowOf = new Map(p.content.photos.map((x) => [x.publicId!, x.id]))
+    const rowOf = new Map(st.content.photos.map((x) => [x.publicId!, x.id]))
     const titleOf = lib.db.prepare('SELECT id, title FROM photos WHERE public_id = ?')
     const sTitle = lib.db.prepare('SELECT title FROM series WHERE public_id = ?')
     const removed = [
       ...p.diff.removedPhotos.map((id) => { const r = titleOf.get(id) as { id: number; title: string } | undefined; return { id, kind: 'photo' as const, title: r?.title ?? '', rowId: r?.id ?? null } }),
       ...p.diff.removedSeries.map((id) => ({ id, kind: 'series' as const, title: (sTitle.get(id) as { title: string } | undefined)?.title ?? '', rowId: null }))
     ]
+    const q = st.orders
+    const freshMake = [...(p.merged?.freshPhotos ?? [])].filter((id) => rowOf.has(id))
     const counts = {
       photos: p.records.photos.length,
       series: p.records.series.length,
@@ -185,15 +330,16 @@ export class Publisher {
       newSeries: p.diff.newSeries.length,
       changedSeries: p.diff.changedSeries.length,
       removedSeries: p.diff.removedSeries.length,
-      imagesToMake: p.content.photos.length - cachedCount,
-      imagesToSend: p.diff.imagesToSend.length
+      imagesToMake: Math.max(0, freshMake.length - freshMake.filter((id) => p.images.get(rowOf.get(id)!)?.cached).length),
+      imagesToSend: p.diff.imagesToSend.length,
+      ready: q.filter((o) => o.status === 'ready').length,
+      warn: q.filter((o) => o.status === 'warn').length,
+      blocked: q.filter((o) => o.status === 'blocked').length,
+      review: q.filter((o) => o.status === 'review').length,
+      photosAffected: p.diff.newPhotos.length + p.diff.changedPhotos.length + p.diff.removedPhotos.length
     }
-    const stops: string[] = []
-    if (!p.audit.passed) stops.push(...p.audit.problems.map((x) => `Privacy check: ${x}`))
-    if (!p.content.photos.length) stops.push('Nothing is ticked for this site yet (or nothing ticked can be published).')
-    const site = p.site
-    if (!this.github(site)) stops.push('No GitHub key or repository: Settings › Sites. (Save to folder still works.)')
-    if (site.config.imageStore === 'r2' && !this.r2(site)) stops.push('The image store is not set up (R2 keys, bucket or S3 address): Settings › Sites.')
+    void cachedCount
+    const n = counts.ready + counts.warn
     const parts = [
       counts.newPhotos && plural(counts.newPhotos, 'new photo'),
       counts.changedPhotos && `${counts.changedPhotos} changed`,
@@ -201,11 +347,12 @@ export class Publisher {
       counts.changedSeries && `${plural(counts.changedSeries, 'Collection', 'Collections')} changed`,
       (counts.removedPhotos || counts.removedSeries) && `${counts.removedPhotos + counts.removedSeries} to remove`
     ].filter(Boolean)
-    const summary = `${parts.length ? parts.join(', ') : 'No changes'}; ${plural(counts.photos, 'photo')}, ${plural(counts.series, 'Collection', 'Collections')} and ${plural(counts.albums, 'Album')} in all.`
+    const summary = n ? `${plural(n, 'order')} ready: ${parts.length ? parts.join(', ') : 'no change to photos or Collections'}.` : 'Nothing is Ready to publish.'
     return {
-      siteId: site.id,
+      siteId: p.site.id,
       publishId: p.publishId,
       previousPublishId: p.previousPublishId,
+      jobNo: this.nextJobNo(p.site.id),
       ledger: { read: s.read, message: s.message, latest: p.ledger?.latest ?? null, publishedAt: p.ledger?.publishedAt ?? null },
       waiting: s.waiting,
       summary,
@@ -221,52 +368,63 @@ export class Publisher {
         warnings: p.warnings
       },
       audit: p.audit,
-      canPublish: stops.length === 0,
+      canPublish: stops.length === 0 && n > 0,
       stops,
-      jobs: readJobs(lib, site.id).map((j) => ({ ...j, ready: j.publishRow !== null && j.publishState !== 'failed' ? '' : readiness(j, p) })),
-      // Notes about no particular job: the checks' warnings, less those already logged on a job.
-      general: (() => { const onJob = new Set(p.content.notes.filter((n) => n.seriesId !== undefined).map((n) => n.text)); return [...new Set([...p.content.notes.map((n) => n.text), ...p.warnings.map((w) => w.text)])].filter((t) => !onJob.has(t)) })()
+      orders: q,
+      relaxed: relaxed(st.rules).map((r) => `${r.code} is ${r.setting === 'block' ? 'Block' : r.setting === 'warn' ? 'Warn' : 'Off'}`)
     }
   }
 
-  // ---------------------------------------------------------------- shared build
+  // ---------------------------------------------------------------- building one job
 
-  private async build(site: Site, note: string, emitId: string): Promise<{ prepared: Prepared; images: Map<number, Made>; s: Awaited<ReturnType<Publisher['readSite']>> }> {
+  /**
+   * Build the delivery of a job: the site's last version plus these orders. Images are made only for photos that go
+   * fresh. Throws a CodedError for anything that holds the whole job.
+   */
+  private async buildJob(site: Site, s: Awaited<ReturnType<Publisher['readSite']>>, only: number[] | null, emitId: string): Promise<{ prepared: Prepared; images: Map<number, Made>; orders: Order[]; st: SiteState }> {
     const lib = this.d.lib()
     const emit = (x: Omit<Progress, 'siteId' | 'publishId'>): void => this.d.emit({ siteId: site.id, publishId: emitId, ...x })
-    emit({ step: 'checking', text: 'Reading the site and checking…' })
-    const s = await this.readSite(site)
-    this.lg?.(`Site: ${s.read ? `read (latest live: ${s.ledger?.latest ?? 'none'})` : `not read: ${s.message}`}${s.waiting.length ? `; waiting in incoming/: ${s.waiting.join(', ')}` : ''}`)
-    if (s.read) syncLive(lib, site, s.ledger)
-    const { selectContent } = await import('./build')
-    const content = selectContent(lib, site, fs.existsSync)
-    if (!content.photos.length) throw new Error('Nothing can be published: tick Collections for this site first.')
-    const made = await makeImages(lib, site, content.photos, (done, total, n) => emit({ step: 'images', done, total, text: `Making images ${done} of ${total}${n ? ` (${n} new)` : ''}` }), this.running ?? undefined)
-    if (this.running?.cancelled) throw new Error('Stopped.')
+    emit({ step: 'checking', text: 'Checking…' })
+    const stop = await this.ensurePublished(site, s)
+    if (stop) throw new CodedError(stop.code, stop.text)
+    let st = this.syncOrders(site.id)
+    const orders = st.orders.filter((o) => goes(o) && (!only || only.includes(o.id)))
+    if (!orders.length) throw new CodedError('PUB-100', only ? 'That order is not Ready (it may have been sent or cancelled).' : 'Nothing is Ready to publish: the queue is empty, or every order is Blocked or Needs review.')
+    const plan = planOf(orders, st.keep)
+    let merged = mergeRecords(st.fresh, st.pub, plan)
+    // Images for the photos that go fresh.
+    const rows = st.content.photos.filter((p) => merged.freshPhotos.has(p.publicId!))
+    const made = await makeImages(lib, site, rows, (done, total, n) => emit({ step: 'images', done, total, text: `Making images ${done} of ${total}${n ? ` (${n} new)` : ''}` }), this.running ?? undefined)
+    if (this.running?.cancelled) throw new CodedError('PUB-106', 'Stopped. Nothing was sent.')
     if (made.failed.length) {
-      const names = made.failed.slice(0, 3).map((f) => content.photos.find((p) => p.id === f.photoId)?.publicId ?? '?')
-      throw new Error(`${plural(made.failed.length, 'image')} could not be made (${names.join(', ')}${made.failed.length > 3 ? '…' : ''}): ${made.failed[0].reason}. Nothing was sent.`)
+      const names = made.failed.slice(0, 3).map((f) => rows.find((p) => p.id === f.photoId)?.publicId ?? '?')
+      throw new CodedError('PUB-105', `${plural(made.failed.length, 'image')} could not be made (${names.join(', ')}${made.failed.length > 3 ? '…' : ''}): ${made.failed[0].reason}. Nothing was sent.`)
     }
-    const prepared = prepare(lib, site, s.ledger, made.images, [...s.waiting, ...this.localIds(site.id)], fs.existsSync)
+    // Again with the made images (their exact sizes and hashes), from the same orders.
+    const imgs = new Map<number, ImageInfo>([...lookupImages(lib, site, st.content.photos)].map(([k, v]) => [k, { ...v, cached: true }]))
+    for (const [k, v] of made.images) imgs.set(k, { ...v, cached: true })
+    st = { ...this.syncOrders(site.id, imgs) }
+    merged = mergeRecords(st.fresh, st.pub, planOf(orders, st.keep))
+    const prepared = prepareMerged(lib, site, s.ledger, st.content, merged, imgs, [...s.waiting, ...this.localIds(site.id)], { rules: st.rules, pubFolder: st.pub.publishId ? path.join(this.deliveriesDir(site), st.pub.publishId) : null, log: this.lg ?? undefined, pub: st.pub })
     if (this.lg) {
       const c = prepared.content
-      this.lg(`Content: ${c.photos.length} photos, ${prepared.records.series.length} Collections, ${prepared.records.series.reduce((n, x) => n + x.parts.length, 0)} Stories, ${c.articles.size} Feature articles`)
+      this.lg(`Orders: ${orders.length} (${orders.map((o) => `#${o.id} ${o.action} ${o.kind} "${o.label}"`).join('; ')})`)
+      for (const r of relaxed(st.rules)) this.lg(`RULE  ${r.code} is ${r.setting} (default ${r.default}): ${CODES[r.code]}`)
+      this.lg(`Delivery: ${prepared.records.photos.length} photos (${merged.freshPhotos.size} sent fresh), ${prepared.records.series.length} Collections, ${prepared.records.series.reduce((n, x) => n + x.parts.length, 0)} Stories, ${prepared.records.features.length} Feature Stories`)
       this.lg(`Changes: ${prepared.diff.newPhotos.length} new and ${prepared.diff.changedPhotos.length} changed photos, ${prepared.diff.removedPhotos.length} removed; Collections ${prepared.diff.newSeries.length} new, ${prepared.diff.changedSeries.length} changed, ${prepared.diff.removedSeries.length} removed; ${prepared.diff.imagesToSend.length} images to send`)
-      for (const b of c.blockedSeries) this.lg(`HELD  ${b.publicId} ${b.title}: ${b.reason}`)
-      for (const b of c.blocked) this.lg(`HELD photo ${b.label}: ${b.reason}`)
-      for (const n of c.notes) this.lg(`NOTE  ${n.text}`)
-      for (const w of prepared.warnings) if (!c.notes.some((n) => n.text === w.text)) this.lg(`NOTE  ${w.text}`)
+      for (const n of merged.notes) this.lg(`NOTE  ${n}`)
+      for (const o of orders) for (const ch of o.checks) this.lg(`${ch.level === 'warn' ? 'WARN ' : 'HELD '} ${ch.code} #${o.id}: ${ch.text}`)
+      for (const b of c.blocked) if (merged.freshPhotos.size && orders.some((o) => o.checks.some((x) => x.text.startsWith(b.label)))) void b
       for (const a of prepared.audit.problems) this.lg(`PRIVACY  ${a}`)
     }
-    if (!prepared.audit.passed) throw new Error(`The privacy check stopped the publish: ${prepared.audit.problems.slice(0, 3).join(' ')}`)
-    void note
-    return { prepared, images: made.images, s }
+    if (!prepared.audit.passed) throw new CodedError('PUB-012', `The privacy check stopped the job: ${prepared.audit.problems.slice(0, 3).join(' ')}`)
+    return { prepared, images: made.images, orders, st }
   }
 
   /** Upload missing image files to R2 and check each answers at its public address (standard 7.1). */
   private async upload(site: Site, p: Prepared, images: Map<number, Made>, emitId: string): Promise<number> {
     const r2 = this.r2(site)
-    if (!r2) throw new Error('The image store is not set up (R2 keys, bucket or S3 address). Nothing was sent.')
+    if (!r2) throw new CodedError('PUB-002', 'The image store is not set up (R2 keys, bucket or S3 address). Nothing was sent.')
     const emit = (x: Omit<Progress, 'siteId' | 'publishId'>): void => this.d.emit({ siteId: site.id, publishId: emitId, ...x })
     const rowOf = new Map(p.content.photos.map((x) => [x.publicId!, x.id]))
     const jobs: { key: string; url: string; file: string }[] = []
@@ -295,9 +453,8 @@ export class Publisher {
       }
     }
     await Promise.all(Array.from({ length: 4 }, worker))
-    if (this.running?.cancelled) throw new Error('Stopped. Images already uploaded are kept and reused next time.')
-    if (errors.length) throw new Error(`Uploading images failed, so nothing was sent to GitHub. ${errors[0]}`)
-    // Reachable at the public address.
+    if (this.running?.cancelled) throw new CodedError('PUB-106', 'Stopped. Images already uploaded are kept and reused next time.')
+    if (errors.length) throw new CodedError('PUB-103', `Uploading images failed, so nothing was sent to GitHub. ${errors[0]}`)
     if (site.config.publicBase) {
       const check = [...jobs]
       let ok = 0
@@ -317,24 +474,29 @@ export class Publisher {
         }
       }
       await Promise.all(Array.from({ length: 8 }, w2))
-      if (bad.length) throw new Error(`${plural(bad.length, 'image')} did not answer at the public address, so nothing was sent to GitHub: ${bad[0]}`)
+      if (bad.length) throw new CodedError('PUB-002', `${plural(bad.length, 'image')} did not answer at the public address, so nothing was sent to GitHub: ${bad[0]}`)
     }
     return uploaded
   }
 
-  private record(site: Site, p: Prepared, state: string, note: string, folder: string, extra: Partial<{ commit: string; error: string; reportUrl: string }> = {}): number {
+  /** Record the job (a row of publishes) and give it its orders. */
+  private record(site: Site, p: Prepared, orders: Order[], state: string, note: string, folder: string, extra: Partial<{ commit: string; error: string; reportUrl: string }> = {}): number {
     const lib = this.d.lib()
     const counts = {
       photos: p.records.photos.length, series: p.records.series.length, albums: p.records.facets.nodes.length,
       added: p.diff.newPhotos.length, changed: p.diff.changedPhotos.length, removed: p.diff.removedPhotos.length,
       newSeries: p.diff.newSeries.length, changedSeries: p.diff.changedSeries.length, removedSeries: p.diff.removedSeries.length,
-      imagesSent: p.diff.imagesToSend.length
+      imagesSent: p.diff.imagesToSend.length, orders: orders.length,
+      photosAffected: p.diff.newPhotos.length + p.diff.changedPhotos.length + p.diff.removedPhotos.length,
+      stories: p.records.series.reduce((n, x) => n + x.parts.length, 0)
     }
-    const existing = lib.db.prepare('SELECT id FROM publishes WHERE site_id = ? AND publish_id = ?').get(site.id, p.publishId) as { id: number } | undefined
-    if (existing) { lib.db.prepare('UPDATE publish_jobs SET publish_row = NULL WHERE publish_row = ?').run(existing.id); lib.db.prepare('DELETE FROM publishes WHERE id = ?').run(existing.id) }
+    const existing = lib.db.prepare('SELECT id, job_no FROM publishes WHERE site_id = ? AND publish_id = ?').get(site.id, p.publishId) as { id: number; job_no: number | null } | undefined
+    if (existing) { lib.db.prepare('UPDATE publish_orders SET job_id = NULL WHERE job_id = ?').run(existing.id); lib.db.prepare('DELETE FROM publishes WHERE id = ?').run(existing.id) }
+    const jobNo = existing?.job_no ?? this.nextJobNo(site.id)
+    const info = { relaxed: relaxed(readRules(lib, site.id)).map((r) => `${r.code} is ${r.setting}`), notes: p.merged?.notes ?? [] }
     const id = Number(
-      lib.db.prepare('INSERT INTO publishes (site_id, publish_id, created_at, state, counts, note, commit_sha, report_url, error, delivery_folder) VALUES (?,?,?,?,?,?,?,?,?,?)')
-        .run(site.id, p.publishId, new Date().toISOString(), state, JSON.stringify(counts), note, extra.commit ?? null, extra.reportUrl ?? null, extra.error ?? null, folder).lastInsertRowid
+      lib.db.prepare('INSERT INTO publishes (site_id, publish_id, created_at, state, counts, note, commit_sha, report_url, error, delivery_folder, job_no, result, info) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(site.id, p.publishId, new Date().toISOString(), state, JSON.stringify(counts), note, extra.commit ?? null, extra.reportUrl ?? null, extra.error ?? null, folder, jobNo, 'running', JSON.stringify(info)).lastInsertRowid
     )
     const ins = lib.db.prepare('INSERT INTO publish_items (publish_id, kind, public_id, change, hash) VALUES (?,?,?,?,?)')
     lib.db.transaction(() => {
@@ -346,45 +508,59 @@ export class Publisher {
       const nws = new Set(p.diff.newSeries)
       for (const s of p.records.series) ins.run(id, 'series', s.id, nws.has(s.id) ? 'new' : chs.has(s.id) ? 'changed' : 'same', p.diff.recordHashes[`series:${s.id}`])
       for (const x of p.diff.removedSeries) ins.run(id, 'series', x, 'removed', null)
-      // 0.9: the Stories sent, so their slugs freeze once the publish is live (syncLive).
       for (const s of p.records.series) for (const st of s.parts) ins.run(id, 'story', `${s.id}/${st.id}`, 'same', null)
+      const take = lib.db.prepare("UPDATE publish_orders SET job_id = ?, result = ?, result_code = '' WHERE id = ?")
+      for (const o of orders) take.run(id, orderNote(o), o.id)
     })()
-    // 0.10.3: this publish takes the waiting jobs (not a test folder): held items keep waiting with the reason.
-    if (state !== 'by_hand') takeJobs(lib, site.id, id, p.content.blockedSeries.map((b) => ({ seriesId: b.seriesId, storyId: b.storyId, reason: b.reason })), p.content.notes)
-    // 0.10: a milestone of each Story delivered in a new or changed Collection (not when only saving a test folder).
-    if (state !== 'failed') {
-      const touched = new Set([...p.diff.newSeries, ...p.diff.changedSeries])
-      const row = lib.db.prepare('SELECT sp.id FROM series_parts sp JOIN series s ON s.id = sp.series_id WHERE s.public_id = ? AND sp.part_no = ? AND sp.deleted = 0')
-      const ids = p.records.series.filter((s) => touched.has(s.id)).flatMap((s) => s.parts.map((st) => (row.get(s.id, st.no) as { id: number } | undefined)?.id)).filter((x): x is number => x !== undefined)
-      if (ids.length) {
-        try {
-          lib.action('Milestones at publish', (tx) => { for (const sid of ids) makeMilestone(tx, lib, 'story', sid, { made: 'publish', note: `${site.name}: ${p.publishId}` }) }, { undoable: false, source: 'publish' })
-        } catch (e) { lib.log(`Milestones at publish failed: ${(e as Error).message}`) }
-      }
-    }
     return id
   }
 
-  private setState(id: number, state: string, extra: Partial<{ error: string | null; reportUrl: string | null; siteCommit: string | null; commit: string | null }> = {}): void {
+  private setState(id: number, state: string, extra: Partial<{ error: string | null; reportUrl: string | null; siteCommit: string | null; commit: string | null; result: Result; code: string | null; buildUrl: string | null }> = {}): void {
     const db = this.d.lib().db
     db.prepare('UPDATE publishes SET state = ? WHERE id = ?').run(state, id)
     if (extra.error !== undefined) db.prepare('UPDATE publishes SET error = ? WHERE id = ?').run(extra.error, id)
     if (extra.reportUrl !== undefined) db.prepare('UPDATE publishes SET report_url = ? WHERE id = ?').run(extra.reportUrl, id)
     if (extra.siteCommit !== undefined) db.prepare('UPDATE publishes SET site_commit_sha = ? WHERE id = ?').run(extra.siteCommit, id)
     if (extra.commit !== undefined) db.prepare('UPDATE publishes SET commit_sha = ? WHERE id = ?').run(extra.commit, id)
+    if (extra.result !== undefined) db.prepare('UPDATE publishes SET result = ? WHERE id = ?').run(extra.result, id)
+    if (extra.code !== undefined) db.prepare('UPDATE publishes SET result_code = ? WHERE id = ?').run(extra.code, id)
+    if (extra.buildUrl !== undefined) db.prepare('UPDATE publishes SET build_url = ? WHERE id = ?').run(extra.buildUrl, id)
+  }
+
+  /** The site received the job (or it was saved by hand): its records become what the site holds; its orders are done. */
+  private delivered(site: Site, row: number, p: Prepared): void {
+    const lib = this.d.lib()
+    const files = deliveryFiles(p, { appVersion: this.d.appVersion, note: '' }, new Map()).files
+    savePublished(lib, site.id, p.records, p.publishId, articleHashes(files))
+    lib.db.prepare("UPDATE publish_orders SET status = 'sent' WHERE job_id = ?").run(row)
+    // 0.10: a milestone of each Story delivered fresh (not when only saving a test folder).
+    const fresh = p.merged?.freshParts ?? new Set<string>()
+    const rowOf = lib.db.prepare('SELECT sp.id FROM series_parts sp JOIN series s ON s.id = sp.series_id WHERE s.public_id = ? AND sp.part_no = ? AND sp.deleted = 0')
+    const ids = [...fresh].map((k) => { const m = /^(.+)\/p(\d+)$/.exec(k); return m ? (rowOf.get(m[1], Number(m[2])) as { id: number } | undefined)?.id : undefined }).filter((x): x is number => x !== undefined)
+    if (ids.length) {
+      try {
+        lib.action('Milestones at publish', (tx) => { for (const sid of ids) makeMilestone(tx, lib, 'story', sid, { made: 'publish', note: `${site.name}: ${p.publishId}` }) }, { undoable: false, source: 'publish' })
+      } catch (e) { lib.log(`Milestones at publish failed: ${(e as Error).message}`) }
+    }
+  }
+
+  /** The job did not reach the site: its orders go back to the queue with the reason. */
+  private returned(row: number, code: string, why: string): void {
+    this.d.lib().db.prepare('UPDATE publish_orders SET job_id = NULL, result = ?, result_code = ? WHERE job_id = ?').run(`The last try (job failed): ${why}`, code, row)
   }
 
   // ---------------------------------------------------------------- publish
 
-  async publish(siteId: number, note = ''): Promise<{ publishId: string; state: string; message: string }> {
+  /** Press Publish: send the site's Ready orders (or only `only`) as one job. */
+  async publish(siteId: number, note = '', only: number[] | null = null): Promise<{ publishId: string; state: string; message: string; result: Result; code: string; jobNo: number }> {
     if (this.running) throw new Error(`A publish is already running (${this.running.publishId}).`)
     const site = this.site(siteId)
     const gh = this.github(site)
-    if (!gh) throw new Error('No GitHub key or repository for this site: Settings › Sites.')
+    if (!gh) throw new CodedError('PUB-101', 'No GitHub key or repository for this site: Settings › Sites.')
     this.running = { siteId, publishId: 'P-…', cancelled: false }
     let pubRow = 0
     let publishId = 'P-…'
-    // 0.10.4: the log. Lines wait in memory until the Publish ID is known, then go to logs/<P-id>.log.
+    let jobNo = this.nextJobNo(siteId)
     const buf: string[] = []
     let logFile: string | null = null
     const write = (l: string): void => { try { fs.appendFileSync(logFile!, l + '\n') } catch { /* a log must never stop a publish */ } }
@@ -392,30 +568,33 @@ export class Publisher {
     const startLog = (name: string): void => {
       try { fs.mkdirSync(this.logDir(site), { recursive: true }) } catch { /* ignore */ }
       logFile = path.join(this.logDir(site), `${name}.log`)
-      write(`==== ${name} · ${site.name} · Facets ${this.d.appVersion} · started ${buf[0]?.slice(0, 24) ?? new Date().toISOString()}`)
+      write(`==== ${name} · J-${String(jobNo).padStart(4, '0')} · ${site.name} · Facets ${this.d.appVersion} · started ${buf[0]?.slice(0, 24) ?? new Date().toISOString()}`)
       buf.splice(0).forEach(write)
     }
     let lastStep = ''
     const emit = (x: Omit<Progress, 'siteId' | 'publishId'>): void => {
-      if (x.step !== lastStep || x.finished || x.error) { lastStep = x.step; this.lg?.(`${x.step.toUpperCase()}  ${x.text}${x.reportUrl ? ` (${x.reportUrl})` : ''}`) }
-      this.d.emit({ siteId, publishId, ...x })
+      if (x.step !== lastStep || x.finished || x.error) { lastStep = x.step; this.lg?.(`${x.step.toUpperCase()}  ${x.text}${x.code ? ` [${x.code}]` : ''}${x.reportUrl ? ` (${x.reportUrl})` : ''}`) }
+      this.d.emit({ siteId, publishId, jobNo, ...x })
     }
-    this.lg(`Publish to ${site.name} (${site.config.repo}, ${site.config.branch}; images: ${site.config.imageStore})${note ? `; note: ${note}` : ''}`)
+    this.lg(`Publish to ${site.name} (${site.config.repo}, ${site.config.branch}; images: ${site.config.imageStore})${note ? `; note: ${note}` : ''}${only ? `; only orders ${only.join(', ')}` : ''}`)
     try {
-      const { prepared: p, images, s } = await this.build(site, note, publishId)
+      const s = await this.readSite(site)
+      this.lg(`Site: ${s.read ? `read (latest live: ${s.ledger?.latest ?? 'none'})` : `not read: ${s.message}`}${s.waiting.length ? `; waiting in incoming/: ${s.waiting.join(', ')}` : ''}`)
+      if (!s.read) throw new CodedError('PUB-001', `${s.message} Nothing was sent.`)
+      syncLive(this.d.lib(), site, s.ledger)
+      const { prepared: p, images, orders } = await this.buildJob(site, s, only, publishId)
       publishId = p.publishId
       this.running.publishId = publishId
       startLog(publishId)
       const { files } = deliveryFiles(p, { appVersion: this.d.appVersion, note }, images)
-      // Keep a local copy (also what Check a delivery opens).
       const dir = this.deliveriesDir(site)
       const local = path.join(dir, publishId)
       fs.rmSync(local, { recursive: true, force: true })
       writeDeliveryFolder(local, files)
       pruneDeliveries(dir)
-      pubRow = this.record(site, p, 'building', note, local)
-      for (const j of readJobs(this.d.lib(), site.id).filter((x) => x.publishRow === pubRow || (x.publishRow === null && x.held))) this.lg(`JOB   ${j.publishRow === pubRow ? 'taken' : 'held '} #${j.id} ${j.kind} "${j.label}"${j.held ? `: ${j.held}` : ''}${j.notes.length ? ` (${j.notes.length} note${j.notes.length === 1 ? '' : 's'})` : ''}`)
-      this.lg(`Delivery folder: ${local} (${files.length} files)`)
+      pubRow = this.record(site, p, orders, 'building', note, local)
+      jobNo = (this.d.lib().db.prepare('SELECT job_no FROM publishes WHERE id = ?').get(pubRow) as { job_no: number }).job_no
+      this.lg(`Job J-${String(jobNo).padStart(4, '0')} · ${publishId}: ${orders.length} order${orders.length === 1 ? '' : 's'}; delivery folder ${local} (${files.length} files)`)
       if (site.config.imageStore === 'r2') {
         this.setState(pubRow, 'uploading')
         const n = await this.upload(site, p, images, publishId)
@@ -425,36 +604,42 @@ export class Publisher {
       this.setState(pubRow, 'sending')
       const sender = new Sender(gh)
       const deletes: string[] = []
-      for (const w of await sender.waiting()) if (w.name !== publishId) deletes.push(...(await sender.filesUnder(w.sha, `incoming/${w.name}`)))
-      const commitFiles: CommitFile[] = files.map((f) => ({
-        path: `incoming/${publishId}/${f.path}`,
-        content: f.text !== undefined ? Buffer.from(f.text) : fs.readFileSync(f.file!),
-        text: f.text !== undefined
-      }))
-      const totalMb = commitFiles.reduce((n, f) => n + f.content.length, 0) / 1e6
-      const msg = `Facets ${publishId}: ${p.diff.newPhotos.length} new, ${p.diff.changedPhotos.length} changed, ${p.diff.removedPhotos.length} removed`
-      const c = await sender.commit(commitFiles, deletes, msg, (done, total) => emit({ step: 'sending', done, total, text: `Sending to GitHub ${done} of ${total} files (${totalMb.toFixed(1)} MB)` }))
+      let c: { sha: string; url: string }
+      try {
+        for (const w of await sender.waiting()) if (w.name !== publishId) deletes.push(...(await sender.filesUnder(w.sha, `incoming/${w.name}`)))
+        const commitFiles: CommitFile[] = files.map((f) => ({
+          path: `incoming/${publishId}/${f.path}`,
+          content: f.text !== undefined ? Buffer.from(f.text) : fs.readFileSync(f.file!),
+          text: f.text !== undefined
+        }))
+        const totalMb = commitFiles.reduce((n, f) => n + f.content.length, 0) / 1e6
+        const msg = `Facets ${publishId}: ${p.diff.newPhotos.length} new, ${p.diff.changedPhotos.length} changed, ${p.diff.removedPhotos.length} removed`
+        c = await sender.commit(commitFiles, deletes, msg, (done, total) => emit({ step: 'sending', done, total, text: `Sending ${done} of ${total} files (${totalMb.toFixed(1)} MB)` }))
+      } catch (e) {
+        if (e instanceof GitHubError && (e.status === 401 || e.status === 403)) throw new CodedError('PUB-101', `GitHub refused the key: ${e.message}. Nothing was sent.`)
+        throw new CodedError('PUB-104', `The commit to GitHub failed, so nothing was sent: ${(e as Error).message}`)
+      }
       this.setState(pubRow, 'processing', { commit: c.sha })
       this.lg(`Commit ${c.sha} ${c.url}`)
       const hasJob = await gh.exists('.github/workflows/receive.yml').catch(() => false)
       if (!hasJob) {
-        this.setState(pubRow, 'waiting')
+        this.setState(pubRow, 'waiting', { result: 'waiting', code: 'PUB-204' })
+        this.delivered(site, pubRow, p)
         const text = `Sent ${publishId}. The site has no receiving job yet, so the delivery waits in incoming/${publishId}.`
-        emit({ step: 'waiting', text, finished: true })
-        return { publishId, state: 'waiting', message: text }
+        emit({ step: 'waiting', text, finished: true, code: 'PUB-204', result: 'waiting' })
+        return { publishId, state: 'waiting', message: text, result: 'waiting', code: 'PUB-204', jobNo }
       }
-      emit({ step: 'processing', text: 'Sent. Waiting for the site to process it…' })
-      void s
-      const r = await this.watch(site, pubRow, publishId, c.sha)
-      return { publishId, state: r.state, message: r.message }
+      emit({ step: 'processing', text: 'Sent. Site receiving…' })
+      const r = await this.watch(site, pubRow, publishId, c.sha, p)
+      return { publishId, state: r.state, message: r.message, result: r.result, code: r.code, jobNo }
     } catch (e) {
       const m = (e as Error).message
-      if (pubRow) this.setState(pubRow, 'failed', { error: m })
-      // 0.10.3: stopped before anything went: the waiting jobs say why.
-      else try { this.d.lib().db.prepare('UPDATE publish_jobs SET held = ? WHERE site_id = ? AND publish_row IS NULL').run(`The last publish stopped: ${m}`, siteId) } catch { /* ignore */ }
-      emit({ step: 'failed', text: m, error: m, finished: true })
+      const code = e instanceof CodedError ? e.code : e instanceof GitHubError ? 'PUB-104' : 'PUB-104'
+      if (pubRow) { this.setState(pubRow, 'failed', { error: m, result: 'failed', code }); this.returned(pubRow, code, m) }
+      else try { this.d.lib().db.prepare("UPDATE publish_orders SET result = ?, result_code = ? WHERE site_id = ? AND job_id IS NULL AND status IN ('ready','warn')").run(`The last try stopped before anything was sent: ${m}`, code, siteId) } catch { /* ignore */ }
+      emit({ step: 'failed', text: m, error: m, finished: true, code, result: 'failed' })
       if (!logFile) startLog(`stopped-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`)
-      throw e instanceof GitHubError ? new Error(m) : e
+      throw e instanceof GitHubError ? new CodedError(code, m) : e
     } finally {
       this.running = null
       this.lg = null
@@ -465,13 +650,13 @@ export class Publisher {
     if (this.running) this.running.cancelled = true
   }
 
-  /** Follow the site's receiving job for one commit until it finishes (or 20 minutes pass). */
-  async watch(site: Site, pubRow: number, publishId: string, sha: string): Promise<{ state: string; message: string }> {
+  /** Follow the site's receiving job for one commit until it finishes (or 20 minutes pass), then the website build. */
+  async watch(site: Site, pubRow: number, publishId: string, sha: string, p?: Prepared): Promise<{ state: string; message: string; result: Result; code: string }> {
     const gh = this.github(site)!
     const sender = new Sender(gh)
     const sleep = this.d.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)))
     const every = this.d.pollMs ?? 8000
-    const emit = (x: Omit<Progress, 'siteId' | 'publishId'>): void => this.d.emit({ siteId: site.id, publishId, ...x })
+    const emit = (x: Omit<Progress, 'siteId' | 'publishId'>): void => { this.lg?.(`${x.step.toUpperCase()}  ${x.text}${x.code ? ` [${x.code}]` : ''}`); this.d.emit({ siteId: site.id, publishId, ...x }) }
     const deadline = Date.now() + 20 * 60 * 1000
     let seenRun = false
     while (Date.now() < deadline) {
@@ -480,20 +665,20 @@ export class Publisher {
       try { runs = (await sender.runsFor(sha)).filter((r) => /receive\.ya?ml$/.test(r.path)) } catch { continue }
       const run = runs[0]
       if (!run) {
-        if (!seenRun && Date.now() > deadline - 17 * 60 * 1000) emit({ step: 'processing', text: 'Sent. The site has not started processing yet…' })
+        if (!seenRun && Date.now() > deadline - 17 * 60 * 1000) emit({ step: 'processing', text: 'Sent. The site has not started receiving yet…' })
         continue
       }
       seenRun = true
-      if (run.status !== 'completed') { emit({ step: 'processing', text: 'The site is processing the delivery…', reportUrl: run.html_url }); continue }
+      if (run.status !== 'completed') { emit({ step: 'processing', text: 'Site receiving…', reportUrl: run.html_url }); continue }
       const ledger = await gh.readJson<Ledger>('content/published.json').catch(() => null)
       const live = !!ledger && (ledger.latest === publishId || (ledger.history ?? []).some((h) => h.id === publishId))
       if (run.conclusion === 'success' && live) {
         syncLive(this.d.lib(), site, ledger)
         const h = ledger!.history?.find((x) => x.id === publishId)
         this.setState(pubRow, 'live', { reportUrl: run.html_url, siteCommit: h?.commit ?? null, error: null })
+        if (p) this.delivered(site, pubRow, p)
         this.lg?.(`Received by the site (${run.html_url}); ledger latest ${ledger!.latest}`)
-        // 0.10.4: wait for the website build (Cloudflare Pages) and say plainly when it failed.
-        emit({ step: 'live', text: `Delivered: ${publishId}. Waiting for the website build…`, reportUrl: run.html_url })
+        emit({ step: 'building', text: `Received: ${publishId}. Website building…`, reportUrl: run.html_url })
         let web: WebStatus = { state: 'unknown', text: '', url: null, commit: null }
         for (let i = 0, n = every > 0 ? Math.ceil(300000 / every) : 6; i < n; i++) {
           web = await this.webStatus(site.id, publishId).catch((e) => ({ state: 'unknown' as const, text: `Could not read the website build: ${(e as Error).message}`, url: null, commit: null }))
@@ -502,56 +687,69 @@ export class Publisher {
         }
         this.lg?.(`WEBSITE ${web.state}: ${web.text}${web.url ? ` (${web.url})` : ''}`)
         if (web.state === 'failed') {
-          const text = `Delivered ${publishId}, but the website build failed, so the live site still shows the previous version. ${web.text}`
-          emit({ step: 'failed', text, error: text, finished: true, reportUrl: web.url ?? run.html_url })
-          return { state: 'live', message: text }
+          const text = `Website build failed: ${publishId} reached the site, but the live site still shows the previous version. ${web.text}`
+          emit({ step: 'failed', text, error: text, finished: true, reportUrl: web.url ?? run.html_url, code: 'PUB-202', result: 'build_failed' })
+          return { state: 'live', message: text, result: 'build_failed', code: 'PUB-202' }
         }
-        const text = web.state === 'ok' ? `Live: ${publishId}. The website is rebuilt.` : `Live: ${publishId}. ${web.text || 'Cloudflare rebuilds the site in about a minute.'}`
-        emit({ step: 'live', text, finished: true, reportUrl: run.html_url })
-        return { state: 'live', message: text }
+        if (web.state === 'ok') {
+          const text = `Live: ${publishId}. The website build is confirmed.`
+          emit({ step: 'live', text, finished: true, reportUrl: run.html_url, result: 'live' })
+          return { state: 'live', message: text, result: 'live', code: '' }
+        }
+        const text = `Received, website build not confirmed: ${publishId}. ${web.text || 'The build could not be read.'} Use Check again in the job's Details.`
+        emit({ step: 'building', text, finished: true, reportUrl: run.html_url, code: 'PUB-203', result: 'received' })
+        return { state: 'live', message: text, result: 'received', code: 'PUB-203' }
       }
       const refused = await gh.readText(`reports/${publishId}-refused.md`).catch(() => null)
       const reason = refused ? refused.replace(/^#.*\n/, '').trim().split('\n').filter(Boolean).slice(0, 4).join(' ') : run.conclusion === 'success' ? "The site's job finished but did not record this publish." : `The site's job ended: ${run.conclusion}.`
-      this.setState(pubRow, 'failed', { error: reason, reportUrl: run.html_url })
+      this.setState(pubRow, 'failed', { error: reason, reportUrl: run.html_url, result: 'refused', code: 'PUB-201' })
+      this.returned(pubRow, 'PUB-201', `Refused by the site: ${reason}`)
       this.lg?.(`REFUSED by the site: ${reason} (${run.html_url})`)
-      emit({ step: 'failed', text: `Not published: ${reason}`, error: reason, finished: true, reportUrl: run.html_url })
-      return { state: 'failed', message: reason }
+      emit({ step: 'failed', text: `Refused by the site: ${reason} Nothing changed; the orders are back in the queue.`, error: reason, finished: true, reportUrl: run.html_url, code: 'PUB-201', result: 'refused' })
+      return { state: 'failed', message: reason, result: 'refused', code: 'PUB-201' }
     }
-    const text = `Sent ${publishId}; the site has not finished processing it yet. Facets checks again when you open Publish.`
+    const text = `Sent ${publishId}; the site has not finished receiving it yet. Facets checks again when you open Publish.`
+    this.setState(pubRow, 'processing', { result: 'running' })
     emit({ step: 'processing', text, finished: true })
-    return { state: 'processing', message: text }
+    return { state: 'processing', message: text, result: 'running', code: '' }
   }
 
   /**
    * 0.10.4: the website build for a publish: find the site's own commit for it ("Publish P-…") and read its checks
-   * (Cloudflare Pages). A failed build is kept as the publish's error (the delivery is in, the live site is not).
+   * (Cloudflare Pages). 0.11: the job's result follows: Live only when the build is confirmed.
    */
   async webStatus(siteId: number, publishId: string): Promise<WebStatus> {
     const site = this.site(siteId)
+    const lib = this.d.lib()
+    const row = lib.db.prepare('SELECT id, error, state FROM publishes WHERE site_id = ? AND publish_id = ?').get(siteId, publishId) as { id: number; error: string | null; state: string } | undefined
+    const set = (result: Result, code: string | null, url: string | null): void => { if (row && row.state === 'live') this.setState(row.id, 'live', { result, code, buildUrl: url }) }
     const gh = this.github(site)
     if (!gh) return { state: 'unknown', text: 'No GitHub key for this site.', url: null, commit: null }
     const c = await gh.siteCommitFor(publishId)
     if (!c) return { state: 'unknown', text: `The site has no commit for ${publishId} yet.`, url: null, commit: null }
     let runs: Awaited<ReturnType<GitHub['checkRuns']>>
-    try { runs = await gh.checkRuns(c.sha) } catch (e) { return { state: 'unknown', text: `Could not read the website build (${(e as Error).message}). The GitHub key may need read access to Checks.`, url: c.url, commit: c.sha } }
-    const lib = this.d.lib()
-    const row = lib.db.prepare('SELECT id, error FROM publishes WHERE site_id = ? AND publish_id = ?').get(siteId, publishId) as { id: number; error: string | null } | undefined
+    try { runs = await gh.checkRuns(c.sha) } catch (e) {
+      set('received', 'PUB-203', c.url)
+      return { state: 'unknown', text: `Could not read the website build (${(e as Error).message}). The GitHub key needs read access to Checks (GitHub › Settings › Developer settings › your fine-grained key › Repository permissions › Checks: Read-only).`, url: c.url, commit: c.sha }
+    }
     if (!runs.length) {
-      // A newer publish may have replaced this one before it built; that is not a failure.
+      set('received', 'PUB-203', c.url)
       return { state: 'unknown', text: 'No website build reported for this commit (a later publish may have replaced it).', url: c.url, commit: c.sha }
     }
     const bad = runs.find((r) => r.status === 'completed' && r.conclusion && !['success', 'neutral', 'skipped'].includes(r.conclusion))
     if (bad) {
-      const text = `Website build failed (${bad.name}${bad.title ? `: ${bad.title}` : ''}). The delivery is in the site's repository; the live site still shows the previous version. Open the build log for the reason.`
+      const text = `Website build failed (${bad.name}${bad.title ? `: ${bad.title}` : ''}). The delivery is in the site's repository; the live site still shows the previous version. Open the build page for the reason.`
       if (row) lib.db.prepare('UPDATE publishes SET error = ? WHERE id = ?').run(text, row.id)
+      set('build_failed', 'PUB-202', bad.url || c.url)
       return { state: 'failed', text, url: bad.url || c.url, commit: c.sha }
     }
-    if (runs.some((r) => r.status !== 'completed')) return { state: 'building', text: 'The website is building…', url: runs[0].url || c.url, commit: c.sha }
+    if (runs.some((r) => r.status !== 'completed')) { set('received', 'PUB-203', runs[0].url || c.url); return { state: 'building', text: 'The website is building…', url: runs[0].url || c.url, commit: c.sha } }
     if (row?.error?.startsWith('Website build failed')) lib.db.prepare('UPDATE publishes SET error = NULL WHERE id = ?').run(row.id)
+    set('live', null, runs[0].url || c.url)
     return { state: 'ok', text: `Website built (${runs.map((r) => r.name).join(', ')}).`, url: runs[0].url || c.url, commit: c.sha }
   }
 
-  /** For publishes still marked sent or waiting: ask the site whether they went live. */
+  /** For jobs still marked sent or waiting: ask the site whether they arrived (never sends them again). */
   async refresh(siteId: number): Promise<void> {
     const lib = this.d.lib()
     const site = this.site(siteId)
@@ -565,22 +763,32 @@ export class Publisher {
     for (const o of open) {
       if (o.state === 'rollback') {
         const h = (ledger.history ?? []).find((x) => x.rollbackOf && x.id !== o.publish_id && ledger.latest === x.id)
-        if (h) this.setState(o.id, 'live', { siteCommit: h.commit ?? null })
+        if (h) this.setState(o.id, 'live', { siteCommit: h.commit ?? null, result: 'live' })
         continue
       }
-      if ((ledger.history ?? []).some((h) => h.id === o.publish_id)) this.setState(o.id, 'live', { error: null })
-      else if (await gh.exists(`reports/${o.publish_id}-refused.md`).catch(() => false)) this.setState(o.id, 'failed', { error: 'The site refused this delivery; see its report.' })
+      if ((ledger.history ?? []).some((h) => h.id === o.publish_id)) {
+        this.setState(o.id, 'live', { error: null, result: 'received', code: 'PUB-203' })
+        lib.db.prepare("UPDATE publish_orders SET status = 'sent' WHERE job_id = ?").run(o.id)
+        await this.webStatus(siteId, o.publish_id).catch(() => null)
+      } else if (await gh.exists(`reports/${o.publish_id}-refused.md`).catch(() => false)) {
+        this.setState(o.id, 'failed', { error: 'The site refused this delivery; see its report.', result: 'refused', code: 'PUB-201' })
+        this.returned(o.id, 'PUB-201', 'Refused by the site; see its report.')
+      }
     }
+    this.catchUpLocal(site)
   }
 
   // ---------------------------------------------------------------- Save to folder
 
-  async saveToFolder(siteId: number, target: string, note = ''): Promise<{ folder: string; publishId: string; message: string }> {
+  /** The same job, written to a folder (for GitHub Desktop, or a test destination). */
+  async saveToFolder(siteId: number, target: string, note = '', only: number[] | null = null): Promise<{ folder: string; publishId: string; message: string }> {
     if (this.running) throw new Error(`A publish is already running (${this.running.publishId}).`)
     const site = this.site(siteId)
     this.running = { siteId, publishId: 'P-…', cancelled: false }
     try {
-      const { prepared: p, images } = await this.build(site, note, 'P-…')
+      const s = await this.readSite(site)
+      if (s.read) syncLive(this.d.lib(), site, s.ledger)
+      const { prepared: p, images, orders } = await this.buildJob(site, s, only, 'P-…')
       this.running.publishId = p.publishId
       if (site.config.imageStore === 'r2') await this.upload(site, p, images, p.publishId)
       const { files } = deliveryFiles(p, { appVersion: this.d.appVersion, note }, images)
@@ -590,13 +798,15 @@ export class Publisher {
       fs.rmSync(local, { recursive: true, force: true })
       writeDeliveryFolder(local, files)
       pruneDeliveries(this.deliveriesDir(site))
-      this.record(site, p, 'by_hand', note, folder)
+      const row = this.record(site, p, orders, 'by_hand', note, folder)
+      this.setState(row, 'by_hand', { result: 'saved' })
+      this.delivered(site, row, p)
       const message = `${p.publishId} saved to ${folder}. Push it with GitHub Desktop into the site's incoming folder.`
-      this.d.emit({ siteId, publishId: p.publishId, step: 'saved', text: message, finished: true })
+      this.d.emit({ siteId, publishId: p.publishId, step: 'saved', text: message, finished: true, result: 'saved' })
       return { folder, publishId: p.publishId, message }
     } catch (e) {
       const m = (e as Error).message
-      this.d.emit({ siteId, publishId: 'P-…', step: 'failed', text: m, error: m, finished: true })
+      this.d.emit({ siteId, publishId: 'P-…', step: 'failed', text: m, error: m, finished: true, code: e instanceof CodedError ? e.code : undefined, result: 'failed' })
       throw e
     } finally {
       this.running = null
@@ -606,20 +816,36 @@ export class Publisher {
   // ---------------------------------------------------------------- history, rollback, removal, checking
 
   history(siteId: number): HistoryRow[] {
-    return (this.d.lib().db.prepare('SELECT * FROM publishes WHERE site_id = ? ORDER BY id DESC').all(siteId) as Record<string, unknown>[]).map((r) => ({
-      id: r.id as number,
-      publishId: r.publish_id as string,
-      createdAt: r.created_at as string,
-      state: r.state as string,
-      counts: JSON.parse((r.counts as string) || '{}'),
-      note: r.note as string,
-      reportUrl: (r.report_url as string) ?? null,
-      error: (r.error as string) ?? null,
-      rollbackOf: (r.rollback_of as string) ?? null,
-      folder: (r.delivery_folder as string) ?? null,
-      commit: (r.commit_sha as string) ?? null,
-      hasLog: fs.existsSync(path.join(this.deliveriesDir(this.site(siteId)), 'logs', `${r.publish_id as string}.log`))
-    }))
+    const lib = this.d.lib()
+    const n = new Map((lib.db.prepare('SELECT job_id, COUNT(*) AS n FROM publish_orders WHERE site_id = ? AND job_id IS NOT NULL GROUP BY job_id').all(siteId) as { job_id: number; n: number }[]).map((r) => [r.job_id, r.n]))
+    return (lib.db.prepare('SELECT * FROM publishes WHERE site_id = ? ORDER BY id DESC').all(siteId) as Record<string, unknown>[]).map((r) => {
+      const result = (r.result as Result) ?? legacyResult(r.state as string, (r.error as string) ?? null)
+      return {
+        id: r.id as number,
+        publishId: r.publish_id as string,
+        jobNo: (r.job_no as number) ?? null,
+        createdAt: r.created_at as string,
+        state: r.state as string,
+        result,
+        resultCode: (r.result_code as string) ?? null,
+        resultLabel: r.rollback_of ? (r.state === 'live' ? 'Rolled back' : 'Rolling back') : result ? RESULT_LABEL[result] : (r.state as string),
+        counts: JSON.parse((r.counts as string) || '{}'),
+        note: r.note as string,
+        reportUrl: (r.report_url as string) ?? null,
+        buildUrl: (r.build_url as string) ?? null,
+        error: (r.error as string) ?? null,
+        rollbackOf: (r.rollback_of as string) ?? null,
+        folder: (r.delivery_folder as string) ?? null,
+        commit: (r.commit_sha as string) ?? null,
+        hasLog: fs.existsSync(path.join(this.deliveriesDir(this.site(siteId)), 'logs', `${r.publish_id as string}.log`)),
+        orders: n.get(r.id as number) ?? 0
+      }
+    })
+  }
+
+  /** The orders a job carried, with what happened to each. */
+  jobOrders(siteId: number, jobId: number): Order[] {
+    return readOrders(this.d.lib(), siteId, { jobId })
   }
 
   /** What rolling back to `to` would undo, from the site's ledger (for the confirmation). */
@@ -639,7 +865,7 @@ export class Publisher {
     const lib = this.d.lib()
     const tag = `rollback-${Date.now().toString(36)}`
     lib.db.prepare("INSERT INTO publishes (site_id, publish_id, created_at, state, counts, note, rollback_of) VALUES (?,?,?,'rollback','{}',?,?)").run(siteId, tag, new Date().toISOString(), `Roll back to ${to}`, to)
-    return `The site is rolling back to ${to}. It takes a minute or two; Facets shows the result in the history.`
+    return `The site is rolling back to ${to}. It takes a minute or two; Facets shows the result in Jobs, and reads the site's version again before the next job.`
   }
 
   /** Delete every size of these photos from the image store at once (urgent privacy cases). */
@@ -657,7 +883,23 @@ export class Publisher {
         }
       }
     }
-    return { removed, message: `${plural(removed, 'image file')} deleted from the image store. Publish again so the site's pages stop referring to them.` }
+    return { removed, message: `${plural(removed, 'image file')} deleted from the image store.` }
+  }
+
+  /** 0.11: an urgent removal: delete the photo's images from the store now, then publish only that order. */
+  async withdrawNow(siteId: number, orderId: number): Promise<{ message: string }> {
+    const lib = this.d.lib()
+    const o = readOrders(lib, siteId, { queue: true }).find((x) => x.id === orderId)
+    if (!o) throw new Error('That order is no longer in the queue.')
+    const site = this.site(siteId)
+    const parts: string[] = []
+    if (o.itemKey.startsWith('photo:') && site.config.imageStore === 'r2' && this.r2(site)) {
+      const r = await this.removeImagesNow(siteId, [o.itemKey.slice(6)])
+      parts.push(r.message)
+    }
+    const r = await this.publish(siteId, `Withdraw now: ${o.label}`, [orderId])
+    parts.push(r.message)
+    return { message: parts.join(' ') }
   }
 
   async check(folder: string): Promise<DeliveryReport> {
@@ -669,7 +911,29 @@ export class Publisher {
     }
     return checkDelivery(folder, this.d.readGps, fetchBytes)
   }
+
+  /** For the tests and the upgrade: is anything recorded as published for this site? */
+  hasPublished(siteId: number): boolean { return hasPublished(this.d.lib(), siteId) }
 }
+
+/** Results of jobs made before 0.11 (from their state and error). */
+function legacyResult(state: string, error: string | null): Result | null {
+  if (state === 'live') return error?.startsWith('Website build failed') ? 'build_failed' : 'live'
+  if (state === 'failed') return 'failed'
+  if (state === 'by_hand') return 'saved'
+  if (state === 'waiting') return 'waiting'
+  if (state === 'rollback') return null
+  return 'running'
+}
+
+/** What an order carried into its job, in one line (shown per order in the job's Details). */
+function orderNote(o: Order): string {
+  const held = o.checks.filter((c) => c.level === 'held')
+  const warn = o.checks.filter((c) => c.level === 'warn')
+  return [`Went: ${o.changes.join('; ') || o.action}`, held.length && `${held.length} photo${held.length === 1 ? '' : 's'} held: ${held.map((c) => `${c.text} [${c.code}]`).join('; ')}`, warn.length && `${warn.length} warning${warn.length === 1 ? '' : 's'}: ${warn.map((c) => `${c.code}`).join(', ')}`].filter(Boolean).join(' · ')
+}
+
+export type { Merged }
 
 // ---------------------------------------------------------------- what is live (from the ledger)
 
@@ -767,9 +1031,3 @@ export function setOnSynced(fn: (o: ActionOutcome<number>) => void): void {
   onSynced = fn
 }
 
-/** 0.10.3: what the next publish would do with a waiting job: '' = it goes; otherwise why it is held. */
-function readiness(j: Job, p: Prepared): string {
-  if (j.kind === 'remove') return ''
-  const b = p.content.blockedSeries.find((x) => x.seriesId === j.seriesId && (x.storyId === undefined || x.storyId === j.partId))
-  return b ? b.reason : ''
-}

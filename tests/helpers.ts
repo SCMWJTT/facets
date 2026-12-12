@@ -25,7 +25,15 @@ export async function makeJpeg(file: string, tags: Record<string, unknown>, colo
 
 /** Undo the format-8 (0.10.0) additions in a closed library file, so it looks like a 0.9 library. */
 export function stripFormat9(db: import('better-sqlite3').Database): void {
+  stripFormat10(db)
   db.exec('DROP TABLE IF EXISTS publish_jobs')
+}
+
+/** Undo the format-10 (0.11) additions, so the library looks like a 0.10.4 library. */
+export function stripFormat10(db: import('better-sqlite3').Database): void {
+  for (const t of ['publish_orders', 'published_records', 'site_rules']) db.exec(`DROP TABLE IF EXISTS ${t}`)
+  db.exec('DROP INDEX IF EXISTS publish_orders_site')
+  for (const c of ['job_no', 'result', 'result_code', 'build_url', 'info']) { try { db.exec(`ALTER TABLE publishes DROP COLUMN ${c}`) } catch { /* not there */ } }
 }
 
 export function stripFormat8(db: import('better-sqlite3').Database): void {

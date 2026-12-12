@@ -17,7 +17,7 @@ import * as cmd from '../commands'
 import * as D2 from './Dialogs2'
 import { PastePreviewDialog } from './EditTable'
 import { SitesPage, SiteGuideDialog } from './Websites'
-import { DeliveryCheckDialog } from './Publish'
+import { DeliveryCheckDialog, ErrorCodesDialog } from './Publish'
 import { IdentifyStoryDialog, NewStoryDialog } from './StoryTabs'
 
 export function Dialogs() {
@@ -41,6 +41,7 @@ export function Dialogs() {
     case 'thumbs': return <SettingsDialog close={close} initialTab="thumbs" />
     case 'siteGuide': return <SiteGuideDialog close={close} />
     case 'deliveryCheck': return <DeliveryCheckDialog close={close} report={d.props!.report as never} />
+    case 'errorCodes': return <ErrorCodesDialog close={close} />
     case 'glossary': return <GlossaryDialog close={close} />
     case 'upgrade09': return <Upgrade09Dialog close={close} />
     case 'workflow': return <WorkflowDialog close={close} />

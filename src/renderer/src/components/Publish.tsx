@@ -1,8 +1,12 @@
-// The Publish module (0.6.0): sites on the left, this publish in the middle, history on the right.
-// One button publishes: checks, images, upload to R2, one commit to GitHub, then the site's answer.
-import { useCallback, useEffect, useState } from 'react'
+// The Publish module (0.11, docs/Facets_0.11_Publishing_Spec.md §7). Anything you want on or off a site is an order in its
+// queue; Publish sends the Ready orders as one numbered job. Three parts as every module:
+//   Left: the site (when there is more than one) and two tabs, Queue (with counts) and Jobs (newest first);
+//   Middle: the queue (one row per order, the Publish button at the bottom) or the jobs (one row per job);
+//   Right (Inspector › Details): the order picked (its changes, its checks with Go to, Cancel) or the job (result, next
+//   step, each order, links, the full log).
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
-import { act, bridge, call } from '../api'
+import { bridge, call } from '../api'
 import { useStore } from '../store'
 import { Icon } from './Icon'
 import { Dialog, Splitter, confirm, openMenu } from './ui'
@@ -10,35 +14,29 @@ import type { CheckLine } from '@shared/types'
 import * as cmd from '../commands'
 import { Inspector } from './Inspector'
 
-// ---------------------------------------------------------------- types from the main process (kept loose here)
+// ---------------------------------------------------------------- types from the main process
 
-export interface Progress { siteId: number; publishId: string; step: string; done?: number; total?: number; text: string; finished?: boolean; error?: string; reportUrl?: string }
-interface Warning { kind: string; text: string; photos: number[]; pairs?: [number, number | null, string][] }
-interface Preview {
-  siteId: number
-  publishId: string
-  previousPublishId: string | null
-  ledger: { read: boolean; message: string; latest: string | null; publishedAt: string | null }
-  waiting: string[]
-  summary: string
-  counts: Record<string, number>
-  lists: {
-    newPhotos: number[]
-    changedPhotos: number[]
-    removed: { id: string; kind: 'photo' | 'series'; title: string; rowId: number | null }[]
-    newSeries: string[]
-    changedSeries: string[]
-    blocked: { photoId: number; label: string; reason: string }[]
-    blockedSeries: { seriesId: number; publicId: string; title: string; reason: string; storyId?: number }[]
-    warnings: Warning[]
-  }
-  audit: { passed: boolean; problems: string[] }
-  canPublish: boolean
-  stops: string[]
-  jobs: Job[]
-  general: string[]
+export interface Progress { siteId: number; publishId: string; step: string; done?: number; total?: number; text: string; finished?: boolean; error?: string; reportUrl?: string; code?: string; result?: string; jobNo?: number }
+type Target = cmd.PublishTarget
+interface Check { code: string; level: 'block' | 'warn' | 'held'; text: string; target?: Target }
+interface Order {
+  id: number; siteId: number; kind: 'story' | 'feature' | 'collection' | 'photo' | 'album'; action: 'publish' | 'update' | 'remove'; itemKey: string
+  seriesId: number | null; partId: number | null; photoId: number | null; nodeId: number | null; label: string; source: string
+  changes: string[]; affects: string[]; photos: number; status: 'ready' | 'warn' | 'blocked' | 'review' | 'cancelled' | 'sent'; checks: Check[]
+  urgent: boolean; created: string; updated: string; jobId: number | null; result: string; resultCode: string; jobNo: number | null; publishId: string | null
 }
-interface HistoryRow { id: number; publishId: string; createdAt: string; state: string; counts: Record<string, number>; note: string; reportUrl: string | null; error: string | null; rollbackOf: string | null; folder: string | null; commit: string | null }
+interface Preview {
+  siteId: number; publishId: string; jobNo: number
+  ledger: { read: boolean; message: string; latest: string | null; publishedAt: string | null }
+  waiting: string[]; summary: string; counts: Record<string, number>
+  audit: { passed: boolean; problems: string[] }
+  canPublish: boolean; stops: { code: string; text: string }[]; orders: Order[]; relaxed: string[]
+}
+interface HistoryRow {
+  id: number; publishId: string; jobNo: number | null; createdAt: string; state: string; result: string | null; resultCode: string | null; resultLabel: string
+  counts: Record<string, number>; note: string; reportUrl: string | null; buildUrl: string | null; error: string | null; rollbackOf: string | null; folder: string | null; commit: string | null; hasLog: boolean; orders: number
+}
+interface WebStatus { state: 'ok' | 'failed' | 'building' | 'unknown'; text: string; url: string | null; commit: string | null }
 export interface DeliveryReport {
   folder: string
   ok: boolean
@@ -60,44 +58,445 @@ export function listenPublish(): void {
     const s = usePublishRun.getState()
     usePublishRun.setState({ run: e, log: [...s.log.slice(-200), e] })
   })
+  bridge.on('orders', (p) => {
+    const e = p as { siteId: number; ready: number; blocked: number; review: number; urgent: number }
+    useQueueCounts.setState((s) => ({ bySite: { ...s.bySite, [e.siteId]: e } }))
+    usePub.getState().quiet()
+  })
 }
 
-const STEPS: [string, string][] = [
-  ['checking', 'Checking'],
-  ['images', 'Making images'],
-  ['uploading', 'Uploading images'],
-  ['sending', 'Sending to GitHub'],
-  ['processing', 'Site processing'],
-  ['live', 'Live']
-]
+/** Ready orders per site (the Publish tab and the status bar show them). */
+export const useQueueCounts = create<{ bySite: Record<number, { ready: number; blocked: number; review: number; urgent: number }> }>(() => ({ bySite: {} }))
+
+const STAGE: Record<string, string> = { checking: 'Checking', images: 'Making images', uploading: 'Uploading', sending: 'Sending', processing: 'Site receiving', building: 'Website building', live: 'Live', waiting: 'Sent', failed: 'Stopped', saved: 'Saved' }
+
+// ---------------------------------------------------------------- the module's state
+
+type PubItem = { kind: 'order'; id: number } | { kind: 'job'; id: number }
+const usePub = create<{
+  siteId: number | null; tab: 'queue' | 'jobs'; item: PubItem | null
+  pv: Preview | null; orders: Order[]; hist: HistoryRow[]; busy: boolean; err: string | null
+  reload: () => void; quiet: () => void
+}>(() => ({ siteId: null, tab: 'queue', item: null, pv: null, orders: [], hist: [], busy: false, err: null, reload: () => {}, quiet: () => {} }))
+
+const pick = (item: PubItem): void => { usePub.setState({ item }); useStore.getState().openInspector('publishItem') }
+
+const ACTION: Record<Order['action'], string> = { publish: 'Publish', update: 'Update', remove: 'Remove' }
+const KIND: Record<Order['kind'], string> = { story: 'Story', feature: 'Feature Story', collection: 'Collection', photo: 'Photo', album: 'Album' }
+const SOURCE: Record<string, string> = { story: 'Story tab', collection: 'Collection tab', editorial: 'Editorial', library: 'Library', hierarchies: 'Hierarchies', auto: 'Edit to live content' }
+const STATUS: Record<string, { text: string; cls: string }> = {
+  ready: { text: 'Ready', cls: 'live' },
+  warn: { text: 'Ready with warnings', cls: 'notes' },
+  blocked: { text: 'Blocked', cls: 'failed' },
+  review: { text: 'Needs review', cls: 'waiting' },
+  sent: { text: 'Sent', cls: 'live' },
+  cancelled: { text: 'Cancelled', cls: '' }
+}
+const RESULT_CLS: Record<string, string> = { live: 'live', received: 'waiting', build_failed: 'failed', refused: 'failed', failed: 'failed', waiting: 'waiting', saved: 'live', running: 'waiting' }
+const jno = (n: number | null): string => (n ? `J-${String(n).padStart(4, '0')}` : '—')
+const when = (iso: string): string => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** What to do next, after a job (shown first in its Details). */
+function nextStep(h: HistoryRow): string {
+  switch (h.result) {
+    case 'live': return 'Nothing to do: the site shows this job.'
+    case 'received': return 'The site has it, but Facets could not confirm the website build. Press Check again below; if it keeps saying this, give the GitHub key read access to Checks (Settings › Sites › Test connection explains how).'
+    case 'build_failed': return 'Open the build page to see why; the live site still shows the previous version. Fix it (or ask for the site to be fixed) and publish again: the next job sends everything that is on the site.'
+    case 'refused': return "Read the site's receiving report; the orders are back in the queue. Fix what it says and publish again."
+    case 'failed': return 'Nothing was sent; the orders are back in the queue with the reason. Fix it and publish again.'
+    case 'waiting': return 'The site has no receiving job yet, so the delivery waits in its incoming folder.'
+    case 'saved': return 'Push the folder with GitHub Desktop into the site\'s incoming folder.'
+    default: return h.rollbackOf ? 'The site is rolling back; Facets reads its version again before the next job.' : 'Still running, or not finished when Facets last looked. Check again later.'
+  }
+}
 
 // ---------------------------------------------------------------- the module
 
-/** 0.10.4: what the Publish Inspector shows: a job or a past publish (with its log and the website build). */
-type PubItem = { kind: 'job'; id: number } | { kind: 'publish'; publishId: string }
-const usePub = create<{ item: PubItem | null; hist: HistoryRow[]; jobs: Job[]; siteId: number | null; reload: () => void }>(() => ({ item: null, hist: [], jobs: [], siteId: null, reload: () => {} }))
-interface WebStatus { state: 'ok' | 'failed' | 'building' | 'unknown'; text: string; url: string | null; commit: string | null }
+export function PublishWorkspace() {
+  const sites = useStore((s) => s.sites).filter((x) => !x.retired)
+  const ui = useStore((s) => s.ui)
+  const setUi = useStore((s) => s.setUi)
+  const focus = useStore((s) => s.publishFocus)
+  const [cur, setCur] = useState<number | null>(focus?.siteId ?? sites[0]?.id ?? null)
+  useEffect(() => { if (focus) { setCur(focus.siteId); usePub.setState({ tab: 'jobs' }) } }, [focus])
+  const site = sites.find((x) => x.id === cur) ?? sites[0] ?? null
+  useEffect(() => listenPublish(), [])
 
-/** A publish's log, loaded when shown; selectable, with Copy. */
-function LogBox({ siteId, publishId, tall }: { siteId: number; publishId: string; tall?: boolean }) {
-  const [text, setText] = useState<string | null>(null)
-  const run = usePublishRun((s) => s.run)
-  useEffect(() => { void call<string>('publishLog', siteId, publishId).then(setText).catch(() => setText('')) }, [siteId, publishId, run?.finished, run?.step])
-  if (text === null) return <div className="muted">Reading the log…</div>
-  if (!text) return <div className="muted" style={{ fontSize: 12 }}>No log for {publishId} (logs are written from Facets 0.10.4 on).</div>
+  if (!sites.length)
+    return (
+      <div className="main"><div className="grow pub-empty">
+        <Icon name="globe" size={38} />
+        <h2>No website yet</h2>
+        <p>Add your site once in Settings › Sites (address, GitHub repository, image store and keys). Then tick Collections and Stories for it; what you tick becomes orders in its queue here.</p>
+        <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
+          <button className="btn primary" onClick={() => cmd.openSites()}>Add a website…</button>
+          <button className="btn" onClick={() => useStore.getState().openDialog('siteGuide')}>How to set up a website</button>
+        </div>
+      </div></div>
+    )
+
   return (
-    <div className="col" style={{ gap: 4 }}>
-      <div className="row" style={{ gap: 12 }}>
-        <span className="muted" style={{ fontSize: 11.5 }}>Log of {publishId}</span><span className="grow" />
-        <button className="linkbtn" onClick={() => { void navigator.clipboard.writeText(text); useStore.getState().toast('Log copied') }}>Copy</button>
-        <button className="linkbtn" onClick={() => void call('openPublishLogs', siteId)}>Open the logs folder</button>
+    <div className="main series-mod pub-mod">
+      <div className="panel sm-list" style={{ width: Math.min(ui.seriesListW, 280) }}>
+        {site && <Left key={site.id} siteId={site.id} sites={sites.map((x) => ({ id: x.id, name: x.name }))} onSite={setCur} />}
       </div>
-      <pre className={'logbox' + (tall ? ' tall' : '')}>{text}</pre>
+      <Splitter side="l" onDrag={(dx) => setUi({ seriesListW: Math.max(220, Math.min(420, useStore.getState().ui.seriesListW + dx)) })} />
+      {site && <Middle key={site.id} siteId={site.id} />}
+      <Splitter side="l" onDrag={(dx) => setUi({ inspWidth: Math.max(290, Math.min(700, useStore.getState().ui.inspWidth - dx)) })} />
+      <div className="panel insp" style={{ width: Math.min(ui.inspWidth, 560) }}><Inspector custom={{ publishItem: <Details /> }} /></div>
     </div>
   )
 }
 
-/** The website build of a publish (Cloudflare Pages, read on demand). */
+/** Left: the site (only when there are several), the Queue and Jobs tabs with their counts, and the tools. */
+function Left({ siteId, sites, onSite }: { siteId: number; sites: { id: number; name: string }[]; onSite: (id: number) => void }) {
+  const tab = usePub((s) => s.tab)
+  const orders = usePub((s) => s.orders)
+  const hist = usePub((s) => s.hist)
+  const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
+  const n = (st: string): number => orders.filter((o) => o.status === st).length
+  const last = hist.find((h) => !h.rollbackOf)
+  return (
+    <>
+      <div className="sm-bar"><b style={{ fontSize: 13 }}>{sites.length > 1 ? 'Websites' : site.name}</b><span className="grow" />
+        {site.config.url && <button className="btn small" title="Open the site" onClick={() => void call('openUrl', site.config.url)}><Icon name="globe" size={13} /></button>}
+        <button className="btn small" onClick={() => cmd.openSites()}><Icon name="settings" size={13} />Settings…</button></div>
+      <div className="sm-scroll">
+        {sites.length > 1 && (
+          <div className="pub-sitepick">
+            {sites.map((x) => <button key={x.id} className={x.id === siteId ? 'on' : ''} onClick={() => onSite(x.id)}><Icon name="globe" size={13} />{x.name}</button>)}
+          </div>
+        )}
+        <button className={'pub-ltab' + (tab === 'queue' ? ' on' : '')} onClick={() => usePub.setState({ tab: 'queue', item: null })}>
+          <b>Queue</b>
+          <span className="pub-counts">
+            <span className="c live">{n('ready')} Ready</span>
+            {n('warn') > 0 && <span className="c notes">{n('warn')} with warnings</span>}
+            {n('blocked') > 0 && <span className="c failed">{n('blocked')} Blocked</span>}
+            {n('review') > 0 && <span className="c waiting">{n('review')} Needs review</span>}
+            {orders.some((o) => o.urgent) && <span className="c failed">Urgent</span>}
+          </span>
+        </button>
+        <button className={'pub-ltab' + (tab === 'jobs' ? ' on' : '')} onClick={() => usePub.setState({ tab: 'jobs', item: null })}>
+          <b>Jobs</b>
+          <span className="pub-counts">{last ? <span className={'c ' + (RESULT_CLS[last.result ?? ''] ?? '')}>{jno(last.jobNo)} · {last.resultLabel}</span> : <span className="c">None yet</span>}</span>
+        </button>
+        <div className="pub-tools">
+          <button className="linkbtn" onClick={() => void runCheck()}><Icon name="check" size={13} /> Check a delivery…</button>
+          <button className="linkbtn" onClick={() => useStore.getState().openDialog('errorCodes')}><Icon name="info" size={13} /> Error codes</button>
+          <button className="linkbtn" onClick={() => useStore.getState().openDialog('siteGuide')}><Icon name="info" size={13} /> Setting up a website</button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+/** Middle: the queue or the jobs; loads and keeps the module's state. */
+function Middle({ siteId }: { siteId: number }) {
+  const tab = usePub((s) => s.tab)
+  const run = usePublishRun((s) => s.run)
+  const mine = run && run.siteId === siteId ? run : null
+
+  const load = useCallback(async () => {
+    usePub.setState({ busy: true, err: null })
+    try {
+      const hist = await call<HistoryRow[]>('refreshPublishes', siteId)
+      const pv = await call<Preview>('previewPublish', siteId)
+      usePub.setState({ pv, orders: pv.orders, hist })
+    } catch (e) {
+      usePub.setState({ err: (e as Error).message })
+      try { usePub.setState({ orders: await call<Order[]>('publishQueue', siteId), hist: await call<HistoryRow[]>('publishHistory', siteId) }) } catch { /* shown above */ }
+    }
+    usePub.setState({ busy: false })
+  }, [siteId])
+  /** After edits elsewhere: the queue again, without reading the site. */
+  const quiet = useCallback(async () => {
+    if (usePublishRun.getState().run?.finished === false) return
+    try { usePub.setState({ orders: await call<Order[]>('publishQueue', siteId) }) } catch { /* ignore */ }
+  }, [siteId])
+  useEffect(() => { usePub.setState({ siteId, item: null, reload: () => void load(), quiet: () => void quiet() }); void load() }, [siteId, load, quiet])
+  useEffect(() => { if (mine?.finished) void load() }, [mine?.finished, load])
+
+  return tab === 'queue' ? <QueueView siteId={siteId} /> : <JobsView siteId={siteId} />
+}
+
+function RunLine({ p }: { p: Progress }) {
+  const failed = p.step === 'failed'
+  return (
+    <div className={'pub-runline' + (failed ? ' failed' : p.finished ? ' done' : '')}>
+      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        {!p.finished && <span className="spin" />}
+        <b>{p.finished ? (p.result ? RESULT_TEXT[p.result] ?? STAGE[p.step] : STAGE[p.step]) : STAGE[p.step] ?? p.step}</b>
+        {p.jobNo ? <span className="muted mono">{jno(p.jobNo)} · {p.publishId}</span> : null}
+        {p.code && <span className="chip mono">{p.code}</span>}
+      </div>
+      {p.total && !p.finished ? <div className="bar"><i style={{ width: `${(100 * (p.done ?? 0)) / p.total}%` }} /></div> : null}
+      <div className="sel" style={{ fontSize: 12.5 }}>{p.text}{p.reportUrl && <> · <button className="linkbtn" onClick={() => void call('openUrl', p.reportUrl)}>Site's report</button></>}</div>
+    </div>
+  )
+}
+const RESULT_TEXT: Record<string, string> = { live: 'Live', received: 'Received, website build not confirmed', build_failed: 'Website build failed', refused: 'Refused by the site', failed: 'Failed (nothing sent)', waiting: 'Sent, waiting for the site', saved: 'Saved to folder' }
+
+function QueueView({ siteId }: { siteId: number }) {
+  const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
+  const { pv, orders, busy, err, item } = usePub()
+  const [note, setNote] = useState('')
+  const run = usePublishRun((s) => s.run)
+  const mine = run && run.siteId === siteId ? run : null
+  const running = !!mine && !mine.finished
+  const ready = orders.filter((o) => o.status === 'ready' || o.status === 'warn')
+  const sorted = useMemo(() => {
+    const rank: Record<string, number> = { blocked: 2, review: 1, warn: 0, ready: 0 }
+    return [...orders].sort((a, b) => Number(b.urgent) - Number(a.urgent) || (rank[a.status] ?? 0) - (rank[b.status] ?? 0) || a.id - b.id)
+  }, [orders])
+  const stops = pv?.stops ?? []
+
+  const publish = async (): Promise<void> => {
+    const removing = ready.filter((o) => o.action === 'remove')
+    if (removing.length && site.config.askBeforeRemoving) {
+      if (!(await confirm(`This job removes ${removing.length} item${removing.length > 1 ? 's' : ''} from ${site.name}`, removing.slice(0, 8).map((o) => o.label).join(', ') + (removing.length > 8 ? '…' : '') + '. They get a redirect to their Collection or Album.', `Publish ${ready.length} order${ready.length === 1 ? '' : 's'}`))) return
+    }
+    usePublishRun.setState({ run: { siteId, publishId: pv?.publishId ?? 'P-…', jobNo: pv?.jobNo, step: 'checking', text: 'Starting…' } })
+    await call('publishSite', siteId, note)
+    setNote('')
+  }
+  const saveFolder = async (): Promise<void> => {
+    try {
+      const r = await call<{ message: string } | null>('saveDeliveryToFolder', siteId, note)
+      if (r) useStore.getState().toast(r.message)
+    } catch (e) { useStore.getState().toast((e as Error).message, 'error') }
+    usePub.getState().reload()
+  }
+
+  return (
+    <div className="panel sm-editor pub-mid">
+      <div className="sm-bar">
+        <Icon name="send" size={16} />
+        <b style={{ fontSize: 14 }}>Queue for {site.name}</b>
+        {pv && <span className="muted mono" style={{ fontSize: 12 }}>next: {jno(pv.jobNo)} · {pv.publishId}</span>}
+        <span className="grow" />
+        <button className="btn small" disabled={busy || running} onClick={() => usePub.getState().reload()}><Icon name="reset" size={13} />{busy ? 'Checking…' : 'Check again'}</button>
+      </div>
+      <div className="sm-scroll pad">
+        {err && <div className="pub-stop"><Icon name="x" size={14} />{err}</div>}
+        {stops.map((s, i) => <div key={i} className="pub-stop"><Icon name="x" size={14} /><span className="sel"><span className="mono">{s.code}</span> {s.text}</span></div>)}
+        {mine && <RunLine p={mine} />}
+        {pv?.relaxed.length ? <div className="muted sel" style={{ fontSize: 12, margin: '2px 0 6px' }}>Rules changed for this site: {pv.relaxed.join(', ')} (noted in every job).</div> : null}
+        <table className="pub-orders">
+          <thead><tr><th>Action</th><th>Title</th><th>From</th><th>Status</th><th className="num">Photos</th><th /></tr></thead>
+          <tbody>
+            {sorted.map((o) => {
+              const st = STATUS[o.status] ?? { text: o.status, cls: '' }
+              const on = item?.kind === 'order' && item.id === o.id
+              return (
+                <tr key={o.id} className={(on ? 'on ' : '') + (o.urgent ? 'urgent' : '')} onClick={() => pick({ kind: 'order', id: o.id })}
+                  onContextMenu={(e) => openMenu(e, [
+                    { head: o.label },
+                    ...(o.status === 'review' ? [{ label: 'Mark ready', icon: 'check', onClick: () => void markReady(siteId, o.id) }] : []),
+                    ...(goToOf(o) ? [{ label: 'Go to it', icon: 'right', onClick: () => cmd.goTo(goToOf(o)!) }] : []),
+                    { sep: true },
+                    { label: 'Cancel order', icon: 'x', onClick: () => void cancel(siteId, o) }
+                  ])}>
+                  <td><span className={'act ' + o.action}>{ACTION[o.action]}</span>{o.urgent && <span className="act urgent">Urgent</span>}</td>
+                  <td className="ttl"><span className="muted">{KIND[o.kind]}</span> {o.label}{o.result && <div className="bad" style={{ fontSize: 11.5 }}>{o.resultCode && <span className="mono">{o.resultCode} </span>}{o.result}</div>}</td>
+                  <td className="muted">{SOURCE[o.source] ?? o.source}</td>
+                  <td><span className={'chip ' + st.cls}>{st.text}</span>{o.checks.length > 0 && <span className="muted" style={{ fontSize: 11 }}> {o.checks.length}</span>}</td>
+                  <td className="num muted">{o.photos || ''}</td>
+                  <td>{o.urgent && o.action === 'remove' && <button className="btn small danger" disabled={running} onClick={(e) => { e.stopPropagation(); void withdraw(siteId, o) }}>Withdraw now</button>}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {!orders.length && !busy && <div className="muted" style={{ padding: '14px 4px', fontSize: 12.5 }}>Nothing waiting. Tick "Publish this Story" on a Story, tick a Collection for {site.name}, or edit anything that is live: it appears here as an order.</div>}
+        {pv && ready.length > 0 && <div className="pub-summary">{pv.summary}</div>}
+      </div>
+      <div className="pub-foot">
+        <input className="field" value={note} placeholder="Note for this job (optional), e.g. Mot Mot, first version" onChange={(e) => setNote(e.target.value)} />
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <button className="btn primary big" disabled={!ready.length || running || busy || stops.length > 0} onClick={() => void publish()}><Icon name="send" size={14} />{ready.length ? `Publish ${ready.length} order${ready.length === 1 ? '' : 's'} to ${site.name}` : `Nothing Ready for ${site.name}`}</button>
+          <button className="btn" disabled={!ready.length || running || busy || !(pv?.audit.passed ?? true)} onClick={() => void saveFolder()}>Save to folder…</button>
+          {running && <button className="btn ghost" onClick={() => void call('stopPublish')}>Stop</button>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+async function cancel(siteId: number, o: Order): Promise<void> {
+  try { usePub.setState({ orders: await call<Order[]>('cancelPublishOrder', siteId, o.id), item: null }); useStore.getState().toast(`Order cancelled: ${o.label}. It comes back if the item changes again.`) } catch (e) { useStore.getState().toast((e as Error).message, 'error') }
+}
+async function markReady(siteId: number, id: number): Promise<void> {
+  try { usePub.setState({ orders: await call<Order[]>('markOrderReady', siteId, id) }) } catch (e) { useStore.getState().toast((e as Error).message, 'error') }
+}
+async function withdraw(siteId: number, o: Order): Promise<void> {
+  if (!(await confirm(`Withdraw ${o.label} now?`, "Its images are deleted from the image store at once, then a job with only this order removes it from the site's pages. A rollback to an earlier publish would show a broken image.", 'Withdraw now', true))) return
+  usePublishRun.setState({ run: { siteId, publishId: 'P-…', step: 'checking', text: 'Withdrawing…' } })
+  await call('withdrawNow', siteId, o.id)
+}
+function goToOf(o: Order): Target | null {
+  if (o.kind === 'story' || o.kind === 'feature') return o.seriesId !== null && o.partId !== null ? { kind: 'story', seriesId: o.seriesId, partId: o.partId } : null
+  if (o.kind === 'collection') return o.seriesId !== null ? { kind: 'collection', seriesId: o.seriesId } : null
+  if (o.kind === 'photo') return o.photoId !== null ? { kind: 'photo', photoId: o.photoId } : null
+  if (o.kind === 'album') return o.nodeId !== null ? { kind: 'album', nodeId: o.nodeId } : null
+  return null
+}
+
+function JobsView({ siteId }: { siteId: number }) {
+  const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
+  const { hist, item, busy } = usePub()
+  const focus = useStore((s) => s.publishFocus)
+  useEffect(() => {
+    if (!focus || focus.siteId !== siteId) return
+    const h = hist.find((x) => x.publishId === focus.publishId)
+    if (h) { pick({ kind: 'job', id: h.id }); useStore.getState().set({ publishFocus: null }) }
+  }, [focus, hist, siteId])
+  return (
+    <div className="panel sm-editor pub-mid">
+      <div className="sm-bar">
+        <Icon name="history" size={16} />
+        <b style={{ fontSize: 14 }}>Jobs for {site.name}</b>
+        <span className="grow" />
+        <button className="btn small" disabled={busy} onClick={() => usePub.getState().reload()}><Icon name="reset" size={13} />{busy ? 'Checking…' : 'Check again'}</button>
+      </div>
+      <div className="sm-scroll pad">
+        <table className="pub-orders jobs">
+          <thead><tr><th>Job</th><th>Date</th><th>Result</th><th className="num">Orders</th><th className="num">Photos affected</th><th className="num">Images uploaded</th></tr></thead>
+          <tbody>
+            {hist.map((h) => (
+              <tr key={h.id} className={item?.kind === 'job' && item.id === h.id ? 'on' : ''} onClick={() => pick({ kind: 'job', id: h.id })}
+                onContextMenu={(e) => openMenu(e, [
+                  { head: `${jno(h.jobNo)} · ${h.publishId}` },
+                  ...(h.folder ? [{ label: 'Check this delivery', icon: 'check', onClick: () => void runCheck(h.folder!) }, { label: 'Open its folder', icon: 'folder', onClick: () => void call('openFolder', h.folder) }] : []),
+                  ...(h.reportUrl ? [{ label: "Site's receiving report", icon: 'globe', onClick: () => void call('openUrl', h.reportUrl) }] : []),
+                  ...(h.state === 'live' && !h.rollbackOf ? [{ sep: true } as const, { label: `Roll the site back to ${h.publishId}…`, icon: 'reset', onClick: () => void rollback(siteId, site.name, h.publishId) }] : [])
+                ])}>
+                <td className="mono">{h.rollbackOf ? `Rollback to ${h.rollbackOf}` : <>{jno(h.jobNo)} <span className="muted">· {h.publishId}</span></>}</td>
+                <td className="muted">{when(h.createdAt)}</td>
+                <td><span className={'chip ' + (RESULT_CLS[h.result ?? ''] ?? '')}>{h.resultLabel}</span>{h.resultCode && <span className="muted mono" style={{ fontSize: 11 }}> {h.resultCode}</span>}</td>
+                <td className="num">{h.rollbackOf ? '' : h.orders || (h.jobNo ? 0 : '—')}</td>
+                <td className="num">{h.rollbackOf ? '' : h.counts.photosAffected ?? ((h.counts.added ?? 0) + (h.counts.changed ?? 0) + (h.counts.removed ?? 0))}</td>
+                <td className="num">{h.rollbackOf ? '' : h.counts.imagesSent ?? 0}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!hist.length && <div className="muted" style={{ padding: 14, fontSize: 12.5 }}>No jobs yet. Each press of Publish makes one numbered job here, with its result and its log.</div>}
+      </div>
+    </div>
+  )
+}
+
+async function rollback(siteId: number, name: string, to: string): Promise<void> {
+  let undoes: string[] = []
+  try { undoes = (await call<{ undoes: string[] }>('rollbackPreview', siteId, to)).undoes } catch { /* shown below */ }
+  if (!undoes.length) { useStore.getState().toast(`${to} is already the site's latest publish.`); return }
+  if (!(await confirm(`Roll ${name} back to ${to}?`, `This undoes ${undoes.join(', ')} on the site. The site makes a new publish that restores its content exactly as it was at ${to}; images stay in the store. Facets reads the site's version again before the next job, so what was undone shows as orders again.`, 'Roll back'))) return
+  try { useStore.getState().toast(await call<string>('rollbackSite', siteId, to)) } catch (e) { useStore.getState().toast((e as Error).message, 'error') }
+  usePub.getState().reload()
+}
+
+// ---------------------------------------------------------------- Details (Inspector)
+
+function Details() {
+  const { item, orders, hist, siteId } = usePub()
+  if (!item || siteId === null) return <div className="muted sel" style={{ fontSize: 12.5 }}>Click an order in the queue, or a job in Jobs, to see its details here: what it changes, its checks (each with an error code and Go to), and for a job its result, each order, and its full log.</div>
+  if (item.kind === 'order') {
+    const o = orders.find((x) => x.id === item.id)
+    return o ? <OrderDetails siteId={siteId} o={o} /> : <div className="muted">That order is no longer in the queue.</div>
+  }
+  const h = hist.find((x) => x.id === item.id)
+  return h ? <JobDetails key={h.id} siteId={siteId} h={h} latestLive={hist.find((x) => x.state === 'live' && !x.rollbackOf)?.id === h.id} /> : <div className="muted">That job is not in the list.</div>
+}
+
+function OrderDetails({ siteId, o }: { siteId: number; o: Order }) {
+  const st = STATUS[o.status] ?? { text: o.status, cls: '' }
+  const g = goToOf(o)
+  const lv = { block: 'Blocks', warn: 'Warning', held: 'Held' }
+  return (
+    <div className="col sel" style={{ gap: 10 }}>
+      <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span className={'act ' + o.action}>{ACTION[o.action]}</span>{o.urgent && <span className="act urgent">Urgent</span>}
+        <span className={'chip ' + st.cls}>{st.text}</span>
+        <span className="muted" style={{ fontSize: 11.5 }}>{KIND[o.kind]} · from {SOURCE[o.source] ?? o.source} · #{o.id}</span>
+      </div>
+      <b style={{ fontSize: 14 }}>{o.label}</b>
+      {o.result && <div className="bad" style={{ fontSize: 12.5 }}>{o.resultCode && <span className="mono">{o.resultCode} </span>}{o.result}</div>}
+      <div className="col" style={{ gap: 3 }}>
+        <div className="label">What it changes</div>
+        {o.changes.map((c, i) => <div key={i} style={{ fontSize: 12.5 }}>• {c}</div>)}
+      </div>
+      {o.affects.length > 0 && (
+        <div className="col" style={{ gap: 3 }}>
+          <div className="label">Pages it affects</div>
+          {o.affects.slice(0, 12).map((c, i) => <div key={i} className="muted" style={{ fontSize: 12 }}>{c}</div>)}
+          {o.affects.length > 12 && <div className="muted" style={{ fontSize: 12 }}>and {o.affects.length - 12} more</div>}
+        </div>
+      )}
+      <div className="col" style={{ gap: 4 }}>
+        <div className="label">Checks {o.checks.length ? `(${o.checks.length})` : ''}</div>
+        {!o.checks.length && <div className="muted" style={{ fontSize: 12.5 }}>Nothing to note: it goes as it is.</div>}
+        {o.checks.map((c, i) => (
+          <div key={i} className={'pub-check ' + c.level}>
+            <span className="mono">{c.code}</span>
+            <span className="grow"><span className="lv">{lv[c.level]}</span> {c.text}</span>
+            {c.target && <button className="linkbtn" onClick={() => cmd.goTo(c.target!)}>Go to</button>}
+          </div>
+        ))}
+      </div>
+      <div className="row" style={{ gap: 12, flexWrap: 'wrap', marginTop: 4 }}>
+        {o.status === 'review' && <button className="btn small primary" onClick={() => void markReady(siteId, o.id)}>Mark ready</button>}
+        {o.urgent && o.action === 'remove' && <button className="btn small danger" onClick={() => void withdraw(siteId, o)}>Withdraw now</button>}
+        {g && <button className="linkbtn" onClick={() => cmd.goTo(g)}>Open it</button>}
+        <button className="linkbtn" onClick={() => void cancel(siteId, o)}>Cancel order</button>
+      </div>
+      <div className="muted" style={{ fontSize: 11.5 }}>Queued {new Date(o.created).toLocaleString()}{o.updated !== o.created ? ` · worked out again ${new Date(o.updated).toLocaleString()}` : ''}. A cancelled order comes back only if its item changes again.</div>
+    </div>
+  )
+}
+
+function JobDetails({ siteId, h, latestLive }: { siteId: number; h: HistoryRow; latestLive: boolean }) {
+  const [orders, setOrders] = useState<Order[] | null>(null)
+  const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
+  useEffect(() => { void call<Order[]>('jobOrders', siteId, h.id).then(setOrders).catch(() => setOrders([])) }, [siteId, h.id, h.result])
+  return (
+    <div className="col sel" style={{ gap: 10 }}>
+      <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <b className="mono">{h.rollbackOf ? `Rollback to ${h.rollbackOf}` : `${jno(h.jobNo)} · ${h.publishId}`}</b>
+        <span className={'chip ' + (RESULT_CLS[h.result ?? ''] ?? '')}>{h.resultLabel}</span>
+        {h.resultCode && <span className="chip mono">{h.resultCode}</span>}
+        <span className="grow" />
+        <span className="muted" style={{ fontSize: 11.5 }}>{new Date(h.createdAt).toLocaleString()}</span>
+      </div>
+      <div style={{ fontSize: 12.5 }}>{nextStep(h)}</div>
+      {h.error && <div className="bad" style={{ fontSize: 12.5 }}>{h.error}</div>}
+      {h.note && <div style={{ fontSize: 12.5 }}>Note: {h.note}</div>}
+      {!h.rollbackOf && <div className="muted" style={{ fontSize: 12 }}>{h.orders} order{h.orders === 1 ? '' : 's'} · {h.counts.photosAffected ?? 0} photos affected · {h.counts.imagesSent ?? 0} images uploaded · the site now has {h.counts.photos ?? 0} photos in {h.counts.series ?? 0} Collection{h.counts.series === 1 ? "" : "s"}</div>}
+      {orders && orders.length > 0 && (
+        <div className="col" style={{ gap: 4 }}>
+          <div className="label">Orders in this job</div>
+          {orders.map((o) => (
+            <div key={o.id} className="pub-jorder">
+              <div><span className={'act ' + o.action}>{ACTION[o.action]}</span> <span className="muted">{KIND[o.kind]}</span> {o.label}</div>
+              {o.result && <div className="muted" style={{ fontSize: 11.5 }}>{o.result}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+        {h.reportUrl && <button className="linkbtn" onClick={() => void call('openUrl', h.reportUrl)}>Site's receiving report</button>}
+        {h.buildUrl && <button className="linkbtn" onClick={() => void call('openUrl', h.buildUrl)}>Build page</button>}
+        {h.folder && <button className="linkbtn" onClick={() => void call('openFolder', h.folder)}>Delivery folder</button>}
+        {h.folder && <button className="linkbtn" onClick={() => void runCheck(h.folder!)}>Check this delivery</button>}
+        {h.state === 'live' && !h.rollbackOf && !latestLive && <button className="linkbtn" onClick={() => void rollback(siteId, site.name, h.publishId)}>Roll the site back to here</button>}
+      </div>
+      {(h.state === 'live' || h.state === 'processing') && !h.rollbackOf && <WebBuild siteId={siteId} publishId={h.publishId} />}
+      {!h.rollbackOf && <LogBox siteId={siteId} publishId={h.publishId} />}
+    </div>
+  )
+}
+
+/** The website build of a job (Cloudflare Pages, read on demand): Check again. */
 function WebBuild({ siteId, publishId }: { siteId: number; publishId: string }) {
   const [w, setW] = useState<WebStatus | null>(null)
   const [busy, setBusy] = useState(false)
@@ -105,10 +504,9 @@ function WebBuild({ siteId, publishId }: { siteId: number; publishId: string }) 
     setBusy(true)
     try { setW(await call<WebStatus>('publishWebStatus', siteId, publishId)) } catch (e) { setW({ state: 'unknown', text: (e as Error).message, url: null, commit: null }) }
     setBusy(false)
-    usePub.getState().reload()
+    try { usePub.setState({ hist: await call<HistoryRow[]>('publishHistory', siteId) }) } catch { /* ignore */ }
   }, [siteId, publishId])
-  useEffect(() => { void check() }, [check])
-  const label = { ok: 'Built', failed: 'Build failed', building: 'Building', unknown: 'Not known' }
+  const label = { ok: 'Built', failed: 'Build failed', building: 'Building', unknown: 'Not confirmed' }
   return (
     <div className="col" style={{ gap: 4 }}>
       <div className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -123,366 +521,42 @@ function WebBuild({ siteId, publishId }: { siteId: number; publishId: string }) 
   )
 }
 
-/** The Publish Inspector: the job or publish picked, its log and the website build. */
-function PublishItem() {
-  const item = usePub((s) => s.item)
-  const jobs = usePub((s) => s.jobs)
-  const hist = usePub((s) => s.hist)
-  const siteId = usePub((s) => s.siteId)
-  if (!item || siteId === null) return <div className="muted sel">Click a job (middle) or a past publish (left) to see its details and its log here. Only three things hold an item back: the site cannot be reached, a photo is Private (or its file is missing), or a photo has no Photo ID. Everything else publishes and is noted in the job's log. Logs are files in the library's exports\sites\&lt;site&gt;\logs folder.</div>
-  const job = item.kind === 'job' ? jobs.find((j) => j.id === item.id) : undefined
-  const pid = item.kind === 'publish' ? item.publishId : job?.publishId ?? null
-  const h = pid ? hist.find((x) => x.publishId === pid) : undefined
-  const st = job ? jobStatus(job) : null
-  return (
-    <div className="col sel" style={{ gap: 10 }}>
-      {job && st && (
-        <>
-          <div className="row" style={{ gap: 8, alignItems: 'center' }}><span className={'chip ' + st.cls}>{st.text}</span><span className="muted">{KIND[job.kind]} · job #{job.id}</span></div>
-          <b>{job.label}</b>
-          <div className="muted" style={{ fontSize: 12 }}>Queued {new Date(job.created).toLocaleString()}{job.publishId ? ` · taken by ${job.publishId}` : ''}</div>
-          {st.why && <div className={st.cls === 'failed' ? 'bad' : ''}>{st.why}</div>}
-          {job.notes.length > 0 && <div className="col" style={{ gap: 3, fontSize: 12.5 }}><b style={{ fontSize: 12 }}>Notes</b>{job.notes.map((n, i) => <div key={i}>• {n}</div>)}</div>}
-          <div className="row" style={{ gap: 12 }}>
-            <button className="linkbtn" onClick={() => openItem(job)}>Open it</button>
-            {job.publishRow === null && <button className="linkbtn" onClick={() => void call('dropPublishJob', job.id).then(() => usePub.getState().reload())}>Take off the queue</button>}
-          </div>
-        </>
-      )}
-      {h && (
-        <>
-          <div className="row" style={{ gap: 8, alignItems: 'center', marginTop: job ? 6 : 0 }}><b className="mono">{h.publishId}</b><span className={'chip ' + h.state}>{stateLabel(h.state)}</span><span className="grow" /><span className="muted" style={{ fontSize: 11.5 }}>{new Date(h.createdAt).toLocaleString()}</span></div>
-          {h.note && <div>{h.note}</div>}
-          {!h.rollbackOf && <div className="muted" style={{ fontSize: 12 }}>{h.counts.added ?? 0} new, {h.counts.changed ?? 0} changed, {h.counts.removed ?? 0} removed · {h.counts.photos ?? 0} photos, {h.counts.series ?? 0} Collections</div>}
-          {h.error && <div className="bad">{h.error}</div>}
-          <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-            {h.reportUrl && <button className="linkbtn" onClick={() => void call('openUrl', h.reportUrl)}>Site's receiving report</button>}
-            {h.folder && <button className="linkbtn" onClick={() => void call('openFolder', h.folder)}>Delivery folder</button>}
-          </div>
-          {(h.state === 'live' || h.state === 'processing') && <WebBuild key={h.publishId} siteId={siteId} publishId={h.publishId} />}
-          <LogBox siteId={siteId} publishId={h.publishId} tall />
-        </>
-      )}
-    </div>
-  )
-}
-const openItem = (j: Job): void => { const st = useStore.getState(); st.set({ workspace: 'series', seriesTarget: j.seriesId, partFocus: j.partId }); st.openInspector('collection') }
-
-export function PublishWorkspace() {
-  const sites = useStore((s) => s.sites).filter((x) => !x.retired)
-  const ui = useStore((s) => s.ui)
-  const setUi = useStore((s) => s.setUi)
-  const focus = useStore((s) => s.publishFocus)
-  const [cur, setCur] = useState<number | null>(focus?.siteId ?? sites[0]?.id ?? null)
-  useEffect(() => { if (focus) setCur(focus.siteId) }, [focus])
-  const site = sites.find((x) => x.id === cur) ?? sites[0] ?? null
-  useEffect(() => listenPublish(), [])
-
-  if (!sites.length)
-    return (
-      <div className="main"><div className="grow pub-empty">
-        <Icon name="globe" size={38} />
-        <h2>No website yet</h2>
-        <p>Add your site once in Settings › Sites (address, GitHub repository, image store and keys). Then tick Collection and photos for it, and publish from here.</p>
-        <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
-          <button className="btn primary" onClick={() => cmd.openSites()}>Add a website…</button>
-          <button className="btn" onClick={() => useStore.getState().openDialog('siteGuide')}>How to set up a website</button>
-        </div>
-      </div></div>
-    )
-
-  return (
-    <div className="main series-mod pub-mod">
-      <div className="panel sm-list" style={{ width: Math.min(ui.seriesListW, 300) }}>
-        <div className="sm-bar"><b style={{ fontSize: 13 }}>Websites</b><span className="grow" /><button className="btn small" onClick={() => cmd.openSites()}><Icon name="settings" size={13} />Settings…</button></div>
-        <div className="sm-scroll">
-          {sites.map((x) => <SiteCard key={x.id} id={x.id} on={site?.id === x.id} onClick={() => setCur(x.id)} />)}
-          <div className="pub-tools">
-            <button className="linkbtn" onClick={() => void runCheck()}><Icon name="check" size={13} /> Check a delivery…</button>
-            <button className="linkbtn" onClick={() => useStore.getState().openDialog('siteGuide')}><Icon name="info" size={13} /> Setting up a website</button>
-          </div>
-          {site && <History siteId={site.id} />}
-        </div>
-      </div>
-      <Splitter side="l" onDrag={(dx) => setUi({ seriesListW: Math.max(220, Math.min(420, useStore.getState().ui.seriesListW + dx)) })} />
-      {site && <ThisPublish key={site.id} siteId={site.id} />}
-      <Splitter side="l" onDrag={(dx) => setUi({ inspWidth: Math.max(290, Math.min(700, useStore.getState().ui.inspWidth - dx)) })} />
-      <div className="panel insp" style={{ width: Math.min(ui.inspWidth, 520) }}><Inspector custom={{ publishItem: <PublishItem /> }} /></div>
-    </div>
-  )
-}
-
-function SiteCard({ id, on, onClick }: { id: number; on: boolean; onClick: () => void }) {
-  const site = useStore((s) => s.sites.find((x) => x.id === id))!
-  const [last, setLast] = useState<HistoryRow | null>(null)
+/** A job's log, loaded when shown; selectable, with Copy. */
+function LogBox({ siteId, publishId }: { siteId: number; publishId: string }) {
+  const [text, setText] = useState<string | null>(null)
   const run = usePublishRun((s) => s.run)
-  useEffect(() => { void call<HistoryRow[]>('publishHistory', id).then((h) => setLast(h.find((x) => !x.rollbackOf) ?? null)).catch(() => {}) }, [id, run?.finished])
-  const light = !site.keys.github ? 'off' : last?.state === 'live' ? 'ok' : last?.state === 'failed' ? 'bad' : last ? 'wait' : 'off'
+  useEffect(() => { void call<string>('publishLog', siteId, publishId).then(setText).catch(() => setText('')) }, [siteId, publishId, run?.finished, run?.step])
+  if (text === null) return <div className="muted">Reading the log…</div>
+  if (!text) return <div className="muted" style={{ fontSize: 12 }}>No log for {publishId} (logs are written from Facets 0.10.4 on).</div>
   return (
-    <button className={'pub-site' + (on ? ' on' : '')} onClick={onClick}>
-      <span className={'light ' + light} />
-      <span className="grow">
-        <b>{site.name}</b>
-        <span className="muted mono">{site.config.url.replace(/^https?:\/\//, '') || 'no address yet'}</span>
-        <span className="muted">{last ? `${last.publishId} · ${stateLabel(last.state)} · ${new Date(last.createdAt).toLocaleDateString()}` : 'Not published yet'}</span>
-      </span>
-    </button>
-  )
-}
-
-const stateLabel = (s: string): string =>
-  ({ live: 'Live', failed: 'Failed', waiting: 'Waiting in incoming/', processing: 'Sent, site processing', sending: 'Sending', uploading: 'Uploading', building: 'Building', by_hand: 'Saved to folder', rollback: 'Rolling back', rolled_back: 'Rolled back' } as Record<string, string>)[s] ?? s
-
-interface Job {
-  id: number; siteId: number; seriesId: number; partId: number | null; kind: 'story' | 'feature' | 'collection' | 'remove'; label: string; created: string
-  publishRow: number | null; publishId: string | null; publishState: string | null; publishedAt: string | null; error: string | null; notes: string[]; held: string; ready: string
-}
-
-/** 0.10.3: one plain status per job. */
-function jobStatus(j: Job): { text: string; cls: string; why: string } {
-  if (j.publishRow === null) {
-    if (j.ready) return { text: 'Held', cls: 'failed', why: j.ready }
-    if (j.held.startsWith('The last publish stopped')) return { text: 'Failed', cls: 'failed', why: `${j.held} It goes again at the next publish.` }
-    return { text: 'Waiting', cls: 'waiting', why: 'Goes at the next publish.' }
-  }
-  if (j.publishState === 'failed') return { text: 'Failed', cls: 'failed', why: `${j.error ?? 'The publish failed.'} It goes again at the next publish.` }
-  if (j.publishState === 'live' && j.error) return { text: 'Site build failed', cls: 'failed', why: j.error }
-  if (j.publishState === 'live' || j.publishState === 'by_hand') return j.notes.length ? { text: 'Published with notes', cls: 'notes', why: '' } : { text: 'Published', cls: 'live', why: '' }
-  return { text: stateLabel(j.publishState ?? ''), cls: 'waiting', why: '' }
-}
-const KIND: Record<Job['kind'], string> = { story: 'Story', feature: 'Feature', collection: 'Collection', remove: 'Remove from site' }
-
-function ThisPublish({ siteId }: { siteId: number }) {
-  const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
-  const [pv, setPv] = useState<Preview | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const [open, setOpen] = useState<Set<number>>(new Set())
-  const [more, setMore] = useState(false)
-  const [other, setOther] = useState(false)
-  const [note, setNote] = useState('')
-  const run = usePublishRun((s) => s.run)
-  const mine = run && run.siteId === siteId ? run : null
-  const running = !!mine && !mine.finished
-
-  const load = useCallback(async () => {
-    setBusy(true)
-    setErr(null)
-    try {
-      const h = await call<HistoryRow[]>('refreshPublishes', siteId) // first: it may record a failed website build
-      const p = await call<Preview>('previewPublish', siteId)
-      setPv(p)
-      usePub.setState({ hist: h, jobs: p.jobs, siteId })
-    } catch (e) {
-      setErr((e as Error).message)
-    }
-    setBusy(false)
-  }, [siteId])
-  useEffect(() => { void load() }, [load])
-  useEffect(() => { usePub.setState({ reload: () => void load(), item: null, siteId }) }, [load, siteId])
-  useEffect(() => { if (mine?.finished) void load() }, [mine?.finished, load])
-
-  const publish = async (): Promise<void> => {
-    if (!pv) return
-    const removing = pv.counts.removedPhotos + pv.counts.removedSeries
-    if (removing && site.config.askBeforeRemoving) {
-      const names = pv.lists.removed.slice(0, 8).map((r) => `${r.id}${r.title ? ` (${r.title})` : ''}`).join(', ')
-      if (!(await confirm(`Remove ${removing} item${removing > 1 ? 's' : ''} from ${site.name}?`, `${names}${pv.lists.removed.length > 8 ? '…' : ''}. They get a redirect to their Collection or Album.`, 'Publish and remove'))) return
-    }
-    usePublishRun.setState({ run: { siteId, publishId: pv.publishId, step: 'checking', text: 'Starting…' } })
-    await call('publishSite', siteId, note)
-    setNote('')
-  }
-  const saveFolder = async (): Promise<void> => {
-    const r = await call<{ message: string } | null>('saveDeliveryToFolder', siteId, note).catch((e) => { setErr((e as Error).message); return null })
-    if (r) useStore.getState().toast(r.message)
-    void load()
-  }
-  const drop = async (j: Job): Promise<void> => { await call('dropPublishJob', j.id); void load() }
-  const toggle = (id: number): void => {
-    usePub.setState({ item: { kind: 'job', id } })
-    useStore.getState().openInspector('publishItem')
-    setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  }
-
-  const jobs = pv?.jobs ?? []
-  const waiting = jobs.filter((j) => j.publishRow === null || j.publishState === 'failed')
-  const done = jobs.filter((j) => !waiting.includes(j))
-  const shown = [...waiting, ...(more ? done : done.slice(0, 12))]
-  const goes = waiting.filter((j) => !j.ready).length
-  const otherNotes = pv ? [...pv.general, ...pv.lists.blocked.map((b) => `${b.label}: ${b.reason} (this photo stays off the site)`)] : []
-
-  return (
-    <div className="panel sm-editor pub-mid">
-      <div className="sm-bar">
-        <Icon name="send" size={16} />
-        <b style={{ fontSize: 14 }}>Publish to {site.name}</b>
-        {pv && <span className="muted mono" style={{ fontSize: 12 }}>next: {pv.publishId}</span>}
-        <span className="grow" />
-        <button className="btn small" disabled={busy || running} onClick={() => void load()}><Icon name="reset" size={13} />{busy ? 'Checking…' : 'Check again'}</button>
+    <div className="col" style={{ gap: 4 }}>
+      <div className="row" style={{ gap: 12 }}>
+        <span className="muted" style={{ fontSize: 11.5 }}>Log of {publishId}</span><span className="grow" />
+        <button className="linkbtn" onClick={() => { void navigator.clipboard.writeText(text); useStore.getState().toast('Log copied') }}>Copy</button>
+        <button className="linkbtn" onClick={() => void call('openPublishLogs', siteId)}>Open the logs folder</button>
       </div>
-      <div className="sm-scroll pad">
-        {err && <div className="pub-stop"><Icon name="x" size={14} />{err}</div>}
-        {!pv && !err && <div className="muted" style={{ padding: 20 }}>Reading the site and checking…</div>}
-        {pv && (
-          <>
-            {pv.stops.map((s, i) => <div key={i} className="pub-stop"><Icon name="x" size={14} />{s}</div>)}
-            {(running || (mine && mine.finished)) && <Steps p={mine!} store={site.config.imageStore} />}
-
-            <div className="label" style={{ marginTop: 4 }}>Jobs {waiting.length ? `· ${goes} of ${waiting.length} waiting go at the next publish` : '· none waiting'}</div>
-            <div className="job-list">
-              {!jobs.length && <div className="muted" style={{ padding: 8 }}>No jobs yet. Tick "Publish this Story" on a Story (or tick a Collection for this site) and it appears here.</div>}
-              {shown.map((j) => {
-                const st = jobStatus(j)
-                const isOpen = open.has(j.id)
-                const has = j.notes.length > 0 || !!st.why
-                return (
-                  <div key={j.id} className={'job ' + st.cls}>
-                    <div className="job-line" onClick={() => toggle(j.id)}>
-                      <span className={'chip ' + st.cls}>{st.text}</span>
-                      <span className="muted job-kind">{KIND[j.kind]}</span>
-                      <span className="grow job-label">{j.label}</span>
-                      <span className="muted job-when">{j.publishId ? `${j.publishId} · ` : ''}{new Date(j.publishedAt ?? j.created).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-                      <Icon name={isOpen ? 'down' : 'right'} size={12} />
-                    </div>
-                    {isOpen && (
-                      <div className="job-log">
-                        {st.why && <div className={st.cls === 'failed' ? 'bad' : ''}>{st.why}</div>}
-                        {j.notes.map((n, i) => <div key={i}>• {n}</div>)}
-                        {!has && <div className="muted">Nothing to note.</div>}
-                        {j.publishId && <LogBox siteId={siteId} publishId={j.publishId} />}
-                        <div className="row" style={{ gap: 12 }}>
-                          <button className="linkbtn" onClick={() => openItem(j)}>Open it</button>
-                          {j.publishRow === null && <button className="linkbtn" onClick={() => void drop(j)}>Take off the queue</button>}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-              {done.length > 12 && <button className="linkbtn" onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show ${done.length - 12} earlier jobs`}</button>}
-            </div>
-
-            <div className="pub-summary" style={{ marginTop: 12 }}>Also in this publish: {pv.summary}</div>
-            <div className="muted" style={{ fontSize: 12 }}>
-              Every publish sends the site's full list, so the site always matches Facets; only new or changed images are uploaded.
-              {pv.waiting.length ? ` Waiting in incoming/: ${pv.waiting.join(', ')} (replaced by this publish).` : ''}
-            </div>
-            {otherNotes.length > 0 && (
-              <>
-                <button className="linkbtn" style={{ marginTop: 4 }} onClick={() => setOther(!other)}>{other ? 'Hide' : 'Show'} {otherNotes.length} other note{otherNotes.length === 1 ? '' : 's'}</button>
-                {other && <div className="job-log">{otherNotes.map((n, i) => <div key={i}>• {n}</div>)}</div>}
-              </>
-            )}
-
-            <div className="label" style={{ marginTop: 12 }}>Note for this publish (optional)</div>
-            <input className="field" value={note} placeholder="For example: Mot Mot, first version" onChange={(e) => setNote(e.target.value)} />
-            <div className="row" style={{ marginTop: 12, gap: 8, alignItems: 'center' }}>
-              <button className="btn primary big" disabled={!pv.canPublish || running || busy} onClick={() => void publish()}><Icon name="send" size={14} />Publish to {site.name}</button>
-              <button className="btn" disabled={running || busy || !pv.audit.passed} onClick={() => void saveFolder()}>Save to folder…</button>
-              {running && <button className="btn ghost" onClick={() => void call('stopPublish')}>Stop</button>}
-            </div>
-          </>
-        )}
-      </div>
+      <pre className="logbox tall">{text}</pre>
     </div>
   )
 }
 
-function Steps({ p, store }: { p: Progress; store: string }) {
-  const steps = STEPS.filter(([k]) => k !== 'uploading' || store === 'r2')
-  const at = steps.findIndex(([k]) => k === p.step)
-  const failed = p.step === 'failed'
-  const waiting = p.step === 'waiting'
-  return (
-    <div className={'pub-steps' + (failed ? ' failed' : '')}>
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        {steps.map(([k, l], i) => {
-          const done = p.step === 'live' || (at > i) || (waiting && i < steps.length - 2)
-          const now = at === i && !p.finished
-          return <span key={k} className={'st' + (done ? ' done' : '') + (now ? ' now' : '')}>{done ? <Icon name="check" size={12} stroke={2.4} /> : null}{l}{now && p.total ? ` (${p.done} of ${p.total})` : ''}{i < steps.length - 1 && <span className="sep">›</span>}</span>
-        })}
-      </div>
-      {p.total ? <div className="bar"><i style={{ width: `${(100 * (p.done ?? 0)) / p.total}%` }} /></div> : null}
-      <div className={'msg' + (failed ? ' bad' : p.step === 'live' ? ' ok' : '')}>{p.text}{p.reportUrl && <> · <button className="linkbtn" onClick={() => void call('openUrl', p.reportUrl)}>Site's report</button></>}</div>
-    </div>
-  )
-}
+// ---------------------------------------------------------------- Error codes (Help)
 
-function History({ siteId }: { siteId: number }) {
-  const rows = usePub((s) => s.hist)
-  const reload = usePub((s) => s.reload)
-  const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
-  const focus = useStore((s) => s.publishFocus)
-  const rollback = async (to: string): Promise<void> => {
-    let undoes: string[] = []
-    try { undoes = (await call<{ undoes: string[] }>('rollbackPreview', siteId, to)).undoes } catch { /* shown below */ }
-    if (!undoes.length) { useStore.getState().toast(`${to} is already the site's latest publish.`); return }
-    if (!(await confirm(`Roll ${site.name} back to ${to}?`, `This undoes ${undoes.join(', ')} on the site. The site makes a new publish that restores its content exactly as it was at ${to}; images stay in the store. Nothing changes in Facets: undone items show as new or changed at the next publish.`, 'Roll back'))) return
-    try { useStore.getState().toast(await call<string>('rollbackSite', siteId, to)) } catch (e) { useStore.getState().toast((e as Error).message, 'error') }
-    reload()
-  }
+export function ErrorCodesDialog({ close }: { close: () => void }) {
+  const [rows, setRows] = useState<{ code: string; text: string }[]>([])
+  useEffect(() => { void call<{ code: string; text: string }[]>('errorCodes').then(setRows).catch(() => {}) }, [])
+  const group = (p: string): { code: string; text: string }[] => rows.filter((r) => r.code.startsWith(p))
   return (
-    <>
-      <div className="pub-hist">
-        <div className="sm-bar"><b style={{ fontSize: 13 }}>Past publishes</b><span className="grow" />{site.config.url && <button className="btn small" onClick={() => void call('openUrl', site.config.url)}><Icon name="globe" size={13} />Open site</button>}</div>
-        <div className="sm-scroll">
-          {!rows.length && <div className="muted" style={{ padding: 10, fontSize: 12.5 }}>No publishes yet.</div>}
-          {rows.map((h) => (
-            <div key={h.id} className={'hrow ' + h.state + (focus?.siteId === siteId && focus.publishId === h.publishId ? ' focus' : '')}
-              ref={(el) => { if (el && focus?.siteId === siteId && focus.publishId === h.publishId) el.scrollIntoView({ block: 'center' }) }}
-              onClick={() => { if (focus) useStore.getState().set({ publishFocus: null }); usePub.setState({ item: { kind: 'publish', publishId: h.publishId } }); useStore.getState().openInspector('publishItem') }}
-              onContextMenu={(e) => openMenu(e, [
-              { head: h.publishId },
-              ...(h.folder ? [{ label: 'Check this delivery', icon: 'check', onClick: () => void runCheck(h.folder!) }, { label: 'Open its folder', icon: 'folder', onClick: () => void call('openFolder', h.folder) }] : []),
-              ...(h.reportUrl ? [{ label: "Site's report", icon: 'globe', onClick: () => void call('openUrl', h.reportUrl) }] : []),
-              ...(h.state === 'live' ? [{ sep: true } as const, { label: `Roll the site back to ${h.publishId}…`, icon: 'reset', onClick: () => void rollback(h.publishId) }] : [])
-            ])}>
-              <div className="row" style={{ alignItems: 'center', gap: 6 }}>
-                <span className="mono">{h.rollbackOf ? `Rollback to ${h.rollbackOf}` : h.publishId}</span>
-                <span className={'chip ' + h.state}>{stateLabel(h.state)}</span>
-                <span className="grow" />
-                <span className="muted" style={{ fontSize: 11 }}>{new Date(h.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-              </div>
-              {!h.rollbackOf && <div className="muted" style={{ fontSize: 11.5 }}>{h.counts.added ?? 0} new, {h.counts.changed ?? 0} changed, {h.counts.removed ?? 0} removed · {h.counts.photos ?? 0} photos, {h.counts.series ?? 0} Collection</div>}
-              {h.note && <div style={{ fontSize: 12 }}>{h.note}</div>}
-              {h.error && <div className="bad" style={{ fontSize: 12 }}>{h.error}</div>}
-              <HistJobs row={h.id} />
-              <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-                {h.folder && <button className="linkbtn" onClick={() => void runCheck(h.folder!)}>Check</button>}
-                {h.reportUrl && <button className="linkbtn" onClick={() => void call('openUrl', h.reportUrl)}>Report</button>}
-                {h.state === 'live' && h !== rows.find((x) => x.state === 'live') && <button className="linkbtn" onClick={() => void rollback(h.publishId)}>Roll the site back to here</button>}
-              </div>
-            </div>
-          ))}
+    <Dialog title="Publishing error codes" onClose={close} foot={<button className="btn primary" onClick={close}>Done</button>}>
+      <div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>Every check, stop and result in Publish carries one of these codes: in the order or job row, in Details and in the log. Checks (PUB-0xx) are set per site in Settings › Sites › Rules.</div>
+      {[['PUB-0', 'Checks'], ['PUB-1', 'Sending'], ['PUB-2', 'The site']].map(([p, t]) => (
+        <div key={p} style={{ marginBottom: 8 }}>
+          <div className="label">{t}</div>
+          <table className="rules-table sel"><tbody>{group(p).map((r) => <tr key={r.code}><td className="mono">{r.code}</td><td>{r.text}</td></tr>)}</tbody></table>
         </div>
-      </div>
-    </>
+      ))}
+    </Dialog>
   )
-}
-
-/** 0.10.4: the jobs a past publish took. */
-function HistJobs({ row }: { row: number }) {
-  const jobs = usePub((s) => s.jobs).filter((j) => j.publishRow === row)
-  if (!jobs.length) return null
-  return (
-    <div className="hist-jobs">
-      {jobs.map((j) => {
-        const st = jobStatus(j)
-        return <div key={j.id} className="hist-job" onClick={(e) => { e.stopPropagation(); usePub.setState({ item: { kind: 'job', id: j.id } }); useStore.getState().openInspector('publishItem') }}><span className={'dot ' + st.cls} />{KIND[j.kind]}: {j.label}{j.notes.length ? <span className="muted"> · {j.notes.length} note{j.notes.length === 1 ? '' : 's'}</span> : null}</div>
-      })}
-    </div>
-  )
-}
-
-async function removeNow(siteId: number, ids: string[]): Promise<void> {
-  if (!(await confirm(`Delete the images of ${ids.join(', ')} from the image store now?`, 'For urgent privacy cases. The site still lists the photo until the next publish (which removes it); a rollback to an earlier publish will show a broken image.', 'Delete images', true))) return
-  try {
-    const r = await call<{ message: string }>('removeImagesNow', siteId, ids)
-    useStore.getState().toast(r.message)
-  } catch (e) {
-    useStore.getState().toast((e as Error).message, 'error')
-  }
 }
 
 // ---------------------------------------------------------------- Check a delivery
@@ -531,18 +605,24 @@ export function DeliveryCheckDialog({ close, report }: { close: () => void; repo
   )
 }
 
-// ---------------------------------------------------------------- Feature tags
-
-
-/** Status bar strip while a publish runs (the owner may leave the module). */
+/** Status bar: the running job's stage (the owner may leave the module), else Ready orders waiting. */
 export function PublishStrip() {
   const run = usePublishRun((s) => s.run)
+  const counts = useQueueCounts((s) => s.bySite)
   useEffect(() => listenPublish(), [])
-  if (!run || run.finished) return null
+  if (run && !run.finished)
+    return (
+      <span className="task" onClick={() => useStore.getState().set({ workspace: 'publish' })} style={{ cursor: 'pointer' }}>
+        {run.jobNo ? `${jno(run.jobNo)} · ` : ''}{STAGE[run.step] ?? run.step}: {run.text}
+        {run.total ? <span className="bar"><i style={{ width: `${(100 * (run.done ?? 0)) / run.total}%` }} /></span> : null}
+      </span>
+    )
+  const ready = Object.values(counts).reduce((n, c) => n + c.ready, 0)
+  const urgent = Object.values(counts).reduce((n, c) => n + c.urgent, 0)
+  if (!ready && !urgent) return null
   return (
-    <span className="task" onClick={() => useStore.getState().set({ workspace: 'publish' })} style={{ cursor: 'pointer' }}>
-      Publishing {run.publishId}: {run.text}
-      {run.total ? <span className="bar"><i style={{ width: `${(100 * (run.done ?? 0)) / run.total}%` }} /></span> : null}
+    <span className={'task' + (urgent ? ' urgent' : '')} title="Orders waiting in the publishing queue" onClick={() => useStore.getState().set({ workspace: 'publish' })} style={{ cursor: 'pointer' }}>
+      <Icon name="send" size={12} /> {urgent ? `${urgent} urgent · ` : ''}{ready} order{ready === 1 ? '' : 's'} ready to publish
     </span>
   )
 }

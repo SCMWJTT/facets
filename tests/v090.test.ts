@@ -88,8 +88,8 @@ describe('Library format 7 (spec §3.4, §5.3)', () => {
     const up = Library.open(file)
     libs.push(up)
     expect(up.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(9)
-    expect(fs.readdirSync(path.join(file, 'backups')).some((f) => f.includes('before-upgrade-v6-to-v9'))).toBe(true)
+    expect(SCHEMA_VERSION).toBe(10)
+    expect(fs.readdirSync(path.join(file, 'backups')).some((f) => f.includes('before-upgrade-v6-to-v10'))).toBe(true)
     const A1 = ser(up, a)
     const ibis = A1.parts.find((p) => p.id === pa)!
     expect([ibis.published, ibis.slug, ibis.keyPhotos, ibis.coverPhotoId]).toEqual([true, 'scarlet-ibis', [ids[1]], ids[0]])
