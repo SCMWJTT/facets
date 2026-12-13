@@ -4,7 +4,8 @@
 //   Middle: the queue (one row per order, the Publish button at the bottom) or the jobs (one row per job);
 //   Right (Inspector › Details): the order picked (its changes, its checks with Go to, Cancel) or the job (result, next
 //   step, each order, links, the full log).
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { jobLine, runLine } from '@shared/joblines'
 import { create } from 'zustand'
 import { bridge, call } from '../api'
 import { useStore } from '../store'
@@ -35,6 +36,12 @@ interface Preview {
 interface HistoryRow {
   id: number; publishId: string; jobNo: number | null; createdAt: string; state: string; result: string | null; resultCode: string | null; resultLabel: string
   counts: Record<string, number>; note: string; reportUrl: string | null; buildUrl: string | null; error: string | null; rollbackOf: string | null; folder: string | null; commit: string | null; hasLog: boolean; orders: number
+  finishedAt: string | null
+}
+/** 0.13: the job's one-line status; the running job reads its live progress. */
+function lineOf(h: HistoryRow, run: Progress | null): string {
+  if (run && !run.finished && run.publishId === h.publishId) return runLine(run)
+  return jobLine(h)
 }
 interface WebStatus { state: 'ok' | 'failed' | 'building' | 'unknown'; text: string; url: string | null; commit: string | null }
 export interface DeliveryReport {
@@ -68,7 +75,6 @@ export function listenPublish(): void {
 /** Ready orders per site (the Publish tab and the status bar show them). */
 export const useQueueCounts = create<{ bySite: Record<number, { ready: number; blocked: number; review: number; urgent: number }> }>(() => ({ bySite: {} }))
 
-const STAGE: Record<string, string> = { checking: 'Checking', images: 'Making images', uploading: 'Uploading', sending: 'Sending', processing: 'Site receiving', building: 'Website building', live: 'Live', waiting: 'Sent', failed: 'Stopped', saved: 'Saved' }
 
 // ---------------------------------------------------------------- the module's state
 
@@ -217,7 +223,12 @@ function Middle({ siteId }: { siteId: number }) {
   useEffect(() => { usePub.setState({ siteId, item: null, reload: () => void load(), quiet: () => void quiet() }); void load() }, [siteId, load, quiet])
   useEffect(() => { if (mine?.finished) void load() }, [mine?.finished, load])
 
-  return tab === 'queue' ? <QueueView siteId={siteId} /> : <JobsView siteId={siteId} />
+  return (
+    <div className="panel sm-editor pub-mid">
+      {mine && <div className="pub-topline"><RunLine p={mine} /></div>}
+      {tab === 'queue' ? <QueueView siteId={siteId} /> : <JobsView siteId={siteId} />}
+    </div>
+  )
 }
 
 function RunLine({ p }: { p: Progress }) {
@@ -226,20 +237,22 @@ function RunLine({ p }: { p: Progress }) {
     <div className={'pub-runline' + (failed ? ' failed' : p.finished ? ' done' : '')}>
       <div className="row" style={{ gap: 8, alignItems: 'center' }}>
         {!p.finished && <span className="spin" />}
-        <b>{p.finished ? (p.result ? RESULT_TEXT[p.result] ?? STAGE[p.step] : STAGE[p.step]) : STAGE[p.step] ?? p.step}</b>
-        {p.jobNo ? <span className="muted mono">{jno(p.jobNo)} · {p.publishId}</span> : null}
-        {p.code && <span className="chip mono">{p.code}</span>}
+        {p.jobNo ? <b className="mono">{jno(p.jobNo)}</b> : null}
+        <b className="sel">{runLine(p)}</b>
+        <span className="grow" />
+        {p.reportUrl && <button className="linkbtn" onClick={() => void call('openUrl', p.reportUrl)}>Site's report</button>}
+        {p.finished && <button className="linkbtn" title="Hide this line" onClick={() => usePublishRun.setState({ run: null })}><Icon name="x" size={12} /></button>}
       </div>
-      {p.total && !p.finished ? <div className="bar"><i style={{ width: `${(100 * (p.done ?? 0)) / p.total}%` }} /></div> : null}
-      <div className="sel" style={{ fontSize: 12.5 }}>{p.text}{p.reportUrl && <> · <button className="linkbtn" onClick={() => void call('openUrl', p.reportUrl)}>Site's report</button></>}</div>
+      {!p.finished ? <div className="bar"><i style={{ width: p.total ? `${(100 * (p.done ?? 0)) / p.total}%` : '100%' }} className={p.total ? '' : 'indef'} /></div> : null}
+      {p.finished && p.result !== 'live' && p.text.length > 120 ? <div className="sel muted" style={{ fontSize: 12 }}>{p.text}</div> : null}
     </div>
   )
 }
-const RESULT_TEXT: Record<string, string> = { live: 'Live', received: 'Received, website build not confirmed', build_failed: 'Website build failed', refused: 'Refused by the site', failed: 'Failed (nothing sent)', waiting: 'Sent, waiting for the site', saved: 'Saved to folder' }
 
 function QueueView({ siteId }: { siteId: number }) {
   const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
-  const { pv, orders, busy, err, item } = usePub()
+  const { pv, orders, busy, err, item, hist } = usePub()
+  const lastJob = hist.find((h) => !h.rollbackOf)
   const [note, setNote] = useState('')
   const run = usePublishRun((s) => s.run)
   const mine = run && run.siteId === siteId ? run : null
@@ -269,7 +282,7 @@ function QueueView({ siteId }: { siteId: number }) {
   }
 
   return (
-    <div className="panel sm-editor pub-mid">
+    <>
       <div className="sm-bar">
         <Icon name="send" size={16} />
         <b style={{ fontSize: 14 }}>Queue for {site.name}</b>
@@ -280,7 +293,6 @@ function QueueView({ siteId }: { siteId: number }) {
       <div className="sm-scroll pad">
         {err && <div className="pub-stop"><Icon name="x" size={14} />{err}</div>}
         {stops.map((s, i) => <div key={i} className="pub-stop"><Icon name="x" size={14} /><span className="sel"><span className="mono">{s.code}</span> {s.text}</span></div>)}
-        {mine && <RunLine p={mine} />}
         {pv?.relaxed.length ? <div className="muted sel" style={{ fontSize: 12, margin: '2px 0 6px' }}>Rules changed for this site: {pv.relaxed.join(', ')} (noted in every job).</div> : null}
         <table className="pub-orders">
           <thead><tr><th>Action</th><th>Title</th><th>From</th><th>Status</th><th className="num">Photos</th><th /></tr></thead>
@@ -318,8 +330,14 @@ function QueueView({ siteId }: { siteId: number }) {
           <button className="btn" disabled={!ready.length || running || busy || !(pv?.audit.passed ?? true)} onClick={() => void saveFolder()}>Save to folder…</button>
           {running && <button className="btn ghost" onClick={() => void call('stopPublish')}>Stop</button>}
         </div>
+        {lastJob && (
+          <button className={'linkbtn pub-lastjob' + (['failed', 'refused', 'build_failed'].includes(lastJob.result ?? '') ? ' bad' : '')} title="Show this job"
+            onClick={() => { usePub.setState({ tab: 'jobs' }); pick({ kind: 'job', id: lastJob.id }) }}>
+            Last job {jno(lastJob.jobNo)}: {lineOf(lastJob, mine)}
+          </button>
+        )}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -346,6 +364,7 @@ function goToOf(o: Order): Target | null {
 function JobsView({ siteId }: { siteId: number }) {
   const site = useStore((s) => s.sites.find((x) => x.id === siteId))!
   const { hist, item, busy } = usePub()
+  const run = usePublishRun((s) => s.run)
   const focus = useStore((s) => s.publishFocus)
   useEffect(() => {
     if (!focus || focus.siteId !== siteId) return
@@ -353,7 +372,7 @@ function JobsView({ siteId }: { siteId: number }) {
     if (h) { pick({ kind: 'job', id: h.id }); useStore.getState().set({ publishFocus: null }) }
   }, [focus, hist, siteId])
   return (
-    <div className="panel sm-editor pub-mid">
+    <>
       <div className="sm-bar">
         <Icon name="history" size={16} />
         <b style={{ fontSize: 14 }}>Jobs for {site.name}</b>
@@ -362,7 +381,7 @@ function JobsView({ siteId }: { siteId: number }) {
       </div>
       <div className="sm-scroll pad">
         <table className="pub-orders jobs">
-          <thead><tr><th>Job</th><th>Date</th><th>Result</th><th className="num">Orders</th><th className="num">Photos affected</th><th className="num">Images uploaded</th></tr></thead>
+          <thead><tr><th>Job</th><th>Date</th><th>Status</th><th className="num">Orders</th><th className="num">Photos affected</th><th className="num">Images uploaded</th></tr></thead>
           <tbody>
             {hist.map((h) => (
               <tr key={h.id} className={item?.kind === 'job' && item.id === h.id ? 'on' : ''} onClick={() => pick({ kind: 'job', id: h.id })}
@@ -374,7 +393,7 @@ function JobsView({ siteId }: { siteId: number }) {
                 ])}>
                 <td className="mono">{h.rollbackOf ? `Rollback to ${h.rollbackOf}` : <>{jno(h.jobNo)} <span className="muted">· {h.publishId}</span></>}</td>
                 <td className="muted">{when(h.createdAt)}</td>
-                <td><span className={'chip ' + (RESULT_CLS[h.result ?? ''] ?? '')}>{h.resultLabel}</span>{h.resultCode && <span className="muted mono" style={{ fontSize: 11 }}> {h.resultCode}</span>}</td>
+                <td className="pub-jline"><span className={'dot ' + (RESULT_CLS[h.result ?? ''] ?? '')} /><span className="sel" title={h.error ?? ''}>{lineOf(h, run)}</span></td>
                 <td className="num">{h.rollbackOf ? '' : h.orders || (h.jobNo ? 0 : '—')}</td>
                 <td className="num">{h.rollbackOf ? '' : h.counts.photosAffected ?? ((h.counts.added ?? 0) + (h.counts.changed ?? 0) + (h.counts.removed ?? 0))}</td>
                 <td className="num">{h.rollbackOf ? '' : h.counts.imagesSent ?? 0}</td>
@@ -384,7 +403,7 @@ function JobsView({ siteId }: { siteId: number }) {
         </table>
         {!hist.length && <div className="muted" style={{ padding: 14, fontSize: 12.5 }}>No jobs yet. Each press of Publish makes one numbered job here, with its result and its log.</div>}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -469,6 +488,7 @@ function JobDetails({ siteId, h, latestLive }: { siteId: number; h: HistoryRow; 
         <span className="grow" />
         <span className="muted" style={{ fontSize: 11.5 }}>{new Date(h.createdAt).toLocaleString()}</span>
       </div>
+      <div className="sel" style={{ fontSize: 13 }}><b>{lineOf(h, usePublishRun.getState().run)}</b></div>
       <div style={{ fontSize: 12.5 }}>{nextStep(h)}</div>
       {h.error && <div className="bad" style={{ fontSize: 12.5 }}>{h.error}</div>}
       {h.note && <div style={{ fontSize: 12.5 }}>Note: {h.note}</div>}
@@ -526,17 +546,23 @@ function WebBuild({ siteId, publishId }: { siteId: number; publishId: string }) 
 function LogBox({ siteId, publishId }: { siteId: number; publishId: string }) {
   const [text, setText] = useState<string | null>(null)
   const run = usePublishRun((s) => s.run)
-  useEffect(() => { void call<string>('publishLog', siteId, publishId).then(setText).catch(() => setText('')) }, [siteId, publishId, run?.finished, run?.step])
+  const live = !!run && !run.finished && run.publishId === publishId
+  const box = useRef<HTMLPreElement>(null)
+  const load = useCallback(() => { void call<string>('publishLog', siteId, publishId).then(setText).catch(() => setText('')) }, [siteId, publishId])
+  useEffect(load, [load, run?.finished, run?.step])
+  // 0.13: while this job runs, read the log again every two seconds.
+  useEffect(() => { if (!live) return; const t = setInterval(load, 2000); return () => clearInterval(t) }, [live, load])
+  // Newest line at the bottom, scrolled to the end.
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight }, [text])
   if (text === null) return <div className="muted">Reading the log…</div>
-  if (!text) return <div className="muted" style={{ fontSize: 12 }}>No log for {publishId} (logs are written from Facets 0.10.4 on).</div>
   return (
     <div className="col" style={{ gap: 4 }}>
-      <div className="row" style={{ gap: 12 }}>
-        <span className="muted" style={{ fontSize: 11.5 }}>Log of {publishId}</span><span className="grow" />
-        <button className="linkbtn" onClick={() => { void navigator.clipboard.writeText(text); useStore.getState().toast('Log copied') }}>Copy</button>
+      <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+        <div className="label" style={{ margin: 0 }}>Log of {publishId}</div><span className="grow" />
+        <button className="btn small" disabled={!text} onClick={() => { void navigator.clipboard.writeText(text); useStore.getState().toast('Log copied') }}>Copy log</button>
         <button className="linkbtn" onClick={() => void call('openPublishLogs', siteId)}>Open the logs folder</button>
       </div>
-      <pre className="logbox tall">{text}</pre>
+      {text ? <pre ref={box} className="logbox tall">{text}</pre> : <div className="muted" style={{ fontSize: 12 }}>No log for {publishId} (logs are written from Facets 0.10.4 on).</div>}
     </div>
   )
 }
@@ -614,7 +640,7 @@ export function PublishStrip() {
   if (run && !run.finished)
     return (
       <span className="task" onClick={() => useStore.getState().set({ workspace: 'publish' })} style={{ cursor: 'pointer' }}>
-        {run.jobNo ? `${jno(run.jobNo)} · ` : ''}{STAGE[run.step] ?? run.step}: {run.text}
+        {run.jobNo ? `${jno(run.jobNo)} · ` : ''}{runLine(run)}
         {run.total ? <span className="bar"><i style={{ width: `${(100 * (run.done ?? 0)) / run.total}%` }} /></span> : null}
       </span>
     )

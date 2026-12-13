@@ -2,11 +2,18 @@
 // manifest.json.imageObjects, the complete list for the site, only for sites with "Send Image Objects" on.
 // fitIO is used both when the records are made and in the merge, so "everything ordered = fresh" stays true.
 import type { Library } from '../../db/library'
-import { ioType, paragraphs, plainText, quoteOf, type ImageObject, type IORef } from '@shared/io-types'
+import { cleanMark, ioType, optGet, optShown, optVal, paragraphs, plainText, quoteOf, type ImageObject, type IOMark, type IOOverlay, type IORef, type IOTypeDef, type IOOptions, type Pt } from '@shared/io-types'
 import { readImageObjects } from '../imageobjects'
 import type { Content, Records, SeriesRecord } from './build'
 
-export const IO_STANDARD = '0.1'
+export const IO_STANDARD = '0.2'
+
+/** 0.2: a mark as sent (shape, its geometry, label, note; colour and labelOnPhoto when chosen). */
+export type IORecordMark = {
+  shape: 'point' | 'rect' | 'arrow' | 'circle' | 'line'
+  at?: Pt; box?: [number, number, number, number]; from?: Pt; to?: Pt; points?: Pt[]
+  label: string; note: string; colour?: string; labelOnPhoto?: boolean
+}
 
 export type IORecordRef = { kind: 'story'; collectionId: string; storyId: string } | { kind: 'collection'; collectionId: string }
 
@@ -14,7 +21,7 @@ export interface IORecordItem {
   photoId: string
   crop?: [number, number, number, number]
   keep?: [number, number, number, number]
-  marks?: ({ shape: 'point'; at: [number, number]; label: string; note: string } | { shape: 'rect'; box: [number, number, number, number]; label: string; note: string })[]
+  marks?: IORecordMark[]
   title?: string
   caption?: string
   alt?: string
@@ -33,6 +40,56 @@ export interface IORecord {
   fade?: string
   side?: string
   layout?: string
+  // 0.2 (IO Standard 0.2 §2.1), only when chosen
+  captionOn?: string
+  overlay?: IOOverlay
+  textPosition?: string
+  textTone?: string
+  buttonStyle?: string
+}
+
+/** A mark as IO Standard 0.2 §2.2 sends it (clamped; freehand lines 2 to 200 points). */
+export function markRecord(raw: IOMark, clean: (s: string) => string = (s) => s): IORecordMark | null {
+  const m = cleanMark(raw)
+  if (!m) return null
+  const out = { shape: m.shape } as IORecordMark
+  if (m.shape === 'point') out.at = m.at
+  else if (m.shape === 'rect' || m.shape === 'circle') out.box = m.box
+  else if (m.shape === 'arrow') { out.from = m.from; out.to = m.to }
+  else out.points = m.points
+  out.label = clean(m.label)
+  out.note = clean(m.note)
+  if (m.colour) out.colour = m.colour
+  if (m.labelOnPhoto) out.labelOnPhoto = true
+  return out
+}
+
+/**
+ * The type's options as sent: 0.1 options always (as in 0.1); 0.2 style options only when chosen and in play, so a
+ * record stays short; `overlay` whole (kind, from, strength, colour) whenever any part of it was chosen.
+ */
+export function optionFields(d: IOTypeDef, o: IOOptions): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const def of d.options) {
+    if (!def.style) { const v = optGet(o, def.key); out[def.key] = typeof v === 'string' && def.values.includes(v) ? v : def.default; continue }
+    if (!optShown(o, def, d.options)) continue
+    if (def.key.startsWith('overlay.')) {
+      if (def.key !== 'overlay.kind' || !o.overlay || typeof o.overlay !== 'object') continue
+      const kind = String(optVal(o, def))
+      const ov: IOOverlay = { kind: kind as IOOverlay['kind'] }
+      if (kind !== 'none') {
+        const from = optGet(o, 'overlay.from')
+        if (kind === 'gradient' && from && from !== 'auto') ov.from = from as IOOverlay['from']
+        ov.strength = Number(optGet(o, 'overlay.strength') ?? 0.55)
+        ov.colour = (optGet(o, 'overlay.colour') ?? 'dark') as IOOverlay['colour']
+      }
+      out.overlay = ov
+      continue
+    }
+    const v = optGet(o, def.key)
+    if (v !== undefined) out[def.key] = v
+  }
+  return out
 }
 
 export interface IOCheck {
@@ -116,7 +173,7 @@ export function buildIORecords(lib: Library, c: Content, r: Pick<Records, 'photo
       const x: IORecordItem = { photoId: P.id }
       if (it.crop && d.tools.includes('crop')) x.crop = it.crop
       if (it.keep && d.tools.includes('keep')) x.keep = it.keep
-      if (it.marks?.length && d.tools.includes('marks')) x.marks = it.marks.map((m) => (m.shape === 'rect' ? { shape: 'rect' as const, box: m.box!, label: c.clean(m.label), note: c.clean(m.note) } : { shape: 'point' as const, at: m.at!, label: c.clean(m.label), note: c.clean(m.note) }))
+      if (it.marks?.length && d.tools.includes('marks')) { const ms = it.marks.map((m) => markRecord(m, c.clean)).filter((m): m is IORecordMark => !!m); if (ms.length) x.marks = ms }
       for (const f of d.itemText) { const v = (it[f] ?? '').trim(); if (v) x[f] = c.clean(v) }
       items.push(x)
     }
@@ -142,11 +199,7 @@ export function buildIORecords(lib: Library, c: Content, r: Pick<Records, 'photo
       else ch.push({ code: 'PUB-074', text: 'the Story or Collection it shows is not delivered to this site', held: false })
     }
     // Options.
-    for (const o of d.options) {
-      const v = io.options[o.key]
-      const val = v && o.values.includes(v) ? v : o.default
-      ;(rec as unknown as Record<string, string>)[o.key] = val
-    }
+    Object.assign(rec, optionFields(d, io.options))
     // Paragraph anchor (Story pages only), from the delivered text.
     if (io.slot === 'body') {
       const S = owner && owner.kind === 'story' ? r.series.find((s) => s.id === (owner as IORecordRef).collectionId)?.parts.find((p) => p.id === (owner as { storyId: string }).storyId) : undefined

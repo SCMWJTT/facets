@@ -36,6 +36,7 @@ import { exportPhotos, type ExportSpec } from './services/exporter'
 import { hasGps } from './services/exif'
 import * as IO from './services/imageobjects'
 import { ioType, type IOType } from '@shared/io-types'
+import { keyWarning } from '@shared/keycheck'
 
 /** Electron's network stack (follows Windows proxy settings). */
 const netFetch: FetchFn = (url, init) => net.fetch(url, init as never)
@@ -1153,13 +1154,19 @@ export class Api {
     const github: CheckLine[] = []
     if (!s.config.repo) github.push({ ok: false, text: 'No repository set (for example SCMWJTT/photo).' })
     else if (!keys().get(lib.libraryId, s.key, 'github')) github.push({ ok: false, text: 'No GitHub access key saved yet.' })
-    else github.push(...(await testGitHub(this.github(id)!)))
+    else {
+      // 0.13: a key that does not look right is said first.
+      const w = keyWarning('github', keys().get(lib.libraryId, s.key, 'github')!)
+      if (w) github.push({ ok: false, text: w })
+      github.push(...(await testGitHub(this.github(id)!)))
+    }
     const images: CheckLine[] = []
     if (s.config.imageStore === 'repository') images.push({ ok: null, text: 'Images are kept in the site repository (no image store to test).' })
     else {
       const idv = keys().get(lib.libraryId, s.key, 'r2Id')
       const secret = keys().get(lib.libraryId, s.key, 'r2Secret')
       const missing = [!s.config.endpoint && 'S3 address', !s.config.bucket && 'bucket', !idv && 'Access Key ID', !secret && 'Secret Access Key'].filter(Boolean)
+      for (const [k, v] of [['r2Id', idv], ['r2Secret', secret]] as const) { const w = v ? keyWarning(k, v) : null; if (w) images.push({ ok: false, text: w }) }
       if (missing.length) images.push({ ok: false, text: `Image store not ready: ${missing.join(', ')} missing.` })
       else images.push(...(await testR2(new R2({ endpoint: s.config.endpoint, bucket: s.config.bucket, accessKeyId: idv!, secretAccessKey: secret! }, netFetch), s.config.folder, s.config.publicBase, netFetch)))
     }

@@ -433,6 +433,7 @@ export interface SiteKeyState {
   github: string | null // last four characters of the saved key, or null when none
   r2Id: string | null
   r2Secret: string | null
+  warnings?: Partial<Record<'github' | 'r2Id' | 'r2Secret', string>> // 0.13: saved keys that do not look right
 }
 
 export interface Site {

@@ -144,7 +144,7 @@ export async function testGitHub(gh: GitHub): Promise<CheckLine[]> {
     out.push({ ok: true, text: 'Permission to write files: yes.' })
   } catch (e) {
     const err = e as GitHubError
-    out.push({ ok: false, text: err.status === 403 || err.status === 404 ? 'Permission to write files: no. The key needs Contents: read and write.' : err.message })
+    out.push({ ok: false, text: err.status === 403 || err.status === 404 ? 'Permission to write files: no. The key needs Contents: read and write. On github.com › Settings › Developer settings › Fine-grained tokens, open this token, add the repository under Repository access, and set Contents to Read and write.' : err.message })
   }
   // 4. Site jobs.
   try {

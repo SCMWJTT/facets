@@ -3,6 +3,7 @@
 import fs from 'fs'
 import path from 'path'
 import type { SiteKeyState } from '@shared/types'
+import { cleanKey, keyWarning } from '@shared/keycheck'
 
 export type KeyName = 'github' | 'r2Id' | 'r2Secret'
 export const KEY_NAMES: KeyName[] = ['github', 'r2Id', 'r2Secret']
@@ -41,7 +42,7 @@ export class KeyStore {
   }
 
   set(libraryId: string, siteKey: string, name: KeyName, value: string): void {
-    const v = value.trim()
+    const v = cleanKey(value)
     if (!v) throw new Error('The key is empty.')
     if (!this.crypt.available()) throw new Error('Windows encryption is not available, so the key cannot be stored safely.')
     const s = this.read()
@@ -86,6 +87,12 @@ export class KeyStore {
       const v = this.get(libraryId, siteKey, n)
       return v ? v.slice(-4) : null
     }
-    return { github: tail('github'), r2Id: tail('r2Id'), r2Secret: tail('r2Secret') }
+    const warnings: Partial<Record<KeyName, string>> = {}
+    for (const n of KEY_NAMES) {
+      const v = this.get(libraryId, siteKey, n)
+      const w = v ? keyWarning(n, v) : null
+      if (w) warnings[n] = w
+    }
+    return { github: tail('github'), r2Id: tail('r2Id'), r2Secret: tail('r2Secret'), warnings }
   }
 }

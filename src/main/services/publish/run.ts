@@ -105,6 +105,7 @@ export interface HistoryRow {
   folder: string | null
   commit: string | null
   hasLog: boolean // 0.10.4: a log file exists for this publish
+  finishedAt: string | null // 0.13: when the job ended (from info)
   orders: number
 }
 
@@ -397,6 +398,7 @@ export class Publisher {
     const made = await makeImages(lib, site, rows, (done, total, n) => emit({ step: 'images', done, total, text: `Making images ${done} of ${total}${n ? ` (${n} new)` : ''}` }), this.running ?? undefined)
     if (this.running?.cancelled) throw new CodedError('PUB-106', 'Stopped. Nothing was sent.')
     if (made.failed.length) {
+      this.lg?.(`IMAGES  ${made.failed.length} could not be made, first: ${made.failed[0].reason}`)
       const names = made.failed.slice(0, 3).map((f) => rows.find((p) => p.id === f.photoId)?.publicId ?? '?')
       throw new CodedError('PUB-105', `${plural(made.failed.length, 'image')} could not be made (${names.join(', ')}${made.failed.length > 3 ? '…' : ''}): ${made.failed[0].reason}. Nothing was sent.`)
     }
@@ -450,6 +452,7 @@ export class Publisher {
         } catch (e) {
           checkNote = (e as Error).message
           this.d.lib().log(`R2 check for ${j.key}: ${checkNote}. Uploading anyway.`)
+          this.lg?.(`IMAGES  check ${j.key}: ${checkNote}. Uploading anyway.`)
         }
         if (!there) {
           try {
@@ -458,6 +461,7 @@ export class Publisher {
           } catch (e) {
             const m = `${j.key}: the upload failed: ${(e as Error).message}${checkNote ? ` Before that, ${checkNote}.` : ''}`
             this.d.lib().log(`R2 ${m}`)
+            this.lg?.(`IMAGES  upload failed: ${m}`)
             errors.push(m)
           }
         }
@@ -486,6 +490,7 @@ export class Publisher {
         }
       }
       await Promise.all(Array.from({ length: 8 }, w2))
+      if (bad.length) this.lg?.(`IMAGES  ${bad.length} did not answer at the public address, first: ${bad[0]}`)
       if (bad.length) throw new CodedError('PUB-002', `${plural(bad.length, 'image')} did not answer at the public address, so nothing was sent to GitHub: ${bad[0]}`)
     }
     return uploaded
@@ -535,6 +540,8 @@ export class Publisher {
     if (extra.siteCommit !== undefined) db.prepare('UPDATE publishes SET site_commit_sha = ? WHERE id = ?').run(extra.siteCommit, id)
     if (extra.commit !== undefined) db.prepare('UPDATE publishes SET commit_sha = ? WHERE id = ?').run(extra.commit, id)
     if (extra.result !== undefined) db.prepare('UPDATE publishes SET result = ? WHERE id = ?').run(extra.result, id)
+    // 0.13: when a job ends, its time goes into info (no new column) for the one-line status.
+    if (extra.result !== undefined && extra.result !== 'running') db.prepare("UPDATE publishes SET info = json_set(CASE WHEN json_valid(info) THEN info ELSE '{}' END, '$.finishedAt', ?) WHERE id = ?").run(new Date().toISOString(), id)
     if (extra.code !== undefined) db.prepare('UPDATE publishes SET result_code = ? WHERE id = ?').run(extra.code, id)
     if (extra.buildUrl !== undefined) db.prepare('UPDATE publishes SET build_url = ? WHERE id = ?').run(extra.buildUrl, id)
   }
@@ -628,11 +635,12 @@ export class Publisher {
         const msg = `Facets ${publishId}: ${p.diff.newPhotos.length} new, ${p.diff.changedPhotos.length} changed, ${p.diff.removedPhotos.length} removed`
         c = await sender.commit(commitFiles, deletes, msg, (done, total) => emit({ step: 'sending', done, total, text: `Sending ${done} of ${total} files (${totalMb.toFixed(1)} MB)` }))
       } catch (e) {
+        this.lg?.(`COMMIT  failed: ${(e as Error).message}`)
         if (e instanceof GitHubError && (e.status === 401 || e.status === 403)) throw new CodedError('PUB-101', `GitHub refused the key: ${e.message}. Nothing was sent.`)
         throw new CodedError('PUB-104', `The commit to GitHub failed, so nothing was sent: ${(e as Error).message}`)
       }
       this.setState(pubRow, 'processing', { commit: c.sha })
-      this.lg(`Commit ${c.sha} ${c.url}`)
+      this.lg(`COMMIT  ${c.sha} ${c.url}`)
       const hasJob = await gh.exists('.github/workflows/receive.yml').catch(() => false)
       if (!hasJob) {
         this.setState(pubRow, 'waiting', { result: 'waiting', code: 'PUB-204' })
@@ -647,6 +655,7 @@ export class Publisher {
     } catch (e) {
       const m = (e as Error).message
       const code = e instanceof CodedError ? e.code : e instanceof GitHubError ? 'PUB-104' : 'PUB-104'
+      this.lg?.(`FAILED [${code}] at step "${lastStep || 'start'}": ${m}`)
       if (pubRow) { this.setState(pubRow, 'failed', { error: m, result: 'failed', code }); this.returned(pubRow, code, m) }
       else try { this.d.lib().db.prepare("UPDATE publish_orders SET result = ?, result_code = ? WHERE site_id = ? AND job_id IS NULL AND status IN ('ready','warn')").run(`The last try stopped before anything was sent: ${m}`, code, siteId) } catch { /* ignore */ }
       emit({ step: 'failed', text: m, error: m, finished: true, code, result: 'failed' })
@@ -697,7 +706,7 @@ export class Publisher {
           if (web.state !== 'building' && (web.state !== 'unknown' || i >= 3)) break
           await sleep(every)
         }
-        this.lg?.(`WEBSITE ${web.state}: ${web.text}${web.url ? ` (${web.url})` : ''}`)
+        this.lg?.(`BUILD  ${web.state}: ${web.text}${web.url ? ` (${web.url})` : ''}`)
         if (web.state === 'failed') {
           const text = `Website build failed: ${publishId} reached the site, but the live site still shows the previous version. ${web.text}`
           emit({ step: 'failed', text, error: text, finished: true, reportUrl: web.url ?? run.html_url, code: 'PUB-202', result: 'build_failed' })
@@ -850,7 +859,8 @@ export class Publisher {
         folder: (r.delivery_folder as string) ?? null,
         commit: (r.commit_sha as string) ?? null,
         hasLog: fs.existsSync(path.join(this.deliveriesDir(this.site(siteId)), 'logs', `${r.publish_id as string}.log`)),
-        orders: n.get(r.id as number) ?? 0
+        orders: n.get(r.id as number) ?? 0,
+        finishedAt: (() => { try { return (JSON.parse((r.info as string) || '{}').finishedAt as string) ?? null } catch { return null } })()
       }
     })
   }

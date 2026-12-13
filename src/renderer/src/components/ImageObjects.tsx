@@ -3,7 +3,8 @@
 // area and marks, the words and options of the type, a rough preview, and Save / Mark Ready / Draft / Duplicate / Delete.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PhotoRow, Series, SeriesPart } from '@shared/types'
-import { IO_TYPES, SLOT_NAMES, clampBox, ioProblems, ioType, paragraphs, plainText, quoteOf, type Box, type ImageObject, type IOData, type IOItem, type IOMark, type IOOwnerKind, type IORef, type IOSlot, type IOType } from '@shared/io-types'
+import { IO_TYPES, MARK_COLOURS, MARK_HEX, SHAPE_NAMES, SLOT_NAMES, clampBox, fitLine, ioProblems, ioType, markAnchor, moveMark, optSet, optShown, optVal, paragraphs, plainText, quoteOf, type Box, type ImageObject, type IOData, type IOItem, type IOMark, type IOOption, type IOOwnerKind, type IORef, type IOSlot, type IOType, type MarkColour, type Pt } from '@shared/io-types'
+import { WordsLayer, wordsOn } from './IOStyle'
 import { useStore, editedStory } from '../store'
 import { act, thumbUrl } from '../api'
 import { Icon } from './Icon'
@@ -231,7 +232,14 @@ export function SiteIOList({ siteId }: { siteId: number }) {
 
 // ---------------------------------------------------------------- the editor
 
-type Tool = 'select' | 'crop' | 'keep' | 'point' | 'rect'
+type Tool = 'select' | 'crop' | 'keep' | 'point' | 'rect' | 'arrow' | 'circle' | 'line'
+const MARK_TOOLS: [Tool, string, string][] = [
+  ['point', 'Point', 'Click to place a numbered point'],
+  ['rect', 'Rectangle', 'Drag to draw a numbered rectangle'],
+  ['arrow', 'Arrow', 'Drag from the tail to the head'],
+  ['circle', 'Circle', 'Drag a box; the circle fills it'],
+  ['line', 'Freehand', 'Draw while the mouse button is held']
+]
 type Sel = { kind: 'crop' } | { kind: 'keep' } | { kind: 'mark'; i: number } | null
 
 const ASPECTS: [string, number | null][] = [['Free', null], ['16:9', 16 / 9], ['3:2', 3 / 2], ['1:1', 1], ['4:5', 4 / 5]]
@@ -371,8 +379,7 @@ export function IOEditor() {
                 <button className={tool === 'select' ? 'on' : ''} onClick={() => setTool('select')} title="Select and move">Select</button>
                 {d.tools.includes('crop') && <button className={tool === 'crop' ? 'on' : ''} onClick={() => setTool('crop')} title="Drag to draw the crop">Crop</button>}
                 {d.tools.includes('keep') && <button className={tool === 'keep' ? 'on' : ''} onClick={() => setTool('keep')} title="Drag to draw the area that must stay visible and free of words">Keep visible</button>}
-                {d.tools.includes('marks') && <button className={tool === 'point' ? 'on' : ''} onClick={() => setTool('point')} title="Click to place a numbered point">Point</button>}
-                {d.tools.includes('marks') && <button className={tool === 'rect' ? 'on' : ''} onClick={() => setTool('rect')} title="Drag to draw a numbered rectangle">Rectangle</button>}
+                {d.tools.includes('marks') && MARK_TOOLS.map(([t, n, h]) => <button key={t} className={tool === t ? 'on' : ''} onClick={() => setTool(t)} title={h}>{n}</button>)}
               </div>
               {d.tools.includes('crop') && (
                 <select className="select" style={{ width: 90 }} value={d.aspect ? '1:1' : ASPECTS.find(([, v]) => v === aspect)?.[0] ?? 'Free'} disabled={!!d.aspect} title="Crop shape" onChange={(e) => setAspect(ASPECTS.find(([n]) => n === e.target.value)?.[1] ?? null)}>
@@ -384,7 +391,8 @@ export function IOEditor() {
           <select className="select" style={{ width: 80 }} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} title="Zoom">{[1, 1.5, 2, 3].map((z) => <option key={z} value={z}>{z * 100}%</option>)}</select>
         </div>
         {item && photo ? (
-          <Canvas key={`${item.photo}`} photo={photo} item={item} tool={tool} aspect={d.aspect ? 1 : aspect} zoom={zoom} sel={sel} setSel={setSel} onItem={setItem} marksTool={d.tools.includes('marks')} />
+          <Canvas key={`${item.photo}`} photo={photo} item={item} tool={tool} aspect={d.aspect ? 1 : aspect} zoom={zoom} sel={sel} setSel={setSel} onItem={setItem} marksTool={d.tools.includes('marks')}
+            words={cur === 0 && wordsOn(io.type, data.options) ? { type: io.type, options: data.options, text: data.text } : null} />
         ) : (
           <div className="grow coming"><div className="muted">{d.tools.length ? 'Add a photo on the left to frame it here.' : 'This type has nothing to draw: choose the photos and words.'}</div></div>
         )}
@@ -452,16 +460,18 @@ export function IOEditor() {
             </div>
           )}
 
-          {d.options.length > 0 && (
+          {d.options.some((o) => !o.style) && (
             <div className="hsec">
-              {d.options.map((o) => (
-                <label key={o.key} className="col" style={{ gap: 3 }}>
-                  <span className="label">{o.label}</span>
-                  <select className="select" value={data.options[o.key] ?? o.default} onChange={(e) => change({ options: { ...data.options, [o.key]: e.target.value } })}>
-                    {o.values.map((v) => <option key={v} value={v}>{v}</option>)}
-                  </select>
-                </label>
-              ))}
+              {d.options.filter((o) => !o.style).map((o) => <OptionControl key={o.key} def={o} options={data.options} onChange={(options) => change({ options })} />)}
+            </div>
+          )}
+
+          {d.options.some((o) => o.style) && (
+            <div className="hsec">
+              <div className="row"><div className="hname grow">Style <span className="meta">words on the photo</span></div>
+                {d.options.some((o) => o.style && optHas(data.options, o)) && <button className="linkbtn" onClick={() => change({ options: d.options.filter((o) => o.style).reduce((acc, o) => optSet(acc, o.key, undefined), data.options) })}>Back to defaults</button>}</div>
+              {d.options.filter((o) => o.style && optShown(data.options, o, d.options)).map((o) => <OptionControl key={o.key} def={o} options={data.options} onChange={(options) => change({ options })} />)}
+              {!d.options.some((o) => o.style && o.when && optShown(data.options, o, d.options)) && <div className="muted" style={{ fontSize: 11.5 }}>{io.type === 'full-width' ? 'Put the caption on the photo to choose its shade, place and colour.' : 'Set Words to overlay to choose the shade, place and colour of the words.'}</div>}
             </div>
           )}
 
@@ -478,8 +488,9 @@ export function IOEditor() {
 
 // ---------------------------------------------------------------- canvas
 
-function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksTool }: {
+function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksTool, words }: {
   photo: PhotoRow; item: IOItem; tool: Tool; aspect: number | null; zoom: number; sel: Sel; setSel: (s: Sel) => void; onItem: (p: Partial<IOItem>) => void; marksTool: boolean
+  words: { type: string; options: IOData['options']; text: Record<string, string> } | null
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [ratio, setRatio] = useState(photo.width && photo.height ? photo.width / photo.height : 1.5) // width / height of the upright photo
@@ -500,7 +511,16 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
     return () => ro.disconnect()
   }, [ratio, zoom])
 
-  const drag = useRef<null | { kind: 'new'; what: 'crop' | 'keep' | 'rect'; x0: number; y0: number } | { kind: 'move'; target: Sel; dx: number; dy: number; box?: Box; at?: [number, number] } | { kind: 'resize'; target: Sel; corner: number; box: Box }>(null)
+  const drag = useRef<null
+    | { kind: 'new'; what: 'crop' | 'keep' | 'rect' | 'circle' | 'arrow'; x0: number; y0: number }
+    | { kind: 'draw'; pts: Pt[] }
+    | { kind: 'move'; target: Sel; dx: number; dy: number; box?: Box; at?: [number, number] }
+    | { kind: 'shift'; i: number; x0: number; y0: number; m: IOMark }
+    | { kind: 'end'; i: number; end: 'from' | 'to' }
+    | { kind: 'resize'; target: Sel; corner: number; box: Box }>(null)
+  const [drawing, setDrawing] = useState<Pt[] | null>(null)
+  const colourRef = useRef<MarkColour | undefined>(undefined)
+  colourRef.current = (item.marks ?? [])[item.marks?.length ? item.marks.length - 1 : 0]?.colour
   const pos = (e: React.MouseEvent | MouseEvent): [number, number] => {
     const svg = wrap.current!.querySelector('svg')!.getBoundingClientRect()
     return [Math.max(0, Math.min(1, (e.clientX - svg.left) / svg.width)), Math.max(0, Math.min(1, (e.clientY - svg.top) / svg.height))]
@@ -530,9 +550,10 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
   const down = (e: React.MouseEvent): void => {
     if (e.button !== 0) return
     const [x, y] = pos(e)
-    if (tool === 'crop' || tool === 'keep' || tool === 'rect') { drag.current = { kind: 'new', what: tool, x0: x, y0: y }; e.preventDefault() }
+    if (tool === 'crop' || tool === 'keep' || tool === 'rect' || tool === 'circle' || tool === 'arrow') { drag.current = { kind: 'new', what: tool, x0: x, y0: y }; e.preventDefault() }
+    else if (tool === 'line' && marksTool) { drag.current = { kind: 'draw', pts: [[x, y]] }; setDrawing([[x, y]]); e.preventDefault() }
     else if (tool === 'point' && marksTool) {
-      const marks = [...(item.marks ?? []), { shape: 'point' as const, at: [x, y] as [number, number], label: '', note: '' }]
+      const marks = [...(item.marks ?? []), { shape: 'point' as const, at: [x, y] as [number, number], label: '', note: '', ...(colourRef.current ? { colour: colourRef.current } : {}) }]
       onItem({ marks })
       setSel({ kind: 'mark', i: marks.length - 1 })
     } else setSel(null)
@@ -545,8 +566,15 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
     const [x, y] = pos(e)
     const b = boxOf(target)
     const m = target?.kind === 'mark' ? item.marks?.[target.i] : undefined
-    if (m?.shape === 'point') drag.current = { kind: 'move', target, dx: x - m.at![0], dy: y - m.at![1], at: m.at }
+    // 0.13: any mark moves as a whole (arrows and freehand lines too).
+    if (m && target?.kind === 'mark') drag.current = { kind: 'shift', i: target.i, x0: x, y0: y, m }
     else if (b) drag.current = { kind: 'move', target, dx: x - b[0], dy: y - b[1], box: b }
+  }
+  const startEnd = (e: React.MouseEvent, i: number, end: 'from' | 'to'): void => {
+    e.stopPropagation()
+    e.preventDefault()
+    setSel({ kind: 'mark', i })
+    drag.current = { kind: 'end', i, end }
   }
   const startResize = (e: React.MouseEvent, target: Sel, corner: number): void => {
     e.stopPropagation()
@@ -559,15 +587,27 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
       const g = drag.current
       if (!g || !wrap.current) return
       const [x, y] = pos(e)
-      if (g.kind === 'new') {
+      if (g.kind === 'draw') {
+        const last = g.pts[g.pts.length - 1]
+        if (Math.hypot(x - last[0], y - last[1]) > 0.002) { g.pts.push([x, y]); setDrawing(g.pts.slice()) }
+      } else if (g.kind === 'shift') {
+        const marks = (item.marks ?? []).slice()
+        marks[g.i] = moveMark(g.m, x - g.x0, y - g.y0)
+        onItem({ marks })
+      } else if (g.kind === 'end') {
+        const marks = (item.marks ?? []).slice()
+        marks[g.i] = { ...marks[g.i], [g.end]: [x, y] as Pt }
+        onItem({ marks })
+      } else if (g.kind === 'new') {
         const b = shaped(g.x0, g.y0, x, y, g.what === 'crop' ? aspect : null)
         if (g.what === 'crop') onItem({ crop: b })
         else if (g.what === 'keep') onItem({ keep: b })
         else {
           const marks = (item.marks ?? []).slice()
           const last = marks[marks.length - 1]
-          if (last && (last as IOMark & { _new?: boolean })._new) marks[marks.length - 1] = { ...last, box: b }
-          else marks.push({ shape: 'rect', box: b, label: '', note: '', _new: true } as IOMark)
+          const geo: Partial<IOMark> = g.what === 'arrow' ? { from: [g.x0, g.y0], to: [x, y] } : { box: b }
+          if (last && (last as IOMark & { _new?: boolean })._new) marks[marks.length - 1] = { ...last, ...geo }
+          else marks.push({ shape: g.what, ...geo, label: '', note: '', ...(colourRef.current ? { colour: colourRef.current } : {}), _new: true } as IOMark)
           onItem({ marks })
         }
       } else if (g.kind === 'move') {
@@ -586,11 +626,23 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
     const up = (): void => {
       const g = drag.current
       drag.current = null
-      if (g?.kind === 'new') {
-        if (g.what === 'rect') {
-          const marks = (item.marks ?? []).map((m) => { const { _new, ...rest } = m as IOMark & { _new?: boolean }; void _new; return rest })
+      if (g?.kind === 'draw') {
+        setDrawing(null)
+        const pts = fitLine(g.pts)
+        if (pts.length >= 2 && g.pts.length > 2) {
+          const marks = [...(item.marks ?? []), { shape: 'line' as const, points: pts, label: '', note: '', ...(colourRef.current ? { colour: colourRef.current } : {}) }]
           onItem({ marks })
           setSel({ kind: 'mark', i: marks.length - 1 })
+        }
+      }
+      if (g?.kind === 'new') {
+        if (g.what === 'rect' || g.what === 'circle' || g.what === 'arrow') {
+          let marks = (item.marks ?? []).map((m) => { const { _new, ...rest } = m as IOMark & { _new?: boolean }; void _new; return rest })
+          // A click without a drag makes no arrow.
+          const last = marks[marks.length - 1]
+          if (last?.shape === 'arrow' && Math.hypot(last.to![0] - last.from![0], last.to![1] - last.from![1]) < 0.01) marks = marks.slice(0, -1)
+          onItem({ marks })
+          setSel(marks.length ? { kind: 'mark', i: marks.length - 1 } : null)
         } else setSel({ kind: g.what })
       }
     }
@@ -614,17 +666,24 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
           {c && <path className="io-mask" fillRule="evenodd" d={`M0 0H1V1H0Z M${c[0]} ${c[1]}h${c[2]}v${c[3]}h${-c[2]}Z`} />}
           {c && <rect className={'io-crop' + (sel?.kind === 'crop' ? ' on' : '')} x={c[0]} y={c[1]} width={c[2]} height={c[3]} onMouseDown={(e) => startMove(e, { kind: 'crop' })} />}
           {item.keep && <rect className={'io-keep' + (sel?.kind === 'keep' ? ' on' : '')} x={item.keep[0]} y={item.keep[1]} width={item.keep[2]} height={item.keep[3]} onMouseDown={(e) => startMove(e, { kind: 'keep' })} />}
-          {(item.marks ?? []).map((m, i) => (m.shape === 'rect' && m.box
-            ? <rect key={i} className={'io-mark' + (sel?.kind === 'mark' && sel.i === i ? ' on' : '')} x={m.box[0]} y={m.box[1]} width={m.box[2]} height={m.box[3]} onMouseDown={(e) => startMove(e, { kind: 'mark', i })} />
-            : null))}
+          {(item.marks ?? []).map((m, i) => <MarkShapeSvg key={i} m={m} sx={ratio} sy={1} on={sel?.kind === 'mark' && sel.i === i} onDown={(e) => startMove(e, { kind: 'mark', i })} />)}
+          {drawing && drawing.length > 1 && <polyline className="io-mark-line" points={drawing.map((p) => p.join(',')).join(' ')} style={{ stroke: MARK_HEX[colourRef.current ?? 'accent'] }} />}
         </svg>
+        {words && <WordsLayer type={words.type} options={words.options} text={words.text} crop={c} keep={item.keep} guide />}
         {c && handles({ kind: 'crop' }, c)}
         {item.keep && handles({ kind: 'keep' }, item.keep)}
-        {(item.marks ?? []).map((m, i) => (m.shape === 'rect' && m.box ? <span key={i}>{handles({ kind: 'mark', i }, m.box)}</span> : null))}
+        {(item.marks ?? []).map((m, i) => ((m.shape === 'rect' || m.shape === 'circle') && m.box ? <span key={i}>{handles({ kind: 'mark', i }, m.box)}</span> : null))}
+        {(item.marks ?? []).map((m, i) => (m.shape === 'arrow' && tool === 'select' && sel?.kind === 'mark' && sel.i === i ? (
+          <span key={'e' + i}>{(['from', 'to'] as const).map((k) => <div key={k} className="io-handle round" style={{ left: `${m[k]![0] * 100}%`, top: `${m[k]![1] * 100}%` }} onMouseDown={(e) => startEnd(e, i, k)} title={k === 'from' ? 'Tail' : 'Head'} />)}</span>
+        ) : null))}
         {/* Numbers and points are HTML so they keep their size whatever the photo's shape. */}
         {(item.marks ?? []).map((m, i) => {
-          const at = m.shape === 'point' ? m.at! : [m.box![0], m.box![1]]
-          return <div key={i} className={'io-num' + (m.shape === 'point' ? ' pt' : '') + (sel?.kind === 'mark' && sel.i === i ? ' on' : '')} style={{ left: `${at[0] * 100}%`, top: `${at[1] * 100}%` }} onMouseDown={(e) => startMove(e, { kind: 'mark', i })} title={m.label || `Mark ${i + 1}`}>{i + 1}</div>
+          const at = markAnchor(m)
+          return (
+            <div key={i} className={'io-num' + (m.shape === 'point' || m.shape === 'arrow' || m.shape === 'line' ? ' pt' : '') + (sel?.kind === 'mark' && sel.i === i ? ' on' : '')} style={{ left: `${at[0] * 100}%`, top: `${at[1] * 100}%`, ...numStyle(m.colour) }} onMouseDown={(e) => startMove(e, { kind: 'mark', i })} title={m.label || `Mark ${i + 1}`}>
+              {i + 1}{m.labelOnPhoto && m.label && <span className="io-marktag">{m.label}</span>}
+            </div>
+          )
         })}
         {item.keep && <div className="io-tag keep" style={{ left: `${item.keep[0] * 100}%`, top: `${item.keep[1] * 100}%` }}>keep visible</div>}
         {c && <div className="io-tag" style={{ left: `${c[0] * 100}%`, top: `${(c[1] + c[3]) * 100}%` }}>crop</div>}
@@ -633,10 +692,104 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
   )
 }
 
+// ---------------------------------------------------------------- 0.13: options, mark drawing
+
+const optHas = (o: IOData['options'], def: IOOption): boolean => {
+  const [a, b] = def.key.split('.')
+  const v = o[a]
+  return b ? !!v && typeof v === 'object' && (v as Record<string, unknown>)[b] !== undefined : v !== undefined
+}
+
+function OptionControl({ def, options, onChange }: { def: IOOption; options: IOData['options']; onChange: (o: IOData['options']) => void }) {
+  const v = optVal(options, def)
+  if (def.control === 'slider') {
+    const pct = Math.round(Number(v) * 100)
+    return (
+      <label className="col" style={{ gap: 3 }}>
+        <span className="label">{def.label} <span className="muted mono">{pct}%</span></span>
+        <input type="range" min={0} max={100} step={5} value={pct} onChange={(e) => onChange(optSet(options, def.key, Number(e.target.value) / 100))} />
+      </label>
+    )
+  }
+  return (
+    <label className="col" style={{ gap: 3 }}>
+      <span className="label">{def.label}</span>
+      <select className="select" value={String(v)} onChange={(e) => onChange(optSet(options, def.key, e.target.value))}>
+        {def.values.map((x) => <option key={x} value={x}>{def.names?.[x] ?? x[0].toUpperCase() + x.slice(1).replace('-', ' ')}</option>)}
+      </select>
+    </label>
+  )
+}
+
+/** The number's colours for a mark colour. */
+export function numStyle(c: MarkColour | undefined): React.CSSProperties {
+  const k = c ?? 'accent'
+  return { background: MARK_HEX[k], color: k === 'black' || k === 'red' ? '#fff' : '#1a1408' }
+}
+
+/** An arrow head at `to`, in the svg's own units; sx, sy = pixels per unit (any common scale). */
+function arrowHead(from: Pt, to: Pt, sx: number, sy: number, len = 0.045): string {
+  const dx = (to[0] - from[0]) * sx, dy = (to[1] - from[1]) * sy
+  const d = Math.hypot(dx, dy) || 1
+  const ux = dx / d, uy = dy / d
+  const L = Math.min(len, d * 0.6)
+  const bx = to[0] * sx - ux * L, by = to[1] * sy - uy * L
+  const w = L * 0.55
+  const pts: Pt[] = [[to[0] * sx, to[1] * sy], [bx - uy * w, by + ux * w], [bx + uy * w, by - ux * w]]
+  return pts.map(([x, y]) => `${x / sx},${y / sy}`).join(' ')
+}
+
+/** One mark drawn in an svg whose units are photo fractions (points are drawn as HTML numbers instead). */
+function MarkShapeSvg({ m, sx, sy, on, onDown }: { m: IOMark; sx: number; sy: number; on?: boolean; onDown?: (e: React.MouseEvent) => void }) {
+  const col = MARK_HEX[m.colour ?? 'accent']
+  const cls = 'io-mark' + (on ? ' on' : '')
+  const st = { stroke: col }
+  if ((m.shape === 'rect') && m.box) return <rect className={cls} style={{ ...st, fill: col + '1a' }} x={m.box[0]} y={m.box[1]} width={m.box[2]} height={m.box[3]} onMouseDown={onDown} />
+  if (m.shape === 'circle' && m.box) return <ellipse className={cls} style={{ ...st, fill: col + '14' }} cx={m.box[0] + m.box[2] / 2} cy={m.box[1] + m.box[3] / 2} rx={m.box[2] / 2} ry={m.box[3] / 2} onMouseDown={onDown} />
+  if (m.shape === 'arrow' && m.from && m.to) return (
+    <g onMouseDown={onDown} className="io-mark-g">
+      <line className="io-mark-hit" x1={m.from[0]} y1={m.from[1]} x2={m.to[0]} y2={m.to[1]} />
+      <line className={cls + ' io-mark-line'} style={st} x1={m.from[0]} y1={m.from[1]} x2={m.to[0]} y2={m.to[1]} />
+      <polygon className="io-mark-head" style={{ fill: col }} points={arrowHead(m.from, m.to, sx, sy)} />
+    </g>
+  )
+  if (m.shape === 'line' && m.points) {
+    const pts = m.points.map((p) => p.join(',')).join(' ')
+    return <g onMouseDown={onDown} className="io-mark-g"><polyline className="io-mark-hit" points={pts} /><polyline className={cls + ' io-mark-line'} style={st} points={pts} /></g>
+  }
+  return null
+}
+
+/** The marks of an annotated detail over a cropped photo (rough preview). */
+function PvMarks({ item, ratio }: { item: IOItem; ratio: number }) {
+  const c = item.crop ?? ([0, 0, 1, 1] as Box)
+  const marks = item.marks ?? []
+  return (
+    <>
+      <svg className="io-pv-marks" viewBox={`${c[0]} ${c[1]} ${c[2]} ${c[3]}`} preserveAspectRatio="none">
+        {marks.map((m, i) => <MarkShapeSvg key={i} m={m} sx={ratio} sy={1} />)}
+      </svg>
+      {marks.map((m, i) => {
+        const at = markAnchor(m)
+        const x = (at[0] - c[0]) / c[2], y = (at[1] - c[1]) / c[3]
+        return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? <div key={i} className="io-num static pv" style={{ left: `${x * 100}%`, top: `${y * 100}%`, ...numStyle(m.colour) }}>{i + 1}{m.labelOnPhoto && m.label && <span className="io-marktag">{m.label}</span>}</div> : null
+      })}
+    </>
+  )
+}
+
 function BoxFields({ item, sel, onItem, onClear }: { item: IOItem; sel: Sel; onItem: (p: Partial<IOItem>) => void; onClear: () => void }) {
   const m = sel?.kind === 'mark' ? item.marks?.[sel.i] : undefined
   const b = sel?.kind === 'crop' ? item.crop : sel?.kind === 'keep' ? item.keep : m?.box
   const at = m?.shape === 'point' ? m.at : undefined
+  if (m && (m.shape === 'arrow' || m.shape === 'line')) return (
+    <div className="io-boxfields row">
+      <b>Mark {(sel as { i: number }).i + 1} · {SHAPE_NAMES[m.shape]}</b>
+      <span className="muted">{m.shape === 'arrow' ? 'Drag the arrow to move it, or its round ends to change it.' : `Drag the line to move it (${m.points?.length ?? 0} points).`}</span>
+      <span className="grow" />
+      <button className="btn small ghost" onClick={onClear}>Delete mark</button>
+    </div>
+  )
   if (!sel || (!b && !at)) return <div className="io-boxfields muted">{item.crop || item.keep || item.marks?.length ? 'Click a box or mark (Select) to move it, drag its corners to resize, or type exact values.' : 'Choose a tool above and draw on the photo.'}</div>
   const name = sel.kind === 'crop' ? 'Crop' : sel.kind === 'keep' ? 'Keep visible' : `Mark ${sel.i + 1}`
   const num = (v: number, on: (n: number) => void, label: string) => (
@@ -669,10 +822,20 @@ function MarksList({ item, sel, setSel, onItem }: { item: IOItem; sel: Sel; setS
       <div className="hname">Marks <span className="meta">numbered in this order on the site</span></div>
       {marks.map((m, i) => (
         <div key={i} className={'io-markrow' + (sel?.kind === 'mark' && sel.i === i ? ' on' : '')} onClick={() => setSel({ kind: 'mark', i })}>
-          <div className="io-num static">{i + 1}</div>
+          <div className="io-num static" style={numStyle(m.colour)}>{i + 1}</div>
           <div className="col grow" style={{ gap: 4 }}>
+            <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+              <span className="muted" style={{ fontSize: 11 }}>{SHAPE_NAMES[m.shape]}</span>
+              <span className="grow" />
+              <span className="io-swatches" title="Colour">
+                {MARK_COLOURS.map((c) => <button key={c} className={'io-sw' + ((m.colour ?? 'accent') === c ? ' on' : '')} style={{ background: MARK_HEX[c] }} title={c === 'accent' ? "Accent (the site's own colour)" : c[0].toUpperCase() + c.slice(1)} onClick={(e) => { e.stopPropagation(); upd(i, { colour: c }) }} />)}
+              </span>
+            </div>
             <input className="field" placeholder="Label" value={m.label} onChange={(e) => upd(i, { label: e.target.value })} />
             <textarea className="field" rows={2} placeholder="Note" value={m.note} onChange={(e) => upd(i, { note: e.target.value })} />
+            <label className="row" style={{ gap: 5, fontSize: 11.5, alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+              <input type="checkbox" checked={!!m.labelOnPhoto} onChange={(e) => upd(i, { labelOnPhoto: e.target.checked || undefined })} />Label on photo
+            </label>
           </div>
           <div className="col" style={{ gap: 0 }}>
             <button className="iconbtn small" disabled={i === 0} onClick={(e) => { e.stopPropagation(); move(i, -1) }}><Icon name="up" size={11} /></button>
@@ -758,7 +921,8 @@ function Preview({ io, data, narrow, series, part, slot }: { io: ImageObject; da
     const s = series.find((x) => x.id === data.source?.seriesId)
     switch (io.type) {
       case 'full-width':
-        return <div className={'io-pv-fw fade-' + (data.options.fade ?? 'none')}><Cropped id={first?.photo} crop={first?.crop} />{t.caption && <div className="io-pv-cap">{t.caption}</div>}</div>
+        if (wordsOn(io.type, data.options)) return <div className="io-pv-fw" style={{ position: 'relative' }}><Cropped id={first?.photo} crop={first?.crop} /><WordsLayer type={io.type} options={data.options} text={t} crop={first?.crop} keep={first?.keep} inCrop /></div>
+        return <div className={'io-pv-fw fade-' + String(data.options.fade ?? 'none')}><Cropped id={first?.photo} crop={first?.crop} />{t.caption && <div className="io-pv-cap">{t.caption}</div>}</div>
       case 'inset-image': {
         const ps = part ? paragraphs(part.writeup) : []
         const at = data.anchor ? ps.findIndex((p) => quoteOf(p) === data.anchor!.quote) : -1
@@ -775,21 +939,22 @@ function Preview({ io, data, narrow, series, part, slot }: { io: ImageObject; da
       case 'story-card':
         return <div className="io-pv-card" style={{ width: narrow ? '70%' : '45%' }}><Cropped id={first?.photo} crop={first?.crop} shape={1} /><div className="io-pv-h small">{t.headline || 'Headline'}</div>{t.summary && <div className="io-pv-cap">{t.summary}</div>}</div>
       case 'gallery-poster': {
-        const layout = narrow && data.options.layout === 'overlay' ? 'below' : data.options.layout ?? 'overlay'
+        const layout = narrow && data.options.layout === 'overlay' ? 'below' : String(data.options.layout ?? 'overlay')
         const words = <div className="io-pv-words"><div className="io-pv-h big">{t.headline || 'Headline'}</div>{t.deck && <div>{t.deck}</div>}{t.actionLabel && <span className="io-pv-btn">{t.actionLabel}</span>}</div>
         const k = first?.keep
         const c = first?.crop
         // Words away from the keep-visible area: the side of the crop it leaves most room on.
         let left = true
         if (k) { const cx = c ? (k[0] + k[2] / 2 - c[0]) / c[2] : k[0] + k[2] / 2; left = cx > 0.5 }
-        if (layout === 'overlay') return <div className="io-pv-poster"><Cropped id={first?.photo} crop={c} /><div className={'io-pv-over ' + (left ? 'l' : 'r')}>{words}</div></div>
+        void left
+        if (layout === 'overlay') return <div className="io-pv-poster"><Cropped id={first?.photo} crop={c} /><WordsLayer type={io.type} options={data.options} text={t} crop={c} keep={k} inCrop /></div>
         if (layout === 'split') return <div className="io-pv-split" style={{ flexDirection: narrow ? 'column' : 'row' }}><div style={{ flex: 1 }}><Cropped id={first?.photo} crop={c} /></div><div style={{ flex: 1 }}>{words}</div></div>
         return <div><Cropped id={first?.photo} crop={c} />{words}</div>
       }
       case 'photo-sequence':
         return <div>{t.headline && <div className="io-pv-h">{t.headline}</div>}{t.deck && <div className="io-pv-cap">{t.deck}</div>}<div className="io-pv-seq" style={{ gridTemplateColumns: `repeat(${narrow ? 1 : Math.min(3, Math.max(1, it.length))}, 1fr)` }}>{it.map((x, i) => <div key={x.photo}><Cropped id={x.photo} crop={x.crop} /><div className="io-pv-cap"><b>{i + 1}.</b> {photoText(x, 'caption')}</div></div>)}</div></div>
       case 'annotated-detail':
-        return <div><div style={{ position: 'relative' }}><Cropped id={first?.photo} crop={first?.crop} />{(first?.marks ?? []).map((m, i) => { const at = m.shape === 'point' ? m.at! : [m.box![0], m.box![1]]; const c = first?.crop; const x = c ? (at[0] - c[0]) / c[2] : at[0]; const y = c ? (at[1] - c[1]) / c[3] : at[1]; return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? <div key={i} className="io-num static pv" style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>{i + 1}</div> : null })}</div>
+        return <div><div style={{ position: 'relative' }}><Cropped id={first?.photo} crop={first?.crop} />{first && <PvMarks item={first} ratio={(() => { const p = byId.get(first.photo); return p && p.width && p.height ? p.width / p.height : 1.5 })()} />}</div>
           <ol className="io-pv-notes">{(first?.marks ?? []).map((m, i) => <li key={i}><b>{m.label || `Mark ${i + 1}`}</b>{m.note ? ` — ${m.note}` : ''}</li>)}</ol>{t.caption && <div className="io-pv-cap">{t.caption}</div>}</div>
       case 'map-inset': {
         const ids = it.length ? it.map((x) => x.photo) : pagePhotos(series, io)

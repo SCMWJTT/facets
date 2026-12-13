@@ -502,8 +502,8 @@ describe('Publishing (fake GitHub and R2)', () => {
     expect(r.result).toBe('live')
     const log = pub.readLog(fx.site.id, 'P-0001')
     expect(log).toMatch(/==== P-0001 · /)
-    expect(log).toMatch(/Commit c\d+/)
-    expect(log).toMatch(/WEBSITE ok: Website built \(Cloudflare Pages\)/)
+    expect(log).toMatch(/COMMIT  c\d+/)
+    expect(log).toMatch(/BUILD  ok: Website built \(Cloudflare Pages\)/)
     expect(pub.history(fx.site.id)[0].hasLog).toBe(true)
     const fx2 = await fixture('v060pub8')
     const bad = fakeWorld({ receiver: true, webFail: true })
@@ -515,7 +515,7 @@ describe('Publishing (fake GitHub and R2)', () => {
     expect([r2.result, r2.code]).toEqual(['build_failed', 'PUB-202'])
     expect(events.at(-1)).toMatchObject({ step: 'failed', finished: true })
     expect(p2.history(fx2.site.id)[0].error).toMatch(/^Website build failed \(Cloudflare Pages: Building\)/)
-    expect(p2.readLog(fx2.site.id, 'P-0001')).toMatch(/WEBSITE failed/)
+    expect(p2.readLog(fx2.site.id, 'P-0001')).toMatch(/BUILD  failed/)
   }, 120000)
 
   it('a refused delivery is shown with the site\'s reason and nothing is marked live', async () => {

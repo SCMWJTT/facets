@@ -1,6 +1,7 @@
 // 0.6.0: the "Publish on" ticks for Series and photos.
 import { SiteIOList } from './ImageObjects'
 import { useEffect, useState } from 'react'
+import { cleanKey, keyWarning } from '@shared/keycheck'
 import { act, call } from '../api'
 import { Dialog, confirm, prompt } from './ui'
 import { Icon } from './Icon'
@@ -268,9 +269,11 @@ function KeyRow({ site, k, label, help }: { site: Site; k: KeyName; label: strin
   const [editing, setEditing] = useState(!tail)
   const [v, setV] = useState('')
   useEffect(() => setEditing(!tail), [tail])
+  const typed = keyWarning(k, v)
+  const saved = site.keys.warnings?.[k]
   const save = async (): Promise<void> => {
-    if (!v.trim()) return
-    const r = await act('setSiteKey', site.id, k, v)
+    if (!cleanKey(v)) return
+    const r = await act('setSiteKey', site.id, k, cleanKey(v))
     if (r?.ok) { setV(''); setEditing(false) }
   }
   return (
@@ -279,7 +282,7 @@ function KeyRow({ site, k, label, help }: { site: Site; k: KeyName; label: strin
       {editing ? (
         <div className="row" style={{ alignItems: 'center' }}>
           <input className="field mono grow" type="password" autoComplete="off" spellCheck={false} value={v} placeholder="Paste the key here" onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void save()} />
-          <button className="btn" disabled={!v.trim()} onClick={() => void save()}>Save key</button>
+          <button className="btn" disabled={!cleanKey(v)} onClick={() => void save()}>Save key</button>
           {tail && <button className="btn ghost" onClick={() => { setV(''); setEditing(false) }}>Cancel</button>}
         </div>
       ) : (
@@ -289,6 +292,8 @@ function KeyRow({ site, k, label, help }: { site: Site; k: KeyName; label: strin
           <button className="btn ghost" onClick={async () => { if (await confirm(`Remove the ${label.toLowerCase()}?`, 'It is deleted from this computer. Publishing to this site stops until a key is saved again.', 'Remove', true)) void act('removeSiteKey', site.id, k) }}>Remove key</button>
         </div>
       )}
+      {editing && typed && <div className="keywarn"><Icon name="alert" size={12} />{typed} You can still save it.</div>}
+      {!editing && saved && <div className="keywarn"><Icon name="alert" size={12} />{saved} Check it, or replace it.</div>}
       <div className="muted" style={{ fontSize: 11 }}>{help} Stored encrypted by Windows on this computer only.</div>
     </div>
   )

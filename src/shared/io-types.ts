@@ -7,13 +7,36 @@ export type IOSlot = 'lead' | 'body' | 'end'
 export type IOTool = 'crop' | 'keep' | 'marks'
 export type Box = [number, number, number, number] // x, y, width, height as fractions of the upright photo
 
+export type MarkShape = 'point' | 'rect' | 'arrow' | 'circle' | 'line'
+export type MarkColour = 'accent' | 'white' | 'black' | 'red' | 'yellow'
+export const MARK_COLOURS: MarkColour[] = ['accent', 'white', 'black', 'red', 'yellow']
+/** How Facets draws each colour (the site maps the names to its own shades; accent is Facets' mark yellow-orange). */
+export const MARK_HEX: Record<MarkColour, string> = { accent: '#f2b84b', white: '#ffffff', black: '#111111', red: '#e5484d', yellow: '#ffe14d' }
+export type Pt = [number, number]
+
 export interface IOMark {
-  shape: 'point' | 'rect'
-  at?: [number, number]
-  box?: Box
+  shape: MarkShape
+  at?: Pt // point
+  box?: Box // rect, circle
+  from?: Pt // arrow: tail (the number sits here)
+  to?: Pt // arrow: head
+  points?: Pt[] // line (freehand): 2 to 200 points
   label: string
   note: string
+  colour?: MarkColour // 0.2; missing = accent
+  labelOnPhoto?: boolean // 0.2; true = the label shows as a tag on the photo
 }
+
+/** 0.2: the shade behind words on a photo. */
+export interface IOOverlay {
+  kind?: 'gradient' | 'solid' | 'none'
+  from?: 'auto' | 'bottom' | 'top' | 'left' | 'right'
+  strength?: number // 0 to 1
+  colour?: 'dark' | 'light'
+}
+
+/** Option values; `overlay` is nested (0.2). */
+export type IOOptions = { [key: string]: string | IOOverlay | undefined }
 
 export interface IOItem {
   photo: number // library row id (Photo ID at export)
@@ -40,7 +63,7 @@ export interface IOData {
   destination?: IORef | null
   source?: IORef | null
   anchor?: IOAnchor | null
-  options: Record<string, string>
+  options: IOOptions
 }
 
 export interface ImageObject extends IOData {
@@ -67,13 +90,22 @@ export interface IOTextField {
   required?: boolean
   long?: boolean
   hint?: string
+  maxLength?: number // 0.13: guide length for writers (Editorial Exchange 1.4 `limits`); longer is allowed but flagged
 }
 
 export interface IOOption {
-  key: string
+  key: string // 'overlay.kind' etc. are kept nested: options.overlay.kind
   label: string
   values: string[]
-  default: string
+  default: string | number
+  /** 0.13: 'slider' = a number 0 to 1 shown as 0–100%. */
+  control?: 'choice' | 'slider'
+  /** 0.13: shown in the Style section; never stored as a default, so records stay short (IO Standard 0.2 §2). */
+  style?: boolean
+  /** 0.13: only shown (and sent) when another option has one of these values. */
+  when?: { key: string; is: string[] }
+  /** Plain names for the values. */
+  names?: Record<string, string>
 }
 
 export interface IOTypeDef {
@@ -94,12 +126,30 @@ export interface IOTypeDef {
   source?: boolean // may show a whole Story or Collection instead of chosen photos
 }
 
+/** 0.13 (IO Standard 0.2 §2.1): the style options for words on a photo. */
+function wordsOnPhoto(when: { key: string; is: string[] }, button: boolean): IOOption[] {
+  const o: IOOption[] = [
+    { key: 'overlay.kind', label: 'Shade behind the words', values: ['gradient', 'solid', 'none'], default: 'gradient', style: true, when, names: { gradient: 'Gradient', solid: 'Even tint', none: 'None' } },
+    { key: 'overlay.from', label: 'Gradient from', values: ['auto', 'bottom', 'top', 'left', 'right'], default: 'auto', style: true, when: { key: 'overlay.kind', is: ['gradient'] }, names: { auto: 'The side the words are on' } },
+    { key: 'overlay.strength', label: 'Strength', values: [], default: 0.55, control: 'slider', style: true, when: { key: 'overlay.kind', is: ['gradient', 'solid'] } },
+    { key: 'overlay.colour', label: 'Shade', values: ['dark', 'light'], default: 'dark', style: true, when: { key: 'overlay.kind', is: ['gradient', 'solid'] }, names: { dark: 'Dark (for light words)', light: 'Light (for dark words)' } },
+    { key: 'textPosition', label: 'Words go', values: ['auto', 'bottom-left', 'bottom-right', 'top-left', 'top-right', 'left', 'right', 'center'], default: 'auto', style: true, when, names: { auto: 'Away from the keep-visible area' } },
+    { key: 'textTone', label: 'Words colour', values: ['auto', 'light', 'dark'], default: 'auto', style: true, when, names: { auto: 'To suit the shade' } }
+  ]
+  if (button) o.push({ key: 'buttonStyle', label: 'Button', values: ['solid', 'outline', 'link', 'none'], default: 'solid', style: true, names: { link: 'Text link', none: 'None (the poster still opens)' } })
+  return o
+}
+
 export const IO_TYPES: IOTypeDef[] = [
   {
     type: 'full-width', name: 'Full-width image', blurb: 'One photo across the page, cropped for this use.',
     owners: ['story', 'collection', 'site'], slots: ['lead', 'body', 'end'], minPhotos: 1, maxPhotos: 1, tools: ['crop', 'keep'],
     text: [{ key: 'caption', label: 'Caption', long: true }], itemText: ['alt'],
-    options: [{ key: 'fade', label: 'Fade edge (where words may sit)', values: ['none', 'left', 'right', 'top', 'bottom'], default: 'none' }]
+    options: [
+      { key: 'fade', label: 'Fade edge (where words may sit)', values: ['none', 'left', 'right', 'top', 'bottom'], default: 'none' },
+      { key: 'captionOn', label: 'Caption', values: ['below', 'image'], default: 'below', style: true, names: { below: 'Below the photo', image: 'On the photo' } },
+      ...wordsOnPhoto({ key: 'captionOn', is: ['image'] }, false)
+    ]
   },
   {
     type: 'inset-image', name: 'Inset image', blurb: 'A small photo beside a paragraph of the write-up.',
@@ -123,7 +173,7 @@ export const IO_TYPES: IOTypeDef[] = [
     type: 'gallery-poster', name: 'Gallery poster', blurb: 'A large photo with big words that opens a Story or Collection.',
     owners: ['story', 'collection', 'site'], slots: ['lead', 'end'], minPhotos: 1, maxPhotos: 1, tools: ['crop', 'keep'],
     text: [{ key: 'headline', label: 'Headline', required: true }, { key: 'deck', label: 'Supporting line', long: true }, { key: 'actionLabel', label: 'Button words', hint: 'e.g. See the photographs' }], itemText: ['alt'],
-    options: [{ key: 'layout', label: 'Words', values: ['overlay', 'split', 'below'], default: 'overlay' }], destination: 'any'
+    options: [{ key: 'layout', label: 'Words', values: ['overlay', 'split', 'below'], default: 'overlay' }, ...wordsOnPhoto({ key: 'layout', is: ['overlay'] }, true)], destination: 'any'
   },
   {
     type: 'photo-sequence', name: 'Photo sequence', blurb: 'Photos in a set order, each with a step caption.',
@@ -208,3 +258,142 @@ export function clampBox(b: Box, min = 0.01): Box {
   const r = (v: number): number => Math.round(v * 10000) / 10000
   return [r(x), r(y), r(w), r(h)]
 }
+
+// ---------------------------------------------------------------- 0.13: options, marks, limits
+
+/** The guide lengths writers get (Editorial Exchange 1.4 `limits`), also each text field's maxLength. */
+export const IO_LIMITS: Record<string, number> = { headline: 60, deck: 160, summary: 200, caption: 220, actionLabel: 28, title: 80, alt: 160, label: 32, note: 180 }
+for (const t of IO_TYPES) for (const f of t.text) f.maxLength = IO_LIMITS[f.key]
+
+/** An option's stored value ('overlay.kind' reads options.overlay.kind), or undefined when not chosen. */
+export function optGet(o: IOOptions, key: string): string | number | undefined {
+  const [a, b] = key.split('.')
+  const v = o[a]
+  if (b) return v && typeof v === 'object' ? (v as Record<string, string | number | undefined>)[b] : undefined
+  return typeof v === 'string' ? v : undefined
+}
+
+/** The option's value, or its default. */
+export function optVal(o: IOOptions, def: IOOption): string | number {
+  return optGet(o, def.key) ?? def.default
+}
+
+/** Set (or with undefined, clear) an option; returns a new object. */
+export function optSet(o: IOOptions, key: string, v: string | number | undefined): IOOptions {
+  const [a, b] = key.split('.')
+  const out: IOOptions = { ...o }
+  if (!b) { if (v === undefined) delete out[a]; else out[a] = String(v); return out }
+  const cur = { ...((typeof out[a] === 'object' ? out[a] : {}) as Record<string, unknown>) }
+  if (v === undefined) delete cur[b]; else cur[b] = v
+  if (Object.keys(cur).length) out[a] = cur as IOOverlay
+  else delete out[a]
+  return out
+}
+
+/** Is the option in play (its `when` condition holds)? */
+export function optShown(o: IOOptions, def: IOOption, all: IOOption[]): boolean {
+  if (!def.when) return true
+  const dep = all.find((x) => x.key === def.when!.key)
+  if (dep && !optShown(o, dep, all)) return false
+  const v = dep ? optVal(o, dep) : optGet(o, def.when.key)
+  return def.when.is.includes(String(v))
+}
+
+/** Keep only option values the type knows (cleanData). Unknown types keep plain strings as before. */
+export function cleanOptions(raw: unknown, type?: string): IOOptions {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const d = type ? ioType(type) : undefined
+  const out: IOOptions = {}
+  if (!d) { for (const [k, v] of Object.entries(src)) if (typeof v === 'string') out[k] = v; return out }
+  let res: IOOptions = out
+  for (const o of d.options) {
+    const [a, b] = o.key.split('.')
+    const v = b ? (src[a] && typeof src[a] === 'object' ? (src[a] as Record<string, unknown>)[b] : undefined) : src[a]
+    if (o.control === 'slider') { if (typeof v === 'number' && Number.isFinite(v)) res = optSet(res, o.key, Math.round(Math.max(0, Math.min(1, v)) * 100) / 100) }
+    else if (typeof v === 'string' && o.values.includes(v)) res = optSet(res, o.key, v)
+  }
+  return res
+}
+
+const r4 = (v: number): number => Math.round(Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0)) * 10000) / 10000
+export const clampPt = (p: unknown): Pt | undefined => (Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number') ? [r4(p[0]), r4(p[1])] : undefined)
+
+/** Ramer–Douglas–Peucker: keeps the first and last points; tolerance in photo fractions. */
+export function simplifyPath(pts: Pt[], tol = 0.003): Pt[] {
+  if (pts.length < 3) return pts.slice()
+  const keep = new Array(pts.length).fill(false)
+  keep[0] = keep[pts.length - 1] = true
+  const stack: [number, number][] = [[0, pts.length - 1]]
+  while (stack.length) {
+    const [i, j] = stack.pop()!
+    const [ax, ay] = pts[i], [bx, by] = pts[j]
+    const dx = bx - ax, dy = by - ay
+    const len = Math.hypot(dx, dy)
+    let far = -1, fd = 0
+    for (let k = i + 1; k < j; k++) {
+      const [px, py] = pts[k]
+      const d = len ? Math.abs(dy * px - dx * py + bx * ay - by * ax) / len : Math.hypot(px - ax, py - ay)
+      if (d > fd) { fd = d; far = k }
+    }
+    if (far >= 0 && fd > tol) { keep[far] = true; stack.push([i, far], [far, j]) }
+  }
+  return pts.filter((_, k) => keep[k])
+}
+
+/** A freehand line as stored and sent: simplified, 2 to 200 points (tolerance grows until it fits). */
+export function fitLine(pts: Pt[], tol = 0.003): Pt[] {
+  const clean = pts.map((p) => clampPt(p)!).filter(Boolean)
+  if (clean.length < 2) return clean.length === 1 ? [clean[0], clean[0]] : []
+  let out = simplifyPath(clean, tol)
+  let t = tol
+  while (out.length > 200) { t *= 1.6; out = simplifyPath(clean, t) }
+  if (out.length > 200) out = [...out.slice(0, 199), out[out.length - 1]]
+  return out
+}
+
+/** A mark made safe (cleanData, export): known shape, coordinates clamped to 0–1, colour known. */
+export function cleanMark(m: unknown): IOMark | null {
+  if (!m || typeof m !== 'object') return null
+  const x = m as Record<string, unknown>
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+  const box = (b: unknown): Box | undefined => (Array.isArray(b) && b.length === 4 && b.every((v) => typeof v === 'number') ? clampBox(b as Box) : undefined)
+  const base: IOMark = { shape: 'point', label: str(x.label), note: str(x.note) }
+  if (typeof x.colour === 'string' && (MARK_COLOURS as string[]).includes(x.colour)) base.colour = x.colour as MarkColour
+  if (x.labelOnPhoto === true) base.labelOnPhoto = true
+  switch (x.shape) {
+    case 'rect': return { ...base, shape: 'rect', box: box(x.box) ?? [0.4, 0.4, 0.2, 0.2] }
+    case 'circle': return { ...base, shape: 'circle', box: box(x.box) ?? [0.4, 0.4, 0.2, 0.2] }
+    case 'arrow': return { ...base, shape: 'arrow', from: clampPt(x.from) ?? [0.3, 0.7], to: clampPt(x.to) ?? [0.5, 0.5] }
+    case 'line': {
+      const pts = Array.isArray(x.points) ? (x.points.map(clampPt).filter(Boolean) as Pt[]) : []
+      const line = fitLine(pts)
+      return line.length >= 2 ? { ...base, shape: 'line', points: line } : null
+    }
+    default: return { ...base, shape: 'point', at: clampPt(x.at) ?? [0.5, 0.5] }
+  }
+}
+
+/** Where a mark's number sits (IO Standard 0.2 §2.2). */
+export function markAnchor(m: IOMark): Pt {
+  switch (m.shape) {
+    case 'point': return m.at ?? [0.5, 0.5]
+    case 'arrow': return m.from ?? [0.5, 0.5]
+    case 'line': return m.points?.[0] ?? [0.5, 0.5]
+    default: return m.box ? [m.box[0], m.box[1]] : [0.5, 0.5]
+  }
+}
+
+/** Move a whole mark by dx, dy (kept inside the photo). */
+export function moveMark(m: IOMark, dx: number, dy: number): IOMark {
+  const pts: Pt[] = m.shape === 'point' ? [m.at!] : m.shape === 'arrow' ? [m.from!, m.to!] : m.shape === 'line' ? m.points! : [[m.box![0], m.box![1]], [m.box![0] + m.box![2], m.box![1] + m.box![3]]]
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
+  const ddx = Math.max(-Math.min(...xs), Math.min(1 - Math.max(...xs), dx))
+  const ddy = Math.max(-Math.min(...ys), Math.min(1 - Math.max(...ys), dy))
+  const mv = (p: Pt): Pt => [r4(p[0] + ddx), r4(p[1] + ddy)]
+  if (m.shape === 'point') return { ...m, at: mv(m.at!) }
+  if (m.shape === 'arrow') return { ...m, from: mv(m.from!), to: mv(m.to!) }
+  if (m.shape === 'line') return { ...m, points: m.points!.map(mv) }
+  return { ...m, box: clampBox([m.box![0] + ddx, m.box![1] + ddy, m.box![2], m.box![3]]) }
+}
+
+export const SHAPE_NAMES: Record<MarkShape, string> = { point: 'Point', rect: 'Rectangle', arrow: 'Arrow', circle: 'Circle', line: 'Freehand line' }

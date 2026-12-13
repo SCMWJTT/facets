@@ -3,7 +3,7 @@
 // every change goes through Tx, so it is one undoable step like any other edit.
 import crypto from 'crypto'
 import type { Library, Tx } from '../db/library'
-import { clampBox, ioType, type Box, type ImageObject, type IOData, type IOItem, type IOOwnerKind, type IORef, type IOSlot, type IOType } from '@shared/io-types'
+import { clampBox, cleanMark, cleanOptions, ioType, type Box, type ImageObject, type IOData, type IOItem, type IOMark, type IOOwnerKind, type IORef, type IOSlot, type IOType } from '@shared/io-types'
 
 const nowIso = (): string => new Date().toISOString()
 
@@ -15,7 +15,7 @@ interface Row {
 const EMPTY: IOData = { items: [], text: {}, destination: null, source: null, anchor: null, options: {} }
 
 /** Tidy stored or incoming data: known shapes only, boxes inside the photo. */
-export function cleanData(d: Partial<IOData> | null | undefined): IOData {
+export function cleanData(d: Partial<IOData> | null | undefined, type?: string): IOData {
   const box = (b: unknown): Box | undefined => (Array.isArray(b) && b.length === 4 && b.every((v) => typeof v === 'number') ? clampBox(b as Box) : undefined)
   const pt = (p: unknown): [number, number] | undefined => (Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number') ? [Math.max(0, Math.min(1, p[0])), Math.max(0, Math.min(1, p[1]))] : undefined)
   const str = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -24,7 +24,9 @@ export function cleanData(d: Partial<IOData> | null | undefined): IOData {
     const c = box(i.crop); if (c) o.crop = c
     const k = box(i.keep); if (k) o.keep = k
     if (Array.isArray(i.marks) && i.marks.length) {
-      o.marks = i.marks.map((m) => (m.shape === 'rect' ? { shape: 'rect' as const, box: box(m.box) ?? [0.4, 0.4, 0.2, 0.2], label: str(m.label), note: str(m.note) } : { shape: 'point' as const, at: pt(m.at) ?? [0.5, 0.5], label: str(m.label), note: str(m.note) }))
+      // 0.13: five shapes (IO Standard 0.2 §2.2), colour and label-on-photo; coordinates clamped to 0–1.
+      const marks = i.marks.map(cleanMark).filter((m): m is IOMark => !!m)
+      if (marks.length) o.marks = marks
     }
     for (const f of ['title', 'caption', 'alt'] as const) if (typeof i[f] === 'string' && i[f]!.trim()) o[f] = i[f]
     return o
@@ -37,8 +39,7 @@ export function cleanData(d: Partial<IOData> | null | undefined): IOData {
   }
   const text: Record<string, string> = {}
   for (const [k, v] of Object.entries(d?.text ?? {})) if (typeof v === 'string') text[k] = v
-  const options: Record<string, string> = {}
-  for (const [k, v] of Object.entries(d?.options ?? {})) if (typeof v === 'string') options[k] = v
+  const options = cleanOptions(d?.options, type)
   const a = d?.anchor
   const anchor = a && typeof a.quote === 'string' ? { quote: a.quote, para: typeof a.para === 'number' ? a.para : 0, side: a.side === 'before' ? ('before' as const) : ('after' as const) } : null
   return { items, text, destination: ref(d?.destination), source: ref(d?.source), anchor, options }
@@ -46,7 +47,7 @@ export function cleanData(d: Partial<IOData> | null | undefined): IOData {
 
 const toIO = (r: Row, live: Map<string, number[]>, waiting: Map<string, number[]>): ImageObject => {
   let data: IOData = EMPTY
-  try { data = cleanData(JSON.parse(r.data)) } catch { /* keep empty */ }
+  try { data = cleanData(JSON.parse(r.data), r.type) } catch { /* keep empty */ }
   return {
     id: r.id, ioId: r.io_id, type: r.type as IOType, ownerKind: r.owner_kind as IOOwnerKind, seriesId: r.series_id, partId: r.part_id, siteId: r.site_id,
     slot: r.slot as IOSlot, order: r.ord, status: r.status === 'ready' ? 'ready' : 'draft', revision: r.revision, created: r.created_at, updated: r.updated_at,
@@ -92,7 +93,7 @@ export interface IOCreate {
 /** Defaults when created (build spec §3): covers, headlines and links taken from the owner or the linked Story. */
 function defaults(lib: Library, c: IOCreate): IOData {
   const d = ioType(c.type)!
-  const data: IOData = { ...EMPTY, items: [], text: {}, options: Object.fromEntries(d.options.map((o) => [o.key, o.default])) }
+  const data: IOData = { ...EMPTY, items: [], text: {}, options: Object.fromEntries(d.options.filter((o) => !o.style).map((o) => [o.key, String(o.default)])) }
   const coverOf = (ref: IORef | null): number | null => {
     if (!ref) return null
     if (ref.kind === 'story') {
@@ -175,8 +176,8 @@ export function updateIO(tx: Tx, lib: Library, id: number, p: IOPatch): boolean 
   if (p.order !== undefined) changed = tx.set('image_objects', id, 'ord', Math.max(0, Math.round(p.order))) || changed
   if (p.data) {
     let cur: IOData = EMPTY
-    try { cur = cleanData(JSON.parse(r.data)) } catch { /* empty */ }
-    const next = cleanData({ ...cur, ...p.data })
+    try { cur = cleanData(JSON.parse(r.data), r.type) } catch { /* empty */ }
+    const next = cleanData({ ...cur, ...p.data }, r.type)
     if (d.maxPhotos && next.items.length > d.maxPhotos) next.items = next.items.slice(0, d.maxPhotos)
     changed = tx.set('image_objects', id, 'data', JSON.stringify(next)) || changed
   }

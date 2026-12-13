@@ -158,7 +158,7 @@ describe('Access keys', () => {
     ks.set('lib1', 'fotografia', 'github', ' github_pat_ABCDEF1234 ')
     expect(fs.readFileSync(file, 'utf8')).not.toContain('github_pat_ABCDEF1234')
     expect(ks.get('lib1', 'fotografia', 'github')).toBe('github_pat_ABCDEF1234')
-    expect(ks.state('lib1', 'fotografia')).toEqual({ github: '1234', r2Id: null, r2Secret: null })
+    expect(ks.state('lib1', 'fotografia')).toEqual({ github: '1234', r2Id: null, r2Secret: null, warnings: {} })
     expect(ks.get('lib2', 'fotografia', 'github')).toBeNull()
     ks.rename('lib1', 'fotografia', 'foto')
     expect(ks.get('lib1', 'foto', 'github')).toBe('github_pat_ABCDEF1234')
