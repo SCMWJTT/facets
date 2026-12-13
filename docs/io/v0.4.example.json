@@ -1,0 +1,57 @@
+{
+  "standard": "0.4",
+  "objects": [
+    {
+      "id": "IO-0401-map",
+      "type": "map-group",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+      "placement": { "slot": "end", "order": 0 },
+      "items": [ { "photoId": "BIRD-00140", "title": "Snowy Egret", "description": "A bright white heron of the mangroves and mudflats, seen here along the Caroni and the south coast over two visits." } ],
+      "destination": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+      "subgroups": [
+        {
+          "representative": { "photoId": "BIRD-00141", "title": "Fishing", "description": "Stalking the shallows at low tide, the egret stirs the mud with its yellow feet to flush out small fish." },
+          "members": [ { "photoId": "BIRD-00142" }, { "photoId": "BIRD-00143", "caption": "A strike, and a silverside caught." } ]
+        },
+        {
+          "representative": { "photoId": "BIRD-00150", "title": "In flight", "description": "Lifting off from the mangrove edge, neck folded back and plumes trailing in the evening light." },
+          "members": [ { "photoId": "BIRD-00151" }, { "photoId": "BIRD-00152" } ]
+        }
+      ],
+      "anchor": { "kind": "story-position" },
+      "atlas": true,
+      "storyBarId": "IO-0403-bar"
+    },
+    {
+      "id": "IO-0402-icon",
+      "type": "story-icon",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+      "placement": { "slot": "atlas", "order": 0 },
+      "items": [ { "photoId": "BIRD-00140", "crop": [0.2, 0.1, 0.5, 0.75] } ],
+      "destination": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+      "showCount": true
+    },
+    {
+      "id": "IO-0403-bar",
+      "type": "story-bar",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+      "placement": { "slot": "atlas", "order": 0 },
+      "items": [ { "photoId": "BIRD-00140" } ],
+      "destination": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+      "mapGroupId": "IO-0401-map",
+      "text": { "headline": "Snowy Egret", "summary": "Fishing the shallows and flying the mangrove edge: two visits to the Caroni." }
+    },
+    {
+      "id": "IO-0404-inset",
+      "type": "map-inset",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+      "placement": { "slot": "body", "order": 0, "anchor": { "quote": "The egrets come in at dusk", "side": "after" } },
+      "text": { "headline": "Where they were seen" },
+      "mapGroupId": "IO-0401-map"
+    }
+  ]
+}
