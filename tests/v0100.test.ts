@@ -210,7 +210,7 @@ describe('Editorial exchange 1.3 (spec §5, §6)', () => {
     expect([plan.textsFor, plan.pinned, plan.photos.length]).toEqual(['pinned', 3, 10])
     const w = await ER.writeRequest(lib, { ...BASE, type: 'story', seriesId: sid, partId: mot, fields: ER.DEFAULT_FIELDS.story }, path.join(dir, 'Editorial'), { ...OWNER, style: { language: 'en-GB', tone: 'Plain', avoid: 'stunning', lengths: '', example: '', approach: { subject: 'Give the IOC name.', place: 'Not used here.' } } })
     const rq = JSON.parse(fs.readFileSync(path.join(w.folder, 'request.json'), 'utf8'))
-    expect([rq.standard, rq.type, rq.textsFor, rq.perspective.key, rq.perspective.name]).toEqual(['1.4', 'story', 'pinned', 'general', 'General'])
+    expect([rq.standard, rq.type, rq.textsFor, rq.perspective.key, rq.perspective.name]).toEqual(['1.5', 'story', 'pinned', 'general', 'General'])
     expect(rq.style.approach).toEqual({ subject: 'Give the IOC name.' }) // only the Primary Facets of what is written
     const st = rq.collection.stories.find((x: { target?: boolean }) => x.target)
     expect(st).toMatchObject({ name: 'Mot Mot', intention: 'This Story shows the motmot of Tobago up close.', stage: 'growing', points: 'It is a forest bird.\nSay where its tail rackets come from.', brief: '', needs: [{ text: 'A frame in flight', kind: 'imagery', met: false }] })

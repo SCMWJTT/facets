@@ -2,8 +2,9 @@
 // the editor, the defaults, the checks and the export. Adding a type later = one entry here and its rough preview.
 
 export type IOType = 'full-width' | 'inset-image' | 'gallery-grid' | 'story-card' | 'gallery-poster' | 'photo-sequence' | 'annotated-detail' | 'map-inset'
+  | 'map-group' | 'story-icon' | 'story-bar' | 'comparison-pair' // 0.15 (IO Standard 0.4)
 export type IOOwnerKind = 'story' | 'collection' | 'site'
-export type IOSlot = 'lead' | 'body' | 'end'
+export type IOSlot = 'lead' | 'body' | 'end' | 'atlas' // 0.15: atlas = on the site's Atlas, not on the page
 export type IOTool = 'crop' | 'keep' | 'marks'
 export type Box = [number, number, number, number] // x, y, width, height as fractions of the upright photo
 
@@ -46,6 +47,13 @@ export interface IOItem {
   title?: string
   caption?: string
   alt?: string
+  description?: string // 0.15: Map Group Cover and Representatives (≤ 300)
+}
+
+/** 0.15: one group of a Map Group: its Representative opens its Members. */
+export interface IOGroup {
+  representative: IOItem
+  members: IOItem[]
 }
 
 /** A link target, in library row ids. */
@@ -65,6 +73,13 @@ export interface IOData {
   anchor?: IOAnchor | null
   options: IOOptions
   textBox?: IOTextBox | null // 0.14 (IO Standard 0.3 §2): where the words go, drawn by the author
+  // 0.15 (IO Standard 0.4): the map types. Map Group: Cover = items[0], then groups. Links are Image Object row ids.
+  groups?: IOGroup[]
+  mapAnchor?: { kind: 'story-position' } | { kind: 'photo'; photo: number } | null
+  atlas?: boolean
+  links?: { storyBar?: number; mapGroup?: number }
+  showCount?: boolean
+  thumbs?: number[] // Story Bar's own thumbnail list (when no Map Group)
 }
 
 /** 0.14 (IO Standard 0.3 §2): the text box. `box` is in fractions of the CROP (it moves with the crop). */
@@ -173,6 +188,10 @@ export interface IOTypeDef {
   options: IOOption[]
   destination?: 'story' | 'any'
   source?: boolean // may show a whole Story or Collection instead of chosen photos
+  /** 0.15: the type opens its own owner (Map Group, Story Icon, Story Bar): sent as `destination`, nothing to choose. */
+  selfDestination?: boolean
+  /** 0.15: guide lengths per photo word for this type (Comparison Pair labels 32). */
+  itemLimits?: Partial<Record<'title' | 'caption', number>>
 }
 
 /** 0.13 (IO Standard 0.2 §2.1): the style options for words on a photo. */
@@ -241,15 +260,50 @@ export const IO_TYPES: IOTypeDef[] = [
     owners: ['story', 'collection'], slots: ['body', 'end'], minPhotos: 0, maxPhotos: 0, tools: [],
     text: [{ key: 'headline', label: 'Headline' }], itemText: [],
     options: []
+  },
+  // 0.15 (IO Standard 0.4 §3 to §5 and §8)
+  {
+    type: 'map-group', name: 'Map group', blurb: 'A Story on a map: a Cover opens groups, each group opens its photos.',
+    owners: ['story', 'collection'], slots: ['lead', 'body', 'end'], minPhotos: 1, maxPhotos: 1, tools: [],
+    text: [], itemText: ['title', 'caption', 'alt'], options: [], selfDestination: true
+  },
+  {
+    type: 'story-icon', name: 'Story icon', blurb: 'A small square marker for the Story on the Atlas.',
+    owners: ['story'], slots: ['atlas'], minPhotos: 1, maxPhotos: 1, tools: ['crop'], aspect: '1:1',
+    text: [], itemText: [], options: [], selfDestination: true
+  },
+  {
+    type: 'story-bar', name: 'Story bar', blurb: 'A lead photo, headline, summary and a row of thumbnails beside a large map.',
+    owners: ['story'], slots: ['atlas', 'end'], minPhotos: 1, maxPhotos: 1, tools: ['crop'],
+    text: [{ key: 'headline', label: 'Headline', required: true }, { key: 'summary', label: 'Summary', long: true }], itemText: ['alt'],
+    options: [], selfDestination: true
+  },
+  {
+    type: 'comparison-pair', name: 'Comparison pair', blurb: 'Two photos side by side, each with a label, and one caption.',
+    owners: ['story', 'collection', 'site'], slots: ['body', 'end'], minPhotos: 2, maxPhotos: 2, tools: ['crop', 'keep'],
+    text: [{ key: 'headline', label: 'Headline' }, { key: 'caption', label: 'What the pair shows', required: true, long: true }], itemText: ['title', 'caption', 'alt'],
+    options: [{ key: 'view', label: 'View', values: ['side', 'slider'], default: 'side', names: { side: 'Side by side', slider: 'Slider (one over the other)' } }],
+    itemLimits: { title: 32 }
   }
 ]
 
+/** 0.15: the photos a Map Group uses, in order (Cover, then each Representative followed by its Members). */
+export function mapGroupPhotos(d: Pick<IOData, 'items' | 'groups'>): number[] {
+  const out: number[] = []
+  if (d.items[0]) out.push(d.items[0].photo)
+  for (const g of d.groups ?? []) { out.push(g.representative.photo); for (const m of g.members) out.push(m.photo) }
+  return out
+}
+
+/** 0.15: guides for a Map Group (outside them Facets warns but allows). */
+export const MAP_GUIDES = { minGroups: 2, maxGroups: 8, maxMembers: 12 }
+
 export const ioType = (t: string): IOTypeDef | undefined => IO_TYPES.find((x) => x.type === t)
 
-export const SLOT_NAMES: Record<IOSlot, string> = { lead: 'Lead (top of the page)', body: 'In the write-up', end: 'After the write-up' }
+export const SLOT_NAMES: Record<IOSlot, string> = { lead: 'Lead (top of the page)', body: 'In the write-up', end: 'After the write-up', atlas: 'On the Atlas' }
 
 /** What is still missing before it can go (plain words; empty = complete). */
-export function ioProblems(o: Pick<ImageObject, 'type' | 'items' | 'text' | 'destination' | 'source' | 'slot' | 'anchor'>): string[] {
+export function ioProblems(o: Pick<ImageObject, 'type' | 'items' | 'text' | 'destination' | 'source' | 'slot' | 'anchor'> & Partial<Pick<IOData, 'groups' | 'links' | 'thumbs'>>): string[] {
   const d = ioType(o.type)
   if (!d) return [`Unknown type ${o.type}`]
   const out: string[] = []
@@ -263,6 +317,24 @@ export function ioProblems(o: Pick<ImageObject, 'type' | 'items' | 'text' | 'des
   if (d.destination && !o.destination) out.push('Choose where it opens')
   if (d.type === 'annotated-detail' && !(o.items[0]?.marks ?? []).length) out.push('Place at least one mark')
   if (o.slot === 'body' && !o.anchor) out.push('Choose the paragraph it goes next to')
+  // 0.15
+  if (d.type === 'map-group') {
+    const c = o.items[0]
+    if (c && (!(c.title ?? '').trim() || !(c.description ?? '').trim())) out.push('The Cover needs a title and a description')
+    const gs = o.groups ?? []
+    if (!gs.length) out.push('Add at least one group')
+    gs.forEach((g, i) => {
+      if (!(g.representative.title ?? '').trim() || !(g.representative.description ?? '').trim()) out.push(`Group ${i + 1} needs a title and a description`)
+      if (!g.members.length) out.push(`Group ${i + 1} needs at least one photo under it`)
+    })
+    const all = mapGroupPhotos({ items: o.items, groups: gs })
+    if (new Set(all).size !== all.length) out.push('A photo is used twice (each photo once per Map Group)')
+  }
+  if (d.type === 'story-bar' && !o.links?.mapGroup && !(o.thumbs ?? []).length) out.push('Choose the thumbnails, or a Map Group to take them from')
+  if (d.type === 'comparison-pair') {
+    if (o.items.length === 2 && o.items[0].photo === o.items[1].photo) out.push('Choose two different photos')
+    o.items.forEach((it, i) => { if (!(it.title ?? '').trim()) out.push(`Photo ${i + 1} needs a label`) })
+  }
   return out
 }
 
@@ -311,7 +383,7 @@ export function clampBox(b: Box, min = 0.01): Box {
 // ---------------------------------------------------------------- 0.13: options, marks, limits
 
 /** The guide lengths writers get (Editorial Exchange 1.4 `limits`), also each text field's maxLength. */
-export const IO_LIMITS: Record<string, number> = { headline: 60, deck: 160, summary: 200, caption: 220, actionLabel: 28, title: 80, alt: 160, label: 32, note: 180 }
+export const IO_LIMITS: Record<string, number> = { headline: 60, deck: 160, summary: 200, caption: 220, actionLabel: 28, title: 80, alt: 160, label: 32, note: 180, description: 300, mapTitle: 60 }
 for (const t of IO_TYPES) for (const f of t.text) f.maxLength = IO_LIMITS[f.key]
 
 /** An option's stored value ('overlay.kind' reads options.overlay.kind), or undefined when not chosen. */

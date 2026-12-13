@@ -13,7 +13,7 @@ import { readImageObject, readImageObjects, updateIO } from '../imageobjects'
 
 export type IOWords = 'all' | 'missing' | 'none'
 export const IO_WORDS: Record<IOWords, string> = { all: 'All of them', missing: 'Only those missing words', none: 'None' }
-export const IO_FIELDS = ['io.text', 'io.items', 'io.marks'] as const
+export const IO_FIELDS = ['io.text', 'io.items', 'io.marks', 'io.map'] as const // 1.5: io.map = Map Group titles and descriptions
 
 /** The Image Object as the request names its parts. */
 export interface IOPlanned { io: ImageObject; wants: string[] }
@@ -26,6 +26,10 @@ export function wordsOf(io: ImageObject, fields: string[]): string[] {
   if (!d) return []
   const out: string[] = []
   if (fields.includes('io.text')) for (const f of d.text) out.push(`text.${f.key}`)
+  // 1.5: a Map Group's words are its Cover's and Representatives' title and description (io.map), and its Members'
+  // captions (optional, never counted as missing).
+  if (io.type === 'map-group') { if (fields.includes('io.map')) out.push('map.title', 'map.description', 'map.caption'); return out }
+  if (io.type === 'story-icon') return out
   if (fields.includes('io.items') && io.items.length) for (const f of d.itemText) out.push(`items.${f}`)
   if (fields.includes('io.marks') && io.items.some((i) => i.marks?.length)) out.push('marks.label', 'marks.note')
   return out
@@ -36,6 +40,11 @@ export function missingWords(io: ImageObject, fields: string[]): string[] {
   return wordsOf(io, fields).filter((w) => {
     const [g, k] = w.split('.')
     if (g === 'text') return !(io.text[k] ?? '').trim()
+    if (g === 'map') {
+      if (k === 'caption') return false
+      const tops = [io.items[0], ...(io.groups ?? []).map((x) => x.representative)].filter(Boolean)
+      return tops.some((i) => !((i as unknown as Record<string, string | undefined>)[k] ?? '').trim())
+    }
     if (g === 'items') return io.items.some((i) => !((i as unknown as Record<string, string | undefined>)[k] ?? '').trim())
     return io.items.some((i) => (i.marks ?? []).some((m) => !((m as unknown as Record<string, string>)[k] ?? '').trim()))
   })
@@ -132,6 +141,35 @@ export interface IORequestEntry {
   text: Record<string, string>
   wants: string[]
   limits: Record<string, number>
+  /** 1.5: a Map Group's Cover and groups (one image per group: the Representative large, its Members as a strip). */
+  map?: {
+    cover: { ref: string; image: string; title: string; description: string; places: string[] }
+    groups: { n: number; image: string; representative: { ref: string; title: string; description: string }; members: { ref: string; caption: string }[]; places: string[] }[]
+  }
+  /** 1.5: Story Bar thumbnails come from this Map Group. */
+  mapGroup?: string
+}
+
+/** 1.5: the names of the Places and Locations a photo carries (never coordinates). */
+export function placeNames(lib: Library, photo: number): string[] {
+  const rows = lib.db.prepare("SELECT n.label FROM photo_nodes pn JOIN nodes n ON n.id = pn.node_id JOIN trees t ON t.id = n.tree_id WHERE pn.photo_id = ? AND pn.domain = 'public' AND (t.key = 'place' OR t.kind = 'location') ORDER BY t.kind, n.label").all(photo) as { label: string }[]
+  return [...new Set(rows.map((r) => r.label))]
+}
+
+/** 1.5: one image for a group: the Representative large, its Members as a strip under it. */
+export async function groupImage(rep: { file: string; item: IOItem }, members: { file: string; item: IOItem }[], longEdge: number, quality: number): Promise<Buffer> {
+  const big = await sharp(await ioItemImage(rep.file, rep.item, longEdge, 90)).toBuffer({ resolveWithObject: true })
+  const W = big.info.width
+  if (!members.length) return sharp(big.data).jpeg({ quality, mozjpeg: true }).toBuffer()
+  const n = Math.min(members.length, 8)
+  const gap = 6
+  const tw = Math.floor((W - gap * (n - 1)) / n)
+  const th = Math.max(40, Math.round(tw * 0.75))
+  const thumbs = await Promise.all(members.slice(0, n).map(async (m) => sharp(await ioItemImage(m.file, m.item, Math.max(tw, th) * 2, 85)).resize({ width: tw, height: th, fit: 'cover' }).toBuffer()))
+  const H = big.info.height + gap + th
+  return sharp({ create: { width: W, height: H, channels: 3, background: '#111111' } })
+    .composite([{ input: big.data, left: 0, top: 0 }, ...thumbs.map((t, i) => ({ input: t, left: i * (tw + gap), top: big.info.height + gap }))])
+    .jpeg({ quality, mozjpeg: true }).toBuffer()
 }
 
 /**
@@ -145,7 +183,36 @@ export async function writeIOEntries(lib: Library, planned: IOPlanned[], folder:
   for (const { io, wants } of planned) {
     const d = ioType(io.type)!
     const items: IORequestEntry['items'] = []
-    for (let i = 0; i < io.items.length; i++) {
+    const usable = (photo: number, label: string): PhotoRow | null => {
+      const p = photoOf(photo)
+      if (!p) return null
+      if (p.privacy === 'private' || p.privacy === 'internal' || p.fileOffline || !fs.existsSync(p.filePath)) { excluded.push({ label, reason: p.privacy === 'private' ? 'Private photo' : p.privacy === 'internal' ? 'Internal photo' : 'File missing' }); return null }
+      return p
+    }
+    let map: IORequestEntry['map']
+    if (io.type === 'map-group') {
+      fs.mkdirSync(path.join(folder, 'images', 'io'), { recursive: true })
+      const cov = io.items[0]
+      const cp = cov ? usable(cov.photo, `${io.ioId} Cover`) : null
+      if (cov && cp) {
+        const rel = `images/io/${io.ioId}-cover.jpg`
+        const data = await ioItemImage(cp.filePath, cov, longEdge, quality)
+        fs.writeFileSync(path.join(folder, rel), data); bytes += data.length
+        map = { cover: { ref: refOf(cp), image: rel, title: cov.title ?? '', description: cov.description ?? '', places: placeNames(lib, cov.photo) }, groups: [] }
+        for (let g = 0; g < (io.groups ?? []).length; g++) {
+          const grp = io.groups![g]
+          const rp = usable(grp.representative.photo, `${io.ioId} group ${g + 1}`)
+          if (!rp) continue
+          const ms = grp.members.map((m) => ({ m, p: usable(m.photo, `${io.ioId} group ${g + 1} photo`) })).filter((x): x is { m: IOItem; p: PhotoRow } => !!x.p)
+          const relg = `images/io/${io.ioId}-g${g + 1}.jpg`
+          const gd = await groupImage({ file: rp.filePath, item: grp.representative }, ms.map((x) => ({ file: x.p.filePath, item: x.m })), longEdge, quality)
+          fs.writeFileSync(path.join(folder, relg), gd); bytes += gd.length
+          const places = [...new Set([grp.representative.photo, ...ms.map((x) => x.m.photo)].flatMap((ph) => placeNames(lib, ph)))]
+          map.groups.push({ n: g + 1, image: relg, representative: { ref: refOf(rp), title: grp.representative.title ?? '', description: grp.representative.description ?? '' }, members: ms.map((x) => ({ ref: refOf(x.p), caption: x.m.caption ?? '' })), places })
+        }
+      }
+    }
+    for (let i = 0; i < (io.type === 'map-group' ? 0 : io.items.length); i++) {
       const it = io.items[i]
       const p = photoOf(it.photo)
       if (!p) continue
@@ -165,8 +232,9 @@ export async function writeIOEntries(lib: Library, planned: IOPlanned[], folder:
     for (const f of d.text) text[f.key] = io.text[f.key] ?? ''
     const limits: Record<string, number> = {}
     for (const f of d.text) if (f.maxLength) limits[f.key] = f.maxLength
-    for (const f of d.itemText) limits[f] = IO_LIMITS[f]
+    for (const f of d.itemText) limits[f] = d.itemLimits?.[f as 'title' | 'caption'] ?? IO_LIMITS[f]
     if (d.tools.includes('marks')) { limits.label = IO_LIMITS.label; limits.note = IO_LIMITS.note }
+    if (io.type === 'map-group') { for (const k of Object.keys(limits)) delete limits[k]; limits.title = IO_LIMITS.mapTitle; limits.description = IO_LIMITS.description; limits.caption = IO_LIMITS.caption }
     const dest = io.destination
     const destSer = dest ? (dest.seriesId === ser.id ? ser : undefined) : undefined
     const destPart = dest?.kind === 'story' ? destSer?.parts.find((x) => x.id === dest.partId) : undefined
@@ -185,7 +253,9 @@ export async function writeIOEntries(lib: Library, planned: IOPlanned[], folder:
       items,
       text,
       wants,
-      limits
+      limits,
+      ...(map ? { map } : {}),
+      ...(io.type === 'story-bar' && io.links?.mapGroup ? { mapGroup: (lib.db.prepare('SELECT io_id FROM image_objects WHERE id = ?').get(io.links.mapGroup) as { io_id: string } | undefined)?.io_id } : {})
     })
   }
   return { entries, bytes }
@@ -194,10 +264,11 @@ export async function writeIOEntries(lib: Library, planned: IOPlanned[], folder:
 /** REQUEST.md › "Image Objects": one line per Image Object (type, page, place, what to write). */
 export function ioRequestMd(entries: IORequestEntry[], pageName: (e: IORequestEntry) => string): string[] {
   if (!entries.length) return []
-  const L = ['### Image Objects', '', 'Words for photos used in a set way on a page (a poster, a card, an annotated detail…). `images/io/<id>-<n>.jpg` shows each photo **exactly as the reader will see it**: cut to its crop, with its marks drawn and numbered. Write only the words `wants` lists, within `limits`; never change the type, photos, crops or marks. Answer in `imageObjects` of `response.json` (section 7.5 of the Editorial Exchange Standard). The Image Object Standard is in `standards/IO_Standard_0.2.md`.', '']
+  const L = ['### Image Objects', '', 'Words for photos used in a set way on a page (a poster, a card, an annotated detail…). `images/io/<id>-<n>.jpg` shows each photo **exactly as the reader will see it**: cut to its crop, with its marks drawn and numbered. Write only the words `wants` lists, within `limits`; never change the type, photos, crops or marks. Answer in `imageObjects` of `response.json` (section 7.5 of the Editorial Exchange Standard). A **Map group** shows a Story on a map: write a short `title` and a `description` for its Cover and for each group (`map` in the entry; `images/io/<id>-cover.jpg`, and `<id>-g<n>.jpg` = the group\'s Representative large with its photos as a strip under it; `places` names where they were taken). A **Comparison pair** needs a short label (`title`) for each photo and a caption saying what the pair shows. The Image Object Standard is in `standards/IO_Standard_0.4.md`.', '']
   for (const e of entries) {
     const place = SLOT_NAMES[e.slot as keyof typeof SLOT_NAMES] ?? e.slot
-    L.push(`- **${e.typeName}** \`${e.id}\` on ${pageName(e)}, ${place.toLowerCase()}${e.anchor ? ` (beside the paragraph starting "${e.anchor}")` : ''}${e.opens ? `, opens ${e.opens.title || e.opens.collection}` : ''}: write ${e.wants.map((w) => `\`${w}\``).join(', ')}. ${e.items.map((i) => `\`${i.image}\``).join(', ')}`)
+    const imgs = e.map ? [e.map.cover.image, ...e.map.groups.map((g) => g.image)] : e.items.map((i) => i.image)
+    L.push(`- **${e.typeName}** \`${e.id}\` on ${pageName(e)}, ${place.toLowerCase()}${e.anchor ? ` (beside the paragraph starting "${e.anchor}")` : ''}${e.opens ? `, opens ${e.opens.title || e.opens.collection}` : ''}: write ${e.wants.map((w) => `\`${w}\``).join(', ')}${e.map ? ` for the Cover and ${e.map.groups.length} group${e.map.groups.length === 1 ? '' : 's'}` : ''}. ${imgs.map((i) => `\`${i}\``).join(', ')}`)
   }
   L.push('')
   return L
@@ -210,6 +281,8 @@ export interface RespIO {
   text?: Record<string, unknown>
   items?: { ref: string; title?: unknown; caption?: unknown; alt?: unknown; [k: string]: unknown }[]
   marks?: { ref?: string; n: number; label?: unknown; note?: unknown; [k: string]: unknown }[]
+  /** 1.5: Map Group words: the Cover's and each group's title and description; Members' captions by ref. */
+  map?: { cover?: { title?: unknown; description?: unknown }; groups?: { n?: number; title?: unknown; description?: unknown; members?: { ref: string; caption?: unknown }[] }[] }
   [k: string]: unknown
 }
 
@@ -227,6 +300,18 @@ export function ioCsvToResponse(rows: Record<string, string>[]): RespIO[] {
       let it = o.items.find((x) => x.ref === r.ref)
       if (!it) o.items.push((it = { ref: r.ref }))
       it[k] = r.value ?? ''
+    } else if (g === 'map' && k) {
+      // 1.5: n = 0 (or empty) the Cover, n = the group number; a member caption has its ref.
+      o.map = o.map ?? {}
+      const gn = Number(r.n || 0)
+      if (!gn) { if (!r.ref) o.map.cover = { ...(o.map.cover ?? {}), [k]: r.value ?? '' } }
+      else {
+        o.map.groups = o.map.groups ?? []
+        let grp = o.map.groups.find((x) => x.n === gn)
+        if (!grp) o.map.groups.push((grp = { n: gn }))
+        if (r.ref && k === 'caption') { grp.members = grp.members ?? []; grp.members.push({ ref: r.ref, caption: r.value ?? '' }) }
+        else (grp as Record<string, unknown>)[k] = r.value ?? ''
+      }
     } else if (g === 'marks' && k && r.n) {
       o.marks = o.marks ?? []
       let m = o.marks.find((x) => x.n === Number(r.n) && (x.ref ?? '') === (r.ref ?? ''))
@@ -255,19 +340,35 @@ export function ioProposals(lib: Library, resp: RespIO[] | undefined, asked: Rec
     if (!io) { ignored.push(`Image Object ${r.id}: no longer in the library`); continue }
     const d = ioType(io.type)!
     const w = `${d.name} ${r.id.slice(0, 11)}…`
-    const changed = Object.keys(r).filter((k) => !['id', 'text', 'items', 'marks'].includes(k))
+    const changed = Object.keys(r).filter((k) => !['id', 'text', 'items', 'marks', 'map'].includes(k))
     if (changed.length) ignored.push(`${w}: ${changed.join(', ')} cannot be changed by a writer (ignored)`)
     const take = (field: string, key: string, value: unknown, previous: string, extra: Record<string, unknown>, where: string): void => {
       if (value === undefined || value === null) return
       if (!wants.includes(field)) { ignored.push(`${w}${where}: ${field} was not asked for`); return }
       const v = clean(String(value))
       if (HTML.test(v)) { ignored.push(`${w}${where}: ${field} holds HTML`); return }
-      const lim = IO_LIMITS[key]
-      if (lim && v.length > lim) tooLong.push(`${w}${where}: ${key} has ${v.length} characters (guide ${lim})`)
+      const lim = (field.startsWith('items.') ? d.itemLimits?.[key as 'title' | 'caption'] : undefined) ?? IO_LIMITS[key]
+      if (lim && v.length > lim) tooLong.push(`${w}${where}: ${key === 'mapTitle' ? 'title' : key} has ${v.length} characters (guide ${lim})`)
       if (v === previous) return
-      out.push({ id: io.id, field: `io.${field}`, proposed: v, previous, extra: { ...extra, key, ioId: io.ioId } })
+      out.push({ id: io.id, field: `io.${field}`, proposed: v, previous, extra: { ...extra, key: key === 'mapTitle' ? 'title' : key, ioId: io.ioId } })
     }
     for (const [k, v] of Object.entries(r.text ?? {})) take(`text.${k}`, k, v, io.text[k] ?? '', {}, '')
+    // 1.5: Map Group words.
+    if (r.map && io.type === 'map-group') {
+      const cov = io.items[0]
+      if (cov && r.map.cover) for (const k of ['title', 'description'] as const) { take(`map.${k}`, k === 'title' ? 'mapTitle' : k, r.map.cover[k], cov[k] ?? '', { where: 'cover', group: -1, photo: cov.photo }, ' Cover') }
+      ;(r.map.groups ?? []).forEach((rg, idx) => {
+        const gi = typeof rg.n === 'number' && rg.n >= 1 ? rg.n - 1 : idx
+        const grp = io.groups?.[gi]
+        if (!grp) { ignored.push(`${w}: group ${gi + 1} is not one of its groups`); return }
+        for (const k of ['title', 'description'] as const) { take(`map.${k}`, k === 'title' ? 'mapTitle' : k, rg[k], grp.representative[k] ?? '', { where: 'group', group: gi, photo: grp.representative.photo }, ` group ${gi + 1}`) }
+        for (const m of rg.members ?? []) {
+          const mi = grp.members.findIndex((x) => refOf(x.photo) === String(m.ref ?? '').replace(/\.jpe?g$/i, ''))
+          if (mi < 0) { ignored.push(`${w}: photo ${m.ref} is not in group ${gi + 1}`); continue }
+          take('map.caption', 'caption', m.caption, grp.members[mi].caption ?? '', { where: 'member', group: gi, item: mi, photo: grp.members[mi].photo, ref: m.ref }, ` ${m.ref}`)
+        }
+      })
+    }
     for (const it of r.items ?? []) {
       const i = io.items.findIndex((x) => refOf(x.photo) === String(it.ref ?? '').replace(/\.jpe?g$/i, ''))
       if (i < 0) { ignored.push(`${w}: photo ${it.ref} is not one of its photos`); continue }
@@ -295,6 +396,7 @@ export function ioWordNow(lib: Library, id: number, field: string, extra: Record
   if (!io) return null
   const [, g, k] = field.split('.')
   if (g === 'text') return io.text[k] ?? ''
+  if (g === 'map') { const it = mapItem(io, extra); return it ? ((it as unknown as Record<string, string | undefined>)[k] ?? '') : null }
   const it = io.items[extra.item as number]
   if (!it || it.photo !== extra.photo) return null
   if (g === 'items') return (it as unknown as Record<string, string | undefined>)[k] ?? ''
@@ -307,6 +409,16 @@ export function setIOWord(tx: Tx, lib: Library, id: number, field: string, extra
   const io = readImageObject(lib, id)
   if (!io) throw new Error('That Image Object no longer exists.')
   const [, g, k] = field.split('.')
+  if (g === 'map') {
+    if (!mapItem(io, extra)) throw new Error('That photo is no longer in the Map Group.')
+    const set = (it: IOItem): IOItem => ({ ...it, [k]: value || undefined })
+    const w = extra.where
+    if (w === 'cover') { updateIO(tx, lib, id, { data: { items: [set(io.items[0]), ...io.items.slice(1)] } }); return }
+    const gi = extra.group as number
+    const groups = (io.groups ?? []).map((g2, i) => (i !== gi ? g2 : w === 'group' ? { ...g2, representative: set(g2.representative) } : { ...g2, members: g2.members.map((m, j) => (j === extra.item ? set(m) : m)) }))
+    updateIO(tx, lib, id, { data: { groups } })
+    return
+  }
   if (g === 'text') { const text = { ...io.text, [k]: value }; if (!value) delete text[k]; updateIO(tx, lib, id, { data: { text } }); return }
   const i = extra.item as number
   const it = io.items[i]
@@ -321,4 +433,11 @@ export function setIOWord(tx: Tx, lib: Library, id: number, field: string, extra
     items[i] = { ...it, marks }
   }
   updateIO(tx, lib, id, { data: { items } })
+}
+
+/** 1.5: the Map Group photo a word belongs to (Cover, a Representative, a Member), if it is still there. */
+function mapItem(io: ImageObject, extra: Record<string, unknown>): IOItem | null {
+  const w = extra.where
+  const it = w === 'cover' ? io.items[0] : w === 'group' ? io.groups?.[extra.group as number]?.representative : io.groups?.[extra.group as number]?.members[extra.item as number]
+  return it && it.photo === extra.photo ? it : null
 }

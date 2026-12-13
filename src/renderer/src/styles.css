@@ -1742,3 +1742,51 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .pub-orders.jobs td:nth-child(3) { overflow: hidden; }
 .pub-orders.jobs .pub-jline { width: auto; min-width: 0; }
 .where-line .objsite-state { grid-area: auto; }
+
+/* 0.15: Map Group editor, Story Bar, Comparison Pair */
+.mg-pool { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.mg-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 5px; padding: 0 12px 12px; overflow: auto; }
+.mg-tile { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: var(--bg4); cursor: grab; display: grid; place-items: center; }
+.mg-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mg-tile.used { opacity: 0.35; }
+.mg-tile:hover { box-shadow: 0 0 0 2px var(--accent-ring); }
+.mg-nopos { position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; border-radius: 8px; background: rgba(0,0,0,.7); color: #ffb44b; display: grid; place-items: center; }
+.mg-center { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.mg-split { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.mg-outline { flex: 1 1 55%; overflow: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.mg-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; background: var(--bg2); cursor: pointer; }
+.mg-row:hover { background: var(--bg3); }
+.mg-row.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-ring); }
+.mg-row.cover .mg-dot { width: 40px; height: 40px; }
+.mg-row.rep .mg-dot { width: 34px; height: 34px; }
+.mg-dot { flex: none; width: 26px; height: 26px; border-radius: 50%; overflow: hidden; background: var(--bg4); border: 2px solid var(--bg1, #fff); }
+.mg-dot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mg-group { border-radius: 10px; padding: 6px; background: var(--bg1); border: 1px solid var(--line, rgba(127,127,127,.2)); }
+.mg-members { display: flex; flex-direction: column; gap: 3px; margin: 4px 0 0 26px; }
+.mg-drop { border-radius: 10px; }
+.mg-drop.new { border: 1.5px dashed var(--line, rgba(127,127,127,.35)); padding: 10px; text-align: center; color: var(--text3); font-size: 12px; }
+.mg-empty { padding: 8px; font-size: 11.5px; border: 1.5px dashed var(--line, rgba(127,127,127,.35)); border-radius: 8px; text-align: center; }
+.mg-map { position: relative; flex: 1 1 45%; min-height: 200px; border-top: 1px solid var(--line, rgba(127,127,127,.2)); }
+.mg-map.small { height: 200px; flex: none; border: 0; border-radius: 6px; overflow: hidden; margin-bottom: 6px; }
+.mg-map-el { position: absolute; inset: 0; }
+.mg-offline { position: absolute; inset: auto 8px 8px auto; z-index: 500; background: rgba(0,0,0,.7); color: #fff; padding: 4px 8px; border-radius: 6px; font-size: 11.5px; }
+.mg-marker { border-radius: 50%; overflow: hidden; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); background: #555; }
+.mg-marker img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mg-marker.cover { border-color: #f2b84b; border-width: 3px; }
+.mg-marker.on { box-shadow: 0 0 0 3px #f2b84b, 0 1px 4px rgba(0,0,0,.5); }
+.mg-thumbs { display: flex; flex-wrap: wrap; gap: 4px; }
+.mg-thumb { position: relative; width: 44px; height: 44px; border-radius: 5px; overflow: hidden; background: var(--bg4); }
+.mg-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.mg-n { position: absolute; left: 2px; top: 1px; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000; }
+.mg-pv-levels { display: flex; flex-direction: column; gap: 5px; }
+.mg-pv-row { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; padding: 4px; border-radius: 6px; }
+.mg-pv-row:hover { background: rgba(0,0,0,.06); }
+.mg-pv-dot { display: inline-block; flex: none; border-radius: 50%; overflow: hidden; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); background: #bbb; }
+.mg-pv-dot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mg-pv-strip { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.mg-sq { position: relative; overflow: hidden; border-radius: 6px; background: #ccc; flex: none; }
+.mg-pv-bar { background: #fff; border-radius: 8px; padding: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.mg-pv-slider { position: relative; overflow: hidden; border-radius: 6px; }
+.mg-pv-handle { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 3px rgba(0,0,0,.6); }
+.mg-pv-lab { position: absolute; top: 6px; background: rgba(0,0,0,.6); color: #fff; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; }
+.mg-pv-lab.l { left: 6px; } .mg-pv-lab.r { right: 6px; }

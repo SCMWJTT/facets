@@ -64,7 +64,12 @@ function ioFieldLabel(it: EdItem, ref: (photo: number) => string, type?: string)
   const d = type ? ioType(type) : undefined
   if (g === 'text') return d?.text.find((f) => f.key === k)?.label ?? k
   const who = ref(it.extra.photo as number)
-  if (g === 'items') return `${k === 'alt' ? 'Alt text' : k === 'caption' ? 'Caption' : 'Title'} · ${who}`
+  if (g === 'items') return `${k === 'alt' ? 'Alt text' : k === 'caption' ? 'Caption' : type === 'comparison-pair' ? 'Label' : 'Title'} · ${who}`
+  // 1.5: Map Group words: the Cover's, a group's, or a photo's caption in a group.
+  if (g === 'map') {
+    const w = it.extra.where === 'cover' ? 'Cover' : it.extra.where === 'group' ? `Group ${Number(it.extra.group) + 1}` : `Group ${Number(it.extra.group) + 1} · ${who}`
+    return `${w} · ${k === 'title' ? 'Title' : k === 'description' ? 'Description' : 'Caption'}`
+  }
   return `Mark ${String(it.extra.n)} · ${k === 'label' ? 'Label' : 'Note'}${(d?.maxPhotos ?? 1) !== 1 ? ` · ${who}` : ''}`
 }
 
@@ -356,7 +361,7 @@ function ItemRow({ it, after, ioType: ioT }: { it: EdItem; after: () => void; io
   const [asOwn, setAsOwn] = useState<boolean>(!!it.extra.useAsOwn)
   const ph = useStore((s) => (photoText ? s.byId.get(it.extra.photo as number) : undefined))
   const label = it.objKind === 'io' ? ioFieldLabel(it, (pid) => byId.get(pid)?.publicId ?? String(it.extra.ref ?? ''), ioT) : FIELD_LABEL[it.field] ?? it.field
-  const ioLimit = it.objKind === 'io' ? (it.field.startsWith('io.text.') ? ioType(ioT ?? '')?.text.find((f) => f.key === it.extra.key)?.maxLength : ({ title: 80, caption: 220, alt: 160, label: 32, note: 180 } as Record<string, number>)[String(it.extra.key)]) : undefined
+  const ioLimit = it.objKind === 'io' ? (it.field.startsWith('io.text.') ? ioType(ioT ?? '')?.text.find((f) => f.key === it.extra.key)?.maxLength : (it.field.startsWith('io.map.') ? ({ title: 60, description: 300, caption: 220 } as Record<string, number>)[String(it.extra.key)] : ioT === 'comparison-pair' && it.extra.key === 'title' ? 32 : ({ title: 80, caption: 220, alt: 160, label: 32, note: 180 } as Record<string, number>)[String(it.extra.key)])) : undefined
   const done = it.status !== 'pending'
   const accept = async (value?: string): Promise<void> => { await act('acceptEditorialItem', it.id, value, photoText ? { useAsOwn: asOwn } : {}); setEdit(null); after() }
   const reject = async (): Promise<void> => { await act('rejectEditorialItem', it.id); after() }
@@ -415,7 +420,7 @@ const FIELD_NAMES: Record<string, string> = {
   'photo.title': 'Photo titles', 'photo.caption': 'Photo captions', 'photo.alt': 'Alt text', 'photo.note': 'Photo notes', 'photo.keywords': 'Keywords', 'photo.identity': 'Identify subjects',
   'story.headline': 'Story headlines', 'story.summary': 'Story summaries', 'story.writeup': 'Story narratives', 'story.photos': "The Story's photo titles and captions", 'story.needs': 'Suggested needs', 'story.sources': 'Story sources', 'collection.title': 'Collection title', 'collection.summary': 'Collection summary', 'collection.narrative': 'Collection narrative',
   'node.description': 'Album intros', feature: 'Feature articles',
-  'io.text': 'Image Object words', 'io.items': 'Image Object photo captions and alt', 'io.marks': 'Image Object mark labels and notes'
+  'io.text': 'Image Object words', 'io.items': 'Image Object photo captions and alt', 'io.marks': 'Image Object mark labels and notes', 'io.map': 'Map group titles and descriptions'
 }
 const QUALITIES = [60, 70, 80]
 

@@ -1,6 +1,6 @@
 # Facets Editorial Exchange Standard
 
-**Version 1.4, 13 December 2026.** 1.4 (Facets 0.13) adds **words for Image Objects** (sections 5.7, 7.5 and 9.15): a `story` or `collection` request carries the Image Objects of its pages that want words, each with an image cut to its crop and its marks drawn; the writer returns words only. Everything else is as in 1.3.
+**Version 1.5, 13 December 2026.** 1.5 (Facets 0.15) adds **words for the map types and the Comparison Pair** (sections 5.7.1 and 7.5.1): a request carries each **Map Group** with one image per group and the place names its photos carry, and the writer returns a title and description for its Cover and each group (field `io.map`); **Story Bar** headline and summary, and **Comparison Pair** labels and caption, use the existing `io.text` and `io.items`. Requests carry `standards/IO_Standard_0.4.md`. Only additions. 1.4 (Facets 0.13) adds **words for Image Objects** (sections 5.7, 7.5 and 9.15): a `story` or `collection` request carries the Image Objects of its pages that want words, each with an image cut to its crop and its marks drawn; the writer returns words only. Everything else is as in 1.3.
 
 **Version 1.3, 9 December 2026.** Version 1.1 (Facets 0.8.0) added the image size and quality chosen per request, the owner's marked areas with close-ups, key photos, and Features as Parts. Version 1.2 (Facets 0.9) used the new words (Collection, Story, Feature Story), added the `collection` request, each Story's own Facets, roles, Feature notes, house style, `standards/` in every request and the watched folder (section 10). **Version 1.3 (Facets 0.10, the Living Story Tree) sends the Perspective the Story is written for, the Story's intention, needs, the author's points and pinned photos; returns the Story's headline, its own titles and captions for its photos, suggested needs and sources; adds the `scope` request; adds the Editorial Approach Guide to `standards/`; and gives the writer a fixed working protocol and checklist (section 8).** Formats `facets-editorial-request/1` and `facets-editorial-response/1` (additive). © Cynmark Systems Limited.
 
@@ -79,13 +79,15 @@ ER-0012/                          one folder per request, named by Request ID
       20120712-GZ3A0619-1.jpg     1.1: a close-up of marked area 1, cut from the full-size photo
     io/
       IO-3f2a….-1.jpg             1.4: photo 1 of an Image Object, cut to its crop, its marks drawn and numbered
+      IO-7c1d….-cover.jpg         1.5: a Map Group's Cover
+      IO-7c1d….-g1.jpg            1.5: group 1 of a Map Group: its Representative large, its photos as a strip under it
   sheets/
     sheet-01.jpg                  optional contact sheets, labelled with the same names
   standards/                      the standards, as built into the app (always)
     Editorial_Exchange_Standard.md
     Feature_Standard.md
     Editorial_Approach_Guide.md   1.3
-    IO_Standard_0.2.md            1.4: when the request carries Image Objects
+    IO_Standard_0.4.md            1.4: when the request carries Image Objects (0.2 in 1.4, 0.4 from 1.5)
   reference/                      optional: owner's own material (notes, PDFs, sketches, earlier drafts)
   response/                       empty; the writer writes here (section 7); Facets watches it
 ER-0012.zip                       the folder above without response/, to attach to a chat
@@ -178,7 +180,7 @@ A mark is a **working note for writers only**. It is kept in Facets with the ide
 
 ### 5.1 `fields`
 
-The fields the owner wants filled, named `level.field` (1.4 adds `io.text`: an Image Object's own words (headline, deck, summary, caption, button words); `io.items`: each photo's caption, title and alt for this use; `io.marks`: mark labels and notes; see 5.7): `photo.title`, `photo.caption`, `photo.alt`, `photo.note`, `photo.keywords`, `photo.identity`, `story.headline` (1.3), `story.summary`, `story.writeup`, `story.photos` (1.3: the Story's titles and captions for the photos `textsFor` names), `story.needs` (1.3), `story.sources` (1.3), `collection.title`, `collection.summary`, `collection.narrative`, `node.description`, and `feature` (Feature packages). **`photo.title` and `photo.caption` are the photo's own text** (used outside the Story); a `story` request normally asks for `story.photos` instead. The writer fills only these; Facets ignores anything else and lists it. 1.1 names are read as the new ones: `part.*` = `story.*`, `series.*` = `collection.*`.
+The fields the owner wants filled, named `level.field` (1.4 adds `io.text`: an Image Object's own words (headline, deck, summary, caption, button words); `io.items`: each photo's caption, title and alt for this use; `io.marks`: mark labels and notes; see 5.7; 1.5 adds `io.map`: a Map Group's Cover and group titles and descriptions, see 5.7.1): `photo.title`, `photo.caption`, `photo.alt`, `photo.note`, `photo.keywords`, `photo.identity`, `story.headline` (1.3), `story.summary`, `story.writeup`, `story.photos` (1.3: the Story's titles and captions for the photos `textsFor` names), `story.needs` (1.3), `story.sources` (1.3), `collection.title`, `collection.summary`, `collection.narrative`, `node.description`, and `feature` (Feature packages). **`photo.title` and `photo.caption` are the photo's own text** (used outside the Story); a `story` request normally asks for `story.photos` instead. The writer fills only these; Facets ignores anything else and lists it. 1.1 names are read as the new ones: `part.*` = `story.*`, `series.*` = `collection.*`.
 
 ### 5.2 `collection`
 
@@ -360,6 +362,31 @@ When making the request the owner chooses **Image Objects: words for** *All of t
 - `limits` are guide lengths in characters. Longer is allowed but flagged on review.
 - `REQUEST.md` has a short section **Image Objects**, one line per Image Object: type, page, place on the page, what to write.
 
+#### 5.7.1 Map Group, Story Bar and Comparison Pair (1.5)
+
+A **Map Group** tells a Story on a map: a **Cover** photo opens **groups**, each group's **Representative** opens its photos (**Members**). Its entry has no `items`; it has `map`:
+
+```json
+{ "id": "IO-7c1d…", "type": "map-group", "typeName": "Map group", "owner": { "collection": "SER-000003", "story": "p9" }, "slot": "end",
+  "items": [], "text": {},
+  "map": {
+    "cover": { "ref": "20130112-GZ3A0140", "image": "images/io/IO-7c1d…-cover.jpg", "title": "Snowy Egret", "description": "", "places": ["Caroni Swamp"] },
+    "groups": [
+      { "n": 1, "image": "images/io/IO-7c1d…-g1.jpg",
+        "representative": { "ref": "20130112-GZ3A0141", "title": "Fishing", "description": "" },
+        "members": [ { "ref": "20130112-GZ3A0142", "caption": "" } ],
+        "places": ["Caroni Swamp", "Orange Valley"] } ] },
+  "wants": ["map.description"],
+  "limits": { "title": 60, "description": 300, "caption": 220 } }
+```
+
+- `wants` names `map.title`, `map.description` (the Cover's and every group's) and, with *All of them*, `map.caption` (the Members' captions, never required). With *Only those missing words* a word is listed when the Cover or any group lacks it.
+- A description is about **50 words**: what the reader finds at that place or in that group. A title is short (it labels a marker).
+- `places` are the Place and Location **names** the photos carry. Facets never sends coordinates.
+- A **Story Bar** entry is as in 5.7 (`text.headline`, `text.summary`, `items.alt`), with `mapGroup` naming the Map Group its thumbnails come from, when it has one.
+- A **Comparison Pair** entry is as in 5.7 with two `items`, in order: `items.title` is each photo's short **label** (guide 32, e.g. "Before", "Male") and `text.caption` says what the pair shows.
+- **Story Icon** and **Map Inset** have no words and are not sent.
+
 ## 6. House style (applies to every response)
 
 | Field | Length | Rules |
@@ -503,6 +530,22 @@ Facets reads them the same way. JSON is preferred.
 - Lengths over `limits` are allowed but flagged on review.
 - **CSV fallback:** `response/image_objects.csv` with the columns `id, ref, n, field, value`, where `field` is for example `text.headline`, `items.alt` or `marks.note` (`ref` for `items.` and `marks.`; `n` for `marks.`).
 
+#### 7.5.1 Map Group words (1.5)
+
+```json
+{ "id": "IO-7c1d…",
+  "map": {
+    "cover": { "title": "Snowy Egret", "description": "A bright white heron of the mangroves and mudflats…" },
+    "groups": [
+      { "n": 1, "title": "Fishing", "description": "Stalking the shallows at low tide…",
+        "members": [ { "ref": "20130112-GZ3A0143", "caption": "A strike, and a silverside caught." } ] } ] } }
+```
+
+- `n` is the group's number in the request (groups may also be given in order without `n`). Members are matched by `ref` within their group.
+- The writer never moves photos between groups, adds or removes groups, or changes the Cover. Facets ignores that if sent and lists it.
+- **CSV:** `field` `map.title`, `map.description` or `map.caption`; `n` = 0 (or empty) for the Cover, the group number for a group; `ref` for a Member's caption.
+- Story Bar and Comparison Pair words come back in `text` and `items` as in 7.5.
+
 ---
 
 ## 8. Working with the author (1.3)
@@ -528,7 +571,7 @@ The author (the owner) usually works **with** the writer in the same session: th
 
 ### 8.2 The checklist (run before saying the work is done)
 
-1. `response/response.json` exists, reads as valid JSON, and has `format` `facets-editorial-response/1`, `standard` `1.4` (or the request's own `standard`), the request's `requestId` and `perspective`.
+1. `response/response.json` exists, reads as valid JSON, and has `format` `facets-editorial-response/1`, `standard` `1.5` (or the request's own `standard`), the request's `requestId` and `perspective`.
 2. Every `ref` is a photo of the request; every Story `id` (`story`) is a Story of the request; every `collection` id and node `id` is one of the request's.
 3. Every `stories[].photos[].ref` is a member of that Story or its child Stories.
 4. Only fields named in `fields` are filled; nothing is returned for points, pins, briefs, intention, stage, marks or roles.
@@ -630,6 +673,7 @@ Under this standard the unreadable labels cannot happen, because every photo com
 
 | Version | Date | Change |
 |---|---|---|
+| 1.5 | 13 Dec 2026 | Facets 0.15. Map Group words (field `io.map`; request › `imageObjects[].map` with the Cover and groups, one image per group and place names, 5.7.1; response › `map`, 7.5.1; CSV `map.*`); Story Bar (`mapGroup`) and Comparison Pair labels; `standards/IO_Standard_0.4.md`. Only additions |
 | 1.4 | 13 Dec 2026 | Facets 0.13. Words for Image Objects: fields `io.text`, `io.items`, `io.marks`; request › `imageObjects` (5.7) with `wants` and `limits`, images in `images/io/` cut to the crop with marks drawn; `standards/IO_Standard_0.2.md`; response › `imageObjects` (7.5) and `image_objects.csv`; review, accept into the Image Object, Approve and queue marks them Ready (9.15). Only additions |
 | 1.3 | 9 Dec 2026 | Facets 0.10, the Living Story Tree. Import turns a `ref` in text into its Photo ID (9.11). "Flexible and firm" stated. Principles 8–10 (Perspective; points and pins guide but never appear; the Story's words belong to the Story). Request: `perspective`, `textsFor`, `style.approach`; each Story carries `intention`, `stage`, `needs`, `points`, `pins`, `headline`, `texts`, `readerNote`, `takeaway`, `whatNext`, `sources`. New type `scope`. Fields `story.headline`, `story.photos`, `story.needs`, `story.sources`. `standards/` adds the Editorial Approach Guide. Fixed folder rules (write only in `response/`, `response.json` last). Response: `perspective`, `stories[].headline`, `stories[].photos` (the Story's titles and captions), `stories[].needs`, `stories[].sources`; `story_photos.csv`. New section 8: the working protocol and the checklist. Import: where each field lands, "use as the photo's own", clear points and pins, milestone on close, Answer ready when stable. Sections 8–11 of 1.2 are now 9–12 |
 | 1.2 | 7 Dec 2026 | Facets 0.9. New words: Collection, Story, Feature Story. Request types `collection` (everything for one Collection: its text, every Story, Feature articles, Album intros for its Facets, photos) and `story`; `series`, `part` and `feature` still accepted. Fields `collection.*` and `story.*` (`series.*` and `part.*` still read). `request.json` › `collection` (with `stories`, each with its **own** Facets, slug, published, roles and Feature notes) replaces `series`; photos list `collections`; `features` (one per Feature article asked for); `style` carries the owner's house style. Every request folder holds `standards/`. Folder workflow: the owner adds the editorial folder to Claude once; Facets watches the response folders (Answer ready). Response: `collection` and `stories` (1.1 `series` and `parts` still read), `stories.csv`; Feature packages in `response/feature/<slug>/` are stored in Facets on import, checked, and published with their Story. Editorial state per Collection and Story |

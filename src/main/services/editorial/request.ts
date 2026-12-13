@@ -14,10 +14,10 @@ import { zipFolder } from './zip'
 import editorialStandard from '../../../../docs/Editorial_Exchange_Standard.md?raw'
 import featureStandard from '../../../../docs/Feature_Standard.md?raw'
 import approachGuide from '../../../../docs/Editorial_Approach_Guide.md?raw'
-import ioStandard from '../../../../docs/IO_Standard_0.2.md?raw'
+import ioStandard from '../../../../docs/IO_Standard_0.4.md?raw'
 import { IO_WORDS, ioRequestMd, planIOs, writeIOEntries, type IOPlanned, type IOWords } from './io'
 
-export const STANDARD_VERSION = '1.4'
+export const STANDARD_VERSION = '1.5'
 
 export type RequestType = 'identify' | 'photos' | 'collection' | 'story' | 'scope' | 'album'
 /** 0.8 names, still accepted (standard 1.2 §3). */
@@ -38,7 +38,8 @@ export const REQUEST_TYPES: Record<RequestType, string> = {
 export const ALL_FIELDS = [
   'photo.title', 'photo.caption', 'photo.alt', 'photo.note', 'photo.keywords', 'photo.identity',
   'story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'collection.title', 'collection.summary', 'collection.narrative', 'node.description', 'feature',
-  'io.text', 'io.items', 'io.marks' // 1.4: words for Image Objects
+  'io.text', 'io.items', 'io.marks', // 1.4: words for Image Objects
+  'io.map' // 1.5: Map Group titles and descriptions
 ] as const
 export type Field = (typeof ALL_FIELDS)[number]
 const LEGACY_FIELDS: Record<string, Field> = { 'part.summary': 'story.summary', 'part.writeup': 'story.writeup', 'series.title': 'collection.title', 'series.summary': 'collection.summary', 'series.narrative': 'collection.narrative' }
@@ -49,9 +50,9 @@ export const DEFAULT_FIELDS: Record<RequestType, Field[]> = {
   identify: ['photo.identity'],
   photos: PHOTO_TEXT,
   // 1.3: a Story request writes the Story's own titles and captions (story.photos), not the photo's own (D9).
-  story: ['story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'feature', 'photo.alt', 'photo.keywords', 'io.text', 'io.items', 'io.marks'],
+  story: ['story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'feature', 'photo.alt', 'photo.keywords', 'io.text', 'io.items', 'io.marks', 'io.map'],
   scope: ['collection.summary', 'collection.narrative', 'story.summary', 'story.writeup'],
-  collection: ['collection.title', 'collection.summary', 'collection.narrative', 'story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'feature', 'node.description', 'photo.alt', 'photo.keywords', 'io.text', 'io.items', 'io.marks'],
+  collection: ['collection.title', 'collection.summary', 'collection.narrative', 'story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'feature', 'node.description', 'photo.alt', 'photo.keywords', 'io.text', 'io.items', 'io.marks', 'io.map'],
   album: ['node.description']
 }
 
@@ -585,7 +586,7 @@ export async function writeRequest(
   fs.writeFileSync(path.join(folder, 'standards', 'Editorial_Exchange_Standard.md'), editorialStandard)
   fs.writeFileSync(path.join(folder, 'standards', 'Feature_Standard.md'), featureStandard)
   fs.writeFileSync(path.join(folder, 'standards', 'Editorial_Approach_Guide.md'), approachGuide)
-  if (ioOut.entries.length) fs.writeFileSync(path.join(folder, 'standards', 'IO_Standard_0.2.md'), ioStandard)
+  if (ioOut.entries.length) fs.writeFileSync(path.join(folder, 'standards', 'IO_Standard_0.4.md'), ioStandard)
   fs.writeFileSync(path.join(folder, 'response', 'PUT-THE-RESPONSE-HERE.txt'), 'The writer puts response.json here (or photos.csv and stories.csv). Feature articles go in response/feature/<slug>/.\n')
   const zip = `${folder}.zip`
   zipFolder(folder, zip, (rel) => rel.startsWith('response/'))

@@ -40,7 +40,10 @@ export const RULES: Rule[] = [
   { code: 'PUB-072', text: 'An Image Object is incomplete or its words are longer than their guide (required words empty, no marks, no page to open, a long headline or supporting line)', scope: 'order', default: 'warn' },
   { code: 'PUB-073', text: "An Image Object's paragraph is not in the write-up (the site puts it after the write-up)", scope: 'order', default: 'warn' },
   { code: 'PUB-074', text: 'The page an Image Object opens or shows is not delivered (it goes without it)', scope: 'order', default: 'warn' },
-  { code: 'PUB-075', text: "An Image Object's text box is smaller than 15% of the crop's width or height (the site may not fit the words)", scope: 'order', default: 'warn' }
+  { code: 'PUB-075', text: "An Image Object's text box is smaller than 15% of the crop's width or height (the site may not fit the words)", scope: 'order', default: 'warn' },
+  { code: 'PUB-076', text: 'A photo in a Map Group has no published position (it is in the list but has no marker)', scope: 'order', default: 'warn' },
+  { code: 'PUB-077', text: 'An Image Object links to another (Map Group, Story Bar) that does not go to this site (the link is left out)', scope: 'order', default: 'warn' },
+  { code: 'PUB-078', text: 'A Comparison Pair set to Slider has two crops of different shapes', scope: 'order', default: 'warn' }
 ]
 
 /** Codes that are not checks: sending (1xx) and the site (2xx). Listed in Help and docs/Error_Codes.md. */

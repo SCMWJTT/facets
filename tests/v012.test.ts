@@ -82,7 +82,7 @@ describe('Image Objects: storage', () => {
     expect(() => act(lib, (tx) => IO.createIO(tx, lib, { type: 'inset-image', ownerKind: 'collection', seriesId: sid }))).toThrow()
     expect(ioProblems({ type: 'photo-sequence', items: [{ photo: 1 }], text: {}, slot: 'end', anchor: null })).toContain('Choose at least 2 photos')
     expect(ioProblems({ type: 'inset-image', items: [{ photo: 1 }], text: {}, slot: 'body', anchor: null })).toEqual(['Caption is empty', 'Choose the paragraph it goes next to'])
-    expect(IO_TYPES.length).toBe(8)
+    expect(IO_TYPES.length).toBe(12) // 0.15: four more
   })
 
   it('paragraphs and quotes: headings count, fences are skipped, 60 characters of plain text', () => {
@@ -184,7 +184,7 @@ describe('Image Objects: the queue and the delivery', () => {
     const r = await pub.saveToFolder(site, out, 'test')
     const man = JSON.parse(fs.readFileSync(path.join(r.folder, 'manifest.json'), 'utf8'))
     expect(man.standard).toBe('1.6')
-    expect(man.imageObjects.standard).toBe('0.3')
+    expect(man.imageObjects.standard).toBe('0.4')
     expect(man.imageObjects.objects.length).toBe(2)
     const inset = man.imageObjects.objects.find((o: { type: string }) => o.type === 'inset-image')
     expect(inset.placement).toEqual({ slot: 'body', order: 0, anchor: { quote: quoteOf('The first paragraph about the bird and where it was seen in the forest.'), side: 'after' } })

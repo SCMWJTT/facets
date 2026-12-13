@@ -37,7 +37,7 @@ import { hasGps } from './services/exif'
 import * as IO from './services/imageobjects'
 import * as OS from './services/objectsites'
 import { loadPublished } from './services/publish/published'
-import { ioType, type IOType } from '@shared/io-types'
+import { ioType, type IORef, type IOType } from '@shared/io-types'
 import { keyWarning } from '@shared/keycheck'
 
 /** Electron's network stack (follows Windows proxy settings). */
@@ -1288,13 +1288,23 @@ export class Api {
     return this.act('Delete Image Object', (tx, lib) => IO.deleteIO(tx, ids, lib), (n) => `${n} Image Object${n === 1 ? '' : 's'} deleted (Undo brings ${n === 1 ? 'it' : 'them'} back)`)
   }
 
+  /** 0.15: a proposed Cover and groups for a Map Group (previewed in the editor before it replaces anything). */
+  ioFillMapGroup(owner: IORef, how: IO.FillHow) {
+    return IO.fillMapGroup(this.need(), owner, how)
+  }
+
+  /** 0.15: Map Group + Story Icon + Story Bar for a Story, linked, all Draft, one step. */
+  ioMakeMapSet(partId: number) {
+    return this.act('Make the map set', (tx, lib) => IO.makeMapSet(tx, lib, partId), () => 'Map set made: a Map Group, a Story Icon and a Story Bar (Draft)')
+  }
+
   ioReorder(ids: number[]) {
     return this.act('Reorder Image Objects', (tx) => IO.reorderIO(tx, ids), () => 'New order saved')
   }
 
   /** The types an owner can have (for menus). */
   ioTypes(ownerKind: 'story' | 'collection' | 'site'): { type: IOType; name: string }[] {
-    return (['full-width', 'inset-image', 'gallery-grid', 'story-card', 'gallery-poster', 'photo-sequence', 'annotated-detail', 'map-inset'] as IOType[])
+    return (['full-width', 'inset-image', 'gallery-grid', 'story-card', 'gallery-poster', 'photo-sequence', 'annotated-detail', 'map-inset', 'map-group', 'story-icon', 'story-bar', 'comparison-pair'] as IOType[])
       .map((t) => ioType(t)!).filter((d) => d.owners.includes(ownerKind)).map((d) => ({ type: d.type, name: d.name }))
   }
 

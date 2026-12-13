@@ -7,10 +7,12 @@ import { IO_LIMITS, IO_TYPES, MARK_COLOURS, TEXTBOX_DEFAULTS, cropToPhoto, photo
 import { WordsLayer, readWordsView, saveWordsView, wordsOn, type WordsView } from './IOStyle'
 import { useStore, editedStory } from '../store'
 import { act, thumbUrl } from '../api'
+import * as mgOps from './MapGroupEditor'
 import { Icon } from './Icon'
 import { choose, confirm, openMenu, openMenuAt, type MenuItem } from './ui'
 import * as cmd from '../commands'
 import { ObjectSites, WhereIsIt } from './Websites'
+import { ComparisonPreview, MapGroupCenter, MapGroupPhotos, MapGroupPreview, MapGroupRight, MapInsetRight, StoryBarPreview, StoryBarRight, StoryIconPreview, mapGroupLine, type MGSel } from './MapGroupEditor'
 
 // ---------------------------------------------------------------- helpers
 
@@ -132,6 +134,7 @@ export function ImageObjectsTab({ seriesId, photos }: { seriesId: number | null;
         <IOList list={mine} />
         <div className="row">
           <button className="btn small primary" onClick={(e) => openMenuAt(e.currentTarget, addMenu(owner, photos.map((p) => p.id)))}><Icon name="plus" size={12} />Add Image Object</button>
+          {part && <button className="btn small" title="A Map Group, a Story Icon and a Story Bar, linked, all Draft (one Undo)" onClick={() => void makeMapSet(part.id)}><Icon name="map" size={12} />Make the map set…</button>}
           {photos.length > 0 && <span className="muted" style={{ fontSize: 11.5 }}>uses the {photos.length} selected photo{photos.length === 1 ? '' : 's'}</span>}
         </div>
         <Help />
@@ -153,8 +156,15 @@ export function ImageObjectsTab({ seriesId, photos }: { seriesId: number | null;
   return <div className="muted" style={{ lineHeight: 1.5 }}>In Collections, click a Story or the Collection to see its Image Objects. Select a photo to see where it is used, or several to make an Image Object from them.</div>
 }
 
+/** 0.15: "Make the map set…" (spec §D.2): opens the new Map Group. */
+export async function makeMapSet(partId: number): Promise<void> {
+  const r = await act('ioMakeMapSet', partId)
+  const d = r?.data as { mapGroup: number } | undefined
+  if (d) openIO(d.mapGroup)
+}
+
 function Help() {
-  return <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>An Image Object says what photos <i>do</i> on this page: a lead image, an inset beside a paragraph, a card, a poster, a grid, a sequence, an annotated detail or a small map, each with its own crop and words. Draft is never sent; <b>Ready</b> goes to the sites it is set to Publish on (its own <b>Sites</b>, in the editor); <b>Kept</b> stays with the Story and goes nowhere.</div>
+  return <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>An Image Object says what photos <i>do</i> on this page: a lead image, an inset beside a paragraph, a card, a poster, a grid, a sequence, a comparison, an annotated detail, a small map, or a Story on a map (Map Group, Story Icon, Story Bar), each with its own crop and words. Draft is never sent; <b>Ready</b> goes to the sites it is set to Publish on (its own <b>Sites</b>, in the editor); <b>Kept</b> stays with the Story and goes nowhere.</div>
 }
 
 function CreateFromSelection({ photos }: { photos: PhotoRow[] }) {
@@ -189,11 +199,12 @@ function CreateFromSelection({ photos }: { photos: PhotoRow[] }) {
 }
 
 function IOList({ list, showOwner }: { list: ImageObject[]; showOwner?: boolean }) {
+  const byId = useStore((s) => s.byId)
   const series = useStore((s) => s.series)
   const sites = useStore((s) => s.sites)
   const [pick, setPick] = useState<number[]>([]) // 0.14: Ctrl+click several, then Sites…
   if (!list.length) return <div className="muted">No Image Objects on this page yet.</div>
-  const slots: (IOSlot | 'kept')[] = ['lead', 'body', 'end', 'kept']
+  const slots: (IOSlot | 'kept')[] = ['lead', 'body', 'end', 'atlas', 'kept']
   return (
     <div className="io-list">
       {slots.map((slot) => {
@@ -230,7 +241,8 @@ function IOList({ list, showOwner }: { list: ImageObject[]; showOwner?: boolean 
                   title="Double-click to edit · Ctrl+click several, then right-click › Sites…">
                   <Thumb id={o.items[0]?.photo} />
                   <div className="grow" style={{ minWidth: 0 }}>
-                    <div className="io-name">{d?.name ?? o.type}{o.text.headline ? <span className="muted"> · {o.text.headline}</span> : null}</div>
+                    <div className="io-name">{d?.name ?? o.type}{o.text.headline ? <span className="muted"> · {o.text.headline}</span> : o.type === 'map-group' && o.items[0]?.title ? <span className="muted"> · {o.items[0].title}</span> : null}</div>
+                    {o.type === 'map-group' && <div className="muted" style={{ fontSize: 11 }}>{mapGroupLine(o, byId)}</div>}
                     <div className="io-meta">
                       <span className={'io-pill ' + st.cls}>{st.text}</span>
                       {probs.length > 0 && <span className="io-warn" title={probs.join('\n')}><Icon name="alert" size={11} /> {probs.length}</span>}
@@ -296,13 +308,14 @@ export function IOEditor() {
   const [zoom, setZoom] = useState(1)
   const [narrow, setNarrow] = useState(false)
   const [view, setView] = useState<WordsView>(readWordsView()) // 0.14: Words view, remembered on this computer
+  const [mgSel, setMgSel] = useState<MGSel>({ kind: 'cover' }) // 0.15: what is picked in the Map Group outline
 
   // Load (and reload after Undo, Redo or a save) when the stored IO changes and nothing is being edited.
   const stamp = io ? `${io.updated}|${io.status}|${io.slot}` : ''
   useEffect(() => {
     if (!io) return
     if (dirty) return
-    setData({ items: io.items, text: io.text, destination: io.destination ?? null, source: io.source ?? null, anchor: io.anchor ?? null, options: io.options, textBox: io.textBox ?? null })
+    setData({ items: io.items, text: io.text, destination: io.destination ?? null, source: io.source ?? null, anchor: io.anchor ?? null, options: io.options, textBox: io.textBox ?? null, groups: io.groups, mapAnchor: io.mapAnchor, atlas: io.atlas, links: io.links, showCount: io.showCount, thumbs: io.thumbs })
     setSlot(io.slot)
     setCur((c) => Math.min(c, Math.max(0, io.items.length - 1)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -329,6 +342,7 @@ export function IOEditor() {
   if (!io) return <div className="main"><div className="grow coming"><div className="card"><h2>Image Object not found</h2><div className="muted">It may have been deleted (Undo brings it back).</div><button className="btn" style={{ marginTop: 12 }} onClick={close}>Close</button></div></div></div>
   if (!data) return <div className="main" />
   const d = ioType(io.type)!
+  const isMG = io.type === 'map-group'
   const change = (p: Partial<IOData>): void => { setData({ ...data, ...p }); setDirty(true) }
   const item = data.items[cur] as IOItem | undefined
   const setItem = (p: Partial<IOItem>): void => { if (!item) return; const items = data.items.slice(); items[cur] = { ...item, ...p }; change({ items }) }
@@ -375,7 +389,16 @@ export function IOEditor() {
         <div className="io-head-l">
           <button className="btn small ghost" onClick={() => void tryClose()}><Icon name="back" size={13} />Back</button>
         </div>
-        <div className="hname" style={{ padding: '0 12px' }}>Photos <span className="meta">{d.maxPhotos === 1 ? 'one photo' : d.minPhotos > 1 ? `at least ${d.minPhotos}, in order` : 'in order'}</span></div>
+        {isMG && <>
+          <div className="hname" style={{ padding: '0 12px' }}>This page's photos <span className="meta">drag into the outline</span></div>
+          <MapGroupPhotos photos={owners} data={data} onPick={(ph, e) => openMenu(e, [
+            { head: byId.get(ph)?.publicId ?? 'Photo' },
+            { label: 'Make Cover', icon: 'image', onClick: () => { const x = mgOps.makeCover(data, ph); change({ items: x.items, groups: x.groups }) } },
+            ...((data.groups ?? []).length ? [{ label: 'Add to group', icon: 'right', sub: () => (data.groups ?? []).map((g, i) => ({ label: `${i + 1}. ${g.representative.title || 'Untitled group'}`, onClick: () => { const x = mgOps.addToGroup(data, ph, i); change({ items: x.items, groups: x.groups }) } })) }] : []),
+            { label: 'Start a new group with it', icon: 'plus', onClick: () => { const x = mgOps.newGroup(data, ph); change({ items: x.items, groups: x.groups }) } }
+          ])} />
+        </>}
+        {!isMG && <><div className="hname" style={{ padding: '0 12px' }}>Photos <span className="meta">{d.maxPhotos === 1 ? 'one photo' : d.maxPhotos && d.maxPhotos === d.minPhotos ? `${d.maxPhotos === 2 ? 'two' : d.maxPhotos}, in order (first = left)` : d.minPhotos > 1 ? `at least ${d.minPhotos}, in order` : 'in order'}</span></div>
         <div className="io-photos">
           {data.items.map((it, i) => {
             const p = byId.get(it.photo)
@@ -400,10 +423,12 @@ export function IOEditor() {
         <div className="col" style={{ gap: 6, padding: 12 }}>
           <button className="btn small" disabled={!selected.size} onClick={() => addPhotos([...selected])}><Icon name="plus" size={12} />Add selected photos ({selected.size})</button>
           {owners.length > 0 && <button className="btn small ghost" onClick={(e) => openMenuAt(e.currentTarget, [{ head: "Add one of this page's photos" }, ...owners.slice(0, 60).map((pid) => ({ label: `${byId.get(pid)?.publicId ?? pid} ${byId.get(pid)?.title ?? ''}`, onClick: () => addPhotos([pid]) }))])}>Add a photo of this page…</button>}
-        </div>
+          {io.type === 'comparison-pair' && data.items.length === 2 && <button className="btn small ghost" onClick={() => { change({ items: [data.items[1], data.items[0]] }); setCur(cur === 0 ? 1 : 0) }}>Swap the two photos</button>}
+        </div></>}
       </div>
 
-      {/* Centre: canvas */}
+      {/* Centre: canvas (0.15: the Map Group's outline and map instead) */}
+      {isMG ? <div className="center io-center"><MapGroupCenter io={io} data={data} change={change} sel={mgSel} setSel={setMgSel} /></div> :
       <div className="center io-center">
         <div className="io-toolbar">
           <b>{d.name}</b><span className="muted"> · {ownerName(series, sites, io)}</span>
@@ -439,7 +464,7 @@ export function IOEditor() {
           <div className="grow coming"><div className="muted">{d.tools.length ? 'Add a photo on the left to frame it here.' : 'This type has nothing to draw: choose the photos and words.'}</div></div>
         )}
         {item && <BoxFields item={item} sel={sel} onItem={setItem} onClear={removeSel} textBox={data.textBox} />}
-      </div>
+      </div>}
 
       {/* Right: words, options, preview, actions */}
       <div className="panel insp io-right">
@@ -474,6 +499,7 @@ export function IOEditor() {
             <select className="select" value={slot} onChange={(e) => { setSlot(e.target.value as IOSlot); setDirty(true) }}>
               {d.slots.map((x) => <option key={x} value={x}>{SLOT_NAMES[x]}</option>)}
             </select>
+            {slot === 'atlas' && <div className="muted" style={{ fontSize: 11.5 }}>Not on the page: the site uses it on its Atlas for this Story (one per Story; the lowest order wins).</div>}
             {slot === 'body' && <AnchorPicker part={part} anchor={data.anchor ?? null} onChange={(anchor) => change({ anchor })} />}
           </div>
 
@@ -491,12 +517,16 @@ export function IOEditor() {
             </div>
           )}
 
-          {item && d.itemText.length > 0 && photo && (
+          {isMG && <MapGroupRight io={io} data={data} change={change} sel={mgSel} />}
+          {io.type === 'story-bar' && <StoryBarRight io={io} data={data} change={change} pagePhotos={owners} />}
+          {io.type === 'map-inset' && <MapInsetRight io={io} data={data} change={change} />}
+          {io.type === 'story-icon' && <div className="hsec"><label className="row" style={{ gap: 6, alignItems: 'center' }}><input type="checkbox" checked={!!data.showCount} onChange={(e) => change({ showCount: e.target.checked })} />Show the number of photos</label><div className="muted" style={{ fontSize: 11.5 }}>A small square marker on the Atlas, labelled with the Story's title. Crop it square on the canvas.</div></div>}
+          {!isMG && item && d.itemText.length > 0 && photo && (
             <div className="hsec">
               <div className="hname">This photo, in this use <span className="meta">empty = the photo's own text</span></div>
               {d.itemText.map((f) => (
                 <label key={f} className="col" style={{ gap: 3 }}>
-                  <span className="label">{f === 'alt' ? 'Alt text' : f === 'caption' ? (d.type === 'photo-sequence' ? 'Step caption' : 'Caption') : 'Title'}</span>
+                  <span className="label">{f === 'alt' ? 'Alt text' : f === 'caption' ? (d.type === 'photo-sequence' ? 'Step caption' : 'Caption') : d.type === 'comparison-pair' ? <>Label * <span className="muted">e.g. Before, Male</span>{d.itemLimits?.title ? <LenTag n={(item.title ?? '').length} max={d.itemLimits.title} /> : null}</> : 'Title'}</span>
                   <input className="field" placeholder={(f === 'alt' ? photo.alt : f === 'caption' ? photo.caption : photo.title) || ''} value={item[f] ?? ''} onChange={(e) => setItem({ [f]: e.target.value || undefined })} />
                 </label>
               ))}
@@ -1099,8 +1129,13 @@ function Preview({ io, data, narrow, series, part, slot }: { io: ImageObject; da
         const pts = ids.map((x) => byId.get(x)).filter((p): p is PhotoRow => !!p && p.lat !== null && p.lon !== null)
         const lats = pts.map((p) => p.lat!), lons = pts.map((p) => p.lon!)
         const [a, b, c2, d2] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)]
-        return <div>{t.headline && <div className="io-pv-h">{t.headline}</div>}<div className="io-pv-map" style={{ width: narrow ? '100%' : '55%' }}>{pts.map((p) => <span key={p.id} className="io-pv-dot" style={{ left: `${8 + ((p.lon! - c2) / Math.max(1e-6, d2 - c2)) * 84}%`, top: `${8 + (1 - (p.lat! - a) / Math.max(1e-6, b - a)) * 84}%` }} />)}<span className="io-pv-mapnote">{pts.length} of {ids.length} photos have a position · opens larger</span></div></div>
+        return <div>{t.headline && <div className="io-pv-h">{t.headline}</div>}<div className="io-pv-map" style={{ width: narrow ? '100%' : '55%' }}>{pts.map((p) => <span key={p.id} className="io-pv-dot" style={{ left: `${8 + ((p.lon! - c2) / Math.max(1e-6, d2 - c2)) * 84}%`, top: `${8 + (1 - (p.lat! - a) / Math.max(1e-6, b - a)) * 84}%` }} />)}<span className="io-pv-mapnote">{pts.length} of {ids.length} photos have a position · opens {data.links?.mapGroup ? 'into its Map Group' : 'larger'}</span></div></div>
       }
+      // 0.15
+      case 'map-group': return <MapGroupPreview data={data} narrow={narrow} />
+      case 'story-icon': return <StoryIconPreview data={data} count={pagePhotos(series, io).length} />
+      case 'story-bar': return <StoryBarPreview io={io} data={data} narrow={narrow} />
+      case 'comparison-pair': return <ComparisonPreview data={data} narrow={narrow} />
     }
     return null
   }, [io, data, narrow, series, part, byId, t, it, first])

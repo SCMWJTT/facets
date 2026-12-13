@@ -120,6 +120,16 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.15.0: Stories on a map, and the Comparison Pair
+
+- **Map Group:** a Story told on a map in three levels: a **Cover** photo opens **groups**, each group's photo opens its own photos. Build it by dragging photos into the outline (or right-click: Make Cover, Make Representative, Move to group, Remove), with a real map underneath showing the round markers. **Quick fill** makes the groups for you from the child Stories, by visit or by place, after a preview. The Cover and every group need a short title and a description. Photos without a published position stay in the list with no marker (PUB-076).
+- **Story Icon** (a small square marker for the Story on the Atlas, optional photo count) and **Story Bar** (a lead photo, headline, summary and a row of thumbnails beside a large map, taken from a Map Group or its own list). A new place, **On the Atlas**.
+- **Make the map set…** (Story menu, and the Image Objects tab): a Map Group, a Story Icon and a Story Bar in one step, linked, all Draft. Undo removes all three.
+- **Map Inset** can open into a Map Group.
+- **Comparison Pair:** two photos side by side (or a slider), each with a label, and one caption saying what the pair shows. Swap button. Different crop shapes with the slider are flagged (PUB-078).
+- **Editorial:** the writer gets each Map Group with one image per group and the place names, and returns the titles and descriptions; Story Bar and Comparison Pair words too (Editorial Exchange Standard 1.5).
+- **Publishing** sends IO Standard 0.4 (docs/IO_Standard_0.4.md). Links between Image Objects that do not go to the same site are left out (PUB-077).
+
 ## Version 0.14.0: each Story and Image Object chooses its sites; posters you can see and place
 
 Built from [docs/Facets_0.14_Spec.md](docs/Facets_0.14_Spec.md). Library format 12 (your library is backed up and upgraded the first time; a note says what was set).

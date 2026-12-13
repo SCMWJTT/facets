@@ -374,7 +374,7 @@ export function importResponse(lib: Library, row: number, resp0: Resp, extra: { 
   // 1.4: Image Objects: words only, matched by IO id; only what the request's `wants` named.
   const asked = (spec as { ios?: Record<string, string[]> }).ios ?? {}
   if (resp.imageObjects?.length || Object.keys(asked).length) {
-    const ioPhotoIds = [...new Set(readImageObjects(lib).filter((o) => asked[o.ioId]).flatMap((o) => o.items.map((i) => i.photo)))]
+    const ioPhotoIds = [...new Set(readImageObjects(lib).filter((o) => asked[o.ioId]).flatMap((o) => [...o.items.map((i) => i.photo), ...(o.groups ?? []).flatMap((g) => [g.representative.photo, ...g.members.map((m) => m.photo)])]))]
     const ioRef = new Map(readPhotos(lib, ioPhotoIds).map((p) => [p.id, refOf(p)]))
     const ioClean = (t: string): string => publicRefs(t)
     for (const x of ioProposals(lib, resp.imageObjects, asked, (id) => ioRef.get(id) ?? null, ignored, tooLong, ioClean)) {

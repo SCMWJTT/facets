@@ -22,6 +22,7 @@ import { PhotoTile, TILE_SIZES, tileHeight, useTileShared, rolesIn } from './Til
 import { dropAction, dropBadge, dropPlan, type DropAction } from '../dragrules'
 import { assemblePhotoMenu, capMenu } from '../menus'
 import * as cmd from '../commands'
+import { makeMapSet } from './ImageObjects'
 
 const PART_DRAG = 'application/x-facets-part'
 const FROM_PART = 'application/x-facets-from-part'
@@ -203,6 +204,7 @@ function storyMenu(s: Series, p: SeriesPart): MenuItem[] {
     { label: p.kind === 'feature' ? 'Make it an ordinary Story' : 'Make it a Feature Story', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
     { label: 'Sites…', icon: 'globe', sub: () => [...cmd.chooseSitesMenu('story', [p.id]), { sep: true }, { label: 'Publish on all allowed sites', icon: 'globe', disabled: !s.sites.length, onClick: () => void cmd.publishStory(s.id, [p.id], true) }] },
     { label: 'Editorial request…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'story', seriesId: s.id, partId: p.id }) },
+    { label: 'Make the map set…', icon: 'map', onClick: () => void makeMapSet(p.id) },
     { label: 'Identify every photo…', icon: 'eye', onClick: () => st.openDialog('identifyStory', { seriesId: s.id, partId: p.id }) },
     ...(p.reviewChanges > 0 && s.parts.some((x) => x.parentId === p.id) ? [{ label: 'Ask a writer to review its narrative…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'scope', seriesId: s.id, partId: p.id }) }] : [])
   ], [{ label: 'Delete Story…', icon: 'trash', onClick: () => void deletePart(s, p) }])
