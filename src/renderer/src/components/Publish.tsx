@@ -393,7 +393,7 @@ function JobsView({ siteId }: { siteId: number }) {
                 ])}>
                 <td className="mono">{h.rollbackOf ? `Rollback to ${h.rollbackOf}` : <>{jno(h.jobNo)} <span className="muted">· {h.publishId}</span></>}</td>
                 <td className="muted">{when(h.createdAt)}</td>
-                <td className="pub-jline"><span className={'dot ' + (RESULT_CLS[h.result ?? ''] ?? '')} /><span className="sel" title={h.error ?? ''}>{lineOf(h, run)}</span></td>
+                <td><div className="pub-jline"><span className={'dot ' + (RESULT_CLS[h.result ?? ''] ?? '')} /><span className="txt" title={h.error ?? lineOf(h, run)}>{lineOf(h, run)}</span></div></td>
                 <td className="num">{h.rollbackOf ? '' : h.orders || (h.jobNo ? 0 : '—')}</td>
                 <td className="num">{h.rollbackOf ? '' : h.counts.photosAffected ?? ((h.counts.added ?? 0) + (h.counts.changed ?? 0) + (h.counts.removed ?? 0))}</td>
                 <td className="num">{h.rollbackOf ? '' : h.counts.imagesSent ?? 0}</td>
@@ -558,7 +558,7 @@ function LogBox({ siteId, publishId }: { siteId: number; publishId: string }) {
   return (
     <div className="col" style={{ gap: 4 }}>
       <div className="row" style={{ gap: 12, alignItems: 'center' }}>
-        <div className="label" style={{ margin: 0 }}>Log of {publishId}</div><span className="grow" />
+        <div className="label" style={{ margin: 0, whiteSpace: 'nowrap' }}>Log of {publishId}</div><span className="grow" />
         <button className="btn small" disabled={!text} onClick={() => { void navigator.clipboard.writeText(text); useStore.getState().toast('Log copied') }}>Copy log</button>
         <button className="linkbtn" onClick={() => void call('openPublishLogs', siteId)}>Open the logs folder</button>
       </div>

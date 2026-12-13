@@ -175,7 +175,7 @@ describe('the editorial exchange', () => {
     expect(fs.existsSync(f('images/marked/20120712-E1.jpg'))).toBe(false)
     expect(fs.existsSync(f('sheets/sheet-01.jpg'))).toBe(true)
     const rq = JSON.parse(fs.readFileSync(f('request.json'), 'utf8'))
-    expect([rq.format, rq.standard, rq.type, rq.images.longEdge, rq.images.quality]).toEqual(['facets-editorial-request/1', '1.3', 'story', 800, 60]) // 0.8's "part" is read as "story"
+    expect([rq.format, rq.standard, rq.type, rq.images.longEdge, rq.images.quality]).toEqual(['facets-editorial-request/1', '1.4', 'story', 800, 60]) // 0.8's "part" is read as "story"
     // 1.2: the standards travel with the request.
     expect(fs.readFileSync(f('standards/Editorial_Exchange_Standard.md'), 'utf8')).toContain('Editorial Exchange Standard')
     expect(fs.existsSync(f('standards/Feature_Standard.md'))).toBe(true)

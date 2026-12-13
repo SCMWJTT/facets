@@ -694,6 +694,22 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
 
 // ---------------------------------------------------------------- 0.13: options, mark drawing
 
+/** An Image Object's first photo as the reader sees it: cut to its crop, marks drawn (Editorial review). */
+export function IOCut({ io }: { io: ImageObject }) {
+  const byId = useStore((s) => s.byId)
+  const first = io.items[0]
+  if (!first) return <div className="io-pv-img ph" style={{ aspectRatio: '3 / 2' }} />
+  const p = byId.get(first.photo)
+  const ratio = p && p.width && p.height ? p.width / p.height : 1.5
+  return (
+    <div style={{ position: 'relative' }}>
+      <Cropped id={first.photo} crop={first.crop} />
+      <PvMarks item={first} ratio={ratio} />
+      {io.items.length > 1 && <span className="io-cut-more">+{io.items.length - 1}</span>}
+    </div>
+  )
+}
+
 const optHas = (o: IOData['options'], def: IOOption): boolean => {
   const [a, b] = def.key.split('.')
   const v = o[a]

@@ -398,7 +398,7 @@ describe('Editorial exchange 1.2 (spec §6)', () => {
     expect(ER.planRequest(f.lib, { ...base, type: 'feature', seriesId: f.sid, partId: f.f1, fields: ['feature'] })).toMatchObject({ type: 'story', features: [f.f1] })
     const w = await ER.writeRequest(f.lib, { ...base, type: 'collection', seriesId: f.sid, fields: ER.DEFAULT_FIELDS.collection }, path.join(f.dir, 'Editorial'), { version: '0.9.0-a', owner: { name: 'W', creator: 'W', copyright: '©' }, library: 'T', style })
     const rq = JSON.parse(fs.readFileSync(path.join(w.folder, 'request.json'), 'utf8'))
-    expect([rq.standard, rq.type]).toEqual(['1.3', 'collection'])
+    expect([rq.standard, rq.type]).toEqual(['1.4', 'collection'])
     expect(rq.style).toMatchObject({ language: 'en-GB', tone: 'Plain', avoid: 'stunning', example: 'We walked in at dawn.' })
     const nodePub = (id: number): string => C.readNodes(f.lib).find((n) => n.id === id)!.publicId
     const her = rq.collection.stories.find((x: { name: string }) => x.name === 'Herons')

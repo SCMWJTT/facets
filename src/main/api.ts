@@ -1,6 +1,6 @@
 declare const __BUILD_DATE__: string
 // Every request from the interface arrives here. Mutating calls run as one action and return a delta.
-import { cancelOrder, markReady, markSource } from './services/publish/orders'
+import { cancelOrder, markIOSource, markReady, markSource } from './services/publish/orders'
 import { CODES, RULES, readRules, setRule, type Setting } from './services/publish/rules'
 import { BrowserWindow, clipboard, dialog, shell, app, net, safeStorage } from 'electron'
 import fs from 'fs'
@@ -1322,6 +1322,26 @@ export class Api {
       queued += markSource(lib, sid, partId, 'editorial')
     }
     return { ...res, queued, message: queued ? `Queued for publishing (${queued} site${queued === 1 ? '' : 's'})` : 'Nothing to send: the Story is already on the site as it is (or its Collection is not ticked for a site).' }
+  }
+
+  /**
+   * 0.13 (spec C.3): Approve and queue also marks the request's Image Objects Ready once all their proposals are dealt
+   * with, and their orders (on every site that takes Image Objects) come from Editorial.
+   */
+  approveImageObjects(requestRow: number): ActionResult & { ready: number; queued: number; ids: number[] } {
+    const lib = this.need()
+    const rows = lib.db.prepare("SELECT obj_id AS id, SUM(status = 'pending') AS open, SUM(status = 'accepted') AS acc FROM editorial_items WHERE request_row = ? AND obj_kind = 'io' AND field != 'flag' GROUP BY obj_id").all(requestRow) as { id: number; open: number; acc: number }[]
+    const ids = rows.filter((r) => !r.open && r.acc > 0).map((r) => r.id).filter((id) => IO.readImageObject(lib, id))
+    if (!ids.length) return { ok: true, message: 'No Image Objects to queue', ready: 0, queued: 0, ids: [] }
+    let ready = 0
+    const res = this.act('Image Objects Ready (Editorial)', (tx, l) => { for (const id of ids) { if (IO.readImageObject(l, id)!.status !== 'ready') { IO.setIOStatus(tx, l, id, 'ready'); ready++ } } }, () => `${ids.length} Image Object${ids.length === 1 ? '' : 's'} Ready`)
+    let queued = 0
+    const ioIds = ids.map((id) => IO.readImageObject(lib, id)!.ioId)
+    for (const s of W.readSites(lib).filter((x) => !x.retired && x.config.imageObjects)) {
+      this.publisher.syncOrders(s.id)
+      for (const io of ioIds) queued += markIOSource(lib, s.id, io, 'editorial')
+    }
+    return { ...res, ready, queued, ids }
   }
 
   async previewPublish(siteId: number) {

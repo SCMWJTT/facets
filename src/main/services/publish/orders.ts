@@ -464,6 +464,11 @@ export function markSource(lib: Library, siteId: number, partId: number, source:
   return lib.db.prepare("UPDATE publish_orders SET source = ?, reviewed = 1, status = CASE WHEN status = 'review' THEN (CASE WHEN checks = '[]' THEN 'ready' ELSE 'warn' END) ELSE status END WHERE site_id = ? AND part_id = ? AND job_id IS NULL AND status NOT IN ('cancelled','sent')").run(source, siteId, partId).changes
 }
 
+/** 0.13: Editorial › Approve and queue for an Image Object: its waiting order comes from Editorial, reviewed. */
+export function markIOSource(lib: Library, siteId: number, ioId: string, source: string): number {
+  return lib.db.prepare("UPDATE publish_orders SET source = ?, reviewed = 1, status = CASE WHEN status = 'review' THEN (CASE WHEN checks = '[]' THEN 'ready' ELSE 'warn' END) ELSE status END WHERE site_id = ? AND item_key = ? AND job_id IS NULL AND status NOT IN ('cancelled','sent')").run(source, siteId, `io:${ioId}`).changes
+}
+
 /** The plan of a job: which items change, from the orders it carries. */
 export function planOf(orders: Order[], keep: Set<string>): Plan & { keep: Set<string> } {
   const plan = emptyPlan()

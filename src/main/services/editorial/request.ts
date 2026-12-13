@@ -14,8 +14,10 @@ import { zipFolder } from './zip'
 import editorialStandard from '../../../../docs/Editorial_Exchange_Standard.md?raw'
 import featureStandard from '../../../../docs/Feature_Standard.md?raw'
 import approachGuide from '../../../../docs/Editorial_Approach_Guide.md?raw'
+import ioStandard from '../../../../docs/IO_Standard_0.2.md?raw'
+import { IO_WORDS, ioRequestMd, planIOs, writeIOEntries, type IOPlanned, type IOWords } from './io'
 
-export const STANDARD_VERSION = '1.3'
+export const STANDARD_VERSION = '1.4'
 
 export type RequestType = 'identify' | 'photos' | 'collection' | 'story' | 'scope' | 'album'
 /** 0.8 names, still accepted (standard 1.2 §3). */
@@ -35,7 +37,8 @@ export const REQUEST_TYPES: Record<RequestType, string> = {
 /** Fields a request can ask for (standard 1.2 §5.1). */
 export const ALL_FIELDS = [
   'photo.title', 'photo.caption', 'photo.alt', 'photo.note', 'photo.keywords', 'photo.identity',
-  'story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'collection.title', 'collection.summary', 'collection.narrative', 'node.description', 'feature'
+  'story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'collection.title', 'collection.summary', 'collection.narrative', 'node.description', 'feature',
+  'io.text', 'io.items', 'io.marks' // 1.4: words for Image Objects
 ] as const
 export type Field = (typeof ALL_FIELDS)[number]
 const LEGACY_FIELDS: Record<string, Field> = { 'part.summary': 'story.summary', 'part.writeup': 'story.writeup', 'series.title': 'collection.title', 'series.summary': 'collection.summary', 'series.narrative': 'collection.narrative' }
@@ -46,9 +49,9 @@ export const DEFAULT_FIELDS: Record<RequestType, Field[]> = {
   identify: ['photo.identity'],
   photos: PHOTO_TEXT,
   // 1.3: a Story request writes the Story's own titles and captions (story.photos), not the photo's own (D9).
-  story: ['story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'feature', 'photo.alt', 'photo.keywords'],
+  story: ['story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'feature', 'photo.alt', 'photo.keywords', 'io.text', 'io.items', 'io.marks'],
   scope: ['collection.summary', 'collection.narrative', 'story.summary', 'story.writeup'],
-  collection: ['collection.title', 'collection.summary', 'collection.narrative', 'story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'feature', 'node.description', 'photo.alt', 'photo.keywords'],
+  collection: ['collection.title', 'collection.summary', 'collection.narrative', 'story.headline', 'story.summary', 'story.writeup', 'story.photos', 'story.needs', 'story.sources', 'feature', 'node.description', 'photo.alt', 'photo.keywords', 'io.text', 'io.items', 'io.marks'],
   album: ['node.description']
 }
 
@@ -73,7 +76,10 @@ export interface RequestSpec {
   illustrations?: string[]
   language?: string
   style?: string
+  /** 1.4: Image Objects: words for all of them, only those missing words (default), or none. */
+  ioWords?: IOWords
 }
+export { IO_WORDS }
 
 export const DEFAULT_IMAGES = { longEdge: 1568, quality: 70 }
 export type TextsFor = 'pinned' | 'pinnedAndKey' | 'all' | 'none'
@@ -94,6 +100,8 @@ export interface Plan {
   textsFor: TextsFor // 1.3
   pinned: number // 1.3: pinned photos in the Stories written
   scopeTarget: 'collection' | 'story' | null // 1.3: what a scope request rewrites
+  ios: IOPlanned[] // 1.4: the Image Objects that want words
+  ioWords: IOWords
 }
 
 /** The photo's key in requests and responses: its raw name (plus the variant when there are several). */
@@ -199,9 +207,15 @@ export function planRequest(lib: Library, spec: RequestSpec): Plan {
   // 1.3 (D12): which photos want the Story's titles and captions.
   const pinnedIds = new Set(series ? series.parts.filter((p) => targets.includes(p.id)).flatMap((p) => p.pins.map((x) => x.photoId)) : [])
   const textsFor: TextsFor = spec.textsFor && spec.textsFor in TEXTS_FOR ? spec.textsFor : pinnedIds.size ? 'pinned' : 'all'
+  const ioWords: IOWords = spec.ioWords && spec.ioWords in IO_WORDS ? spec.ioWords : 'missing'
+  const ios = planIOs(lib, series, targets, type, fields, ioWords)
+  // The io.* fields only when Image Objects come with the request.
+  const kept = ios.length ? fields : fields.filter((f) => !f.startsWith('io.'))
   return {
+    ios,
+    ioWords,
     type,
-    fields,
+    fields: kept,
     title,
     photos,
     excluded,
@@ -515,6 +529,9 @@ export async function writeRequest(
         }
       })
     : []
+  // 1.4: Image Objects: their images (cut to the crop, marks drawn) and entries.
+  const ioOut = ser && plan.ios.length ? await writeIOEntries(lib, plan.ios, folder, ser, (id) => readPhotos(lib, [id])[0], refOf, longEdge, quality, plan.excluded) : { entries: [], bytes: 0 }
+  bytes += ioOut.bytes
   const hs: HouseStyle = app.style ?? { language: 'en-GB', tone: '', avoid: '', lengths: '', example: '' }
   // 1.3: the Perspective (General) and the owner's approach notes for the Primary Facets of the Stories written.
   const gp = lib.db.prepare("SELECT * FROM perspectives WHERE key = 'general'").get() as Record<string, string> | undefined
@@ -558,6 +575,7 @@ export async function writeRequest(
     })),
     features: featuresOut,
     feature: featuresOut[0] ?? null,
+    imageObjects: ioOut.entries,
     excluded: plan.excluded.map((x) => ({ photo: x.label, reason: x.reason }))
   }
   fs.writeFileSync(path.join(folder, 'request.json'), JSON.stringify(request, null, 2))
@@ -567,13 +585,14 @@ export async function writeRequest(
   fs.writeFileSync(path.join(folder, 'standards', 'Editorial_Exchange_Standard.md'), editorialStandard)
   fs.writeFileSync(path.join(folder, 'standards', 'Feature_Standard.md'), featureStandard)
   fs.writeFileSync(path.join(folder, 'standards', 'Editorial_Approach_Guide.md'), approachGuide)
+  if (ioOut.entries.length) fs.writeFileSync(path.join(folder, 'standards', 'IO_Standard_0.2.md'), ioStandard)
   fs.writeFileSync(path.join(folder, 'response', 'PUT-THE-RESPONSE-HERE.txt'), 'The writer puts response.json here (or photos.csv and stories.csv). Feature articles go in response/feature/<slug>/.\n')
   const zip = `${folder}.zip`
   zipFolder(folder, zip, (rel) => rel.startsWith('response/'))
   const row = Number(
     lib.db
       .prepare('INSERT INTO editorial_requests (request_id, type, status, folder, title, spec, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(requestId, plan.type, 'open', folder, plan.title, JSON.stringify({ ...spec, type: plan.type, fields: plan.fields, longEdge, quality, photoIds: plan.photos.map((p) => p.id), nodeIds: plan.nodes.map((n) => n.id), targets: plan.targets, features: plan.features, textsFor: plan.textsFor, scopeTarget: plan.scopeTarget }), now.toISOString()).lastInsertRowid
+      .run(requestId, plan.type, 'open', folder, plan.title, JSON.stringify({ ...spec, type: plan.type, fields: plan.fields, longEdge, quality, photoIds: plan.photos.map((p) => p.id), nodeIds: plan.nodes.map((n) => n.id), targets: plan.targets, features: plan.features, textsFor: plan.textsFor, scopeTarget: plan.scopeTarget, ioWords: plan.ioWords, ios: Object.fromEntries(ioOut.entries.map((e) => [e.id, e.wants])) }), now.toISOString()).lastInsertRowid
   )
   lib.log(`Editorial request ${requestId} (${plan.type}, ${plan.photos.length} photos) written to ${folder}`)
   return { requestId, row, folder, zip, photos: plan.photos.length, excluded: plan.excluded, bytes, instruction: instructionFor(requestId, path.basename(folder)) }
@@ -613,6 +632,7 @@ interface RequestJson {
   collection: { title: string; brief: string; target?: boolean; summary: string; stories: RStory[] } | null
   nodes: { path: string }[]
   features: { slug: string; title: string; length: string; story: string; article: boolean }[]
+  imageObjects: import('./io').IORequestEntry[]
   vocabulary: { nodes: { id: string; path: string }[] }
 }
 
@@ -672,6 +692,11 @@ function requestMd(r: RequestJson, plan: Plan, folderName: string): string {
     }
   }
   if (r.nodes.length) L.push('### Album intros to write', '', ...r.nodes.map((n) => `- ${n.path}`), '')
+  // 1.4: Image Objects.
+  if (r.imageObjects?.length) {
+    const storyName = new Map((c?.stories ?? []).map((x) => [x.id, x.name]))
+    L.push(...ioRequestMd(r.imageObjects, (e) => (e.owner.story ? `the Story page "${storyName.get(e.owner.story) ?? e.owner.story}"` : `the Collection page "${c?.title ?? e.owner.collection}"`)))
+  }
   if (r.features.length) {
     L.push('### Feature articles', '')
     for (const f of r.features) L.push(`- **${f.title}** (Story \`${f.story}\`, slug \`${f.slug}\`, ${f.length} words): answer with a Feature package in \`response/feature/${f.slug}/\` (Feature Standard). Embed only photos of that Feature Story; build around its Cover and Key photos.${f.article ? ' An earlier article exists in Facets: write a complete new package.' : ''}`)
@@ -715,7 +740,7 @@ function requestMd(r: RequestJson, plan: Plan, folderName: string): string {
     'A writer that cannot write JSON may use the CSV files of section 7.4 instead.', '')
   // 6. The checklist.
   L.push('## 6. The checklist (tick before saying you are done)', '',
-    '1. `response/response.json` reads as valid JSON, with `format` `facets-editorial-response/1`, `standard` `1.3`, this `requestId` and `perspective`.',
+    `1. \`response/response.json\` reads as valid JSON, with \`format\` \`facets-editorial-response/1\`, \`standard\` \`${STANDARD_VERSION}\`, this \`requestId\` and \`perspective\`.`,
     '2. Every `ref`, Story `id`, Collection `id` and node `id` is one of this request\'s.',
     '3. Every `stories[].photos[].ref` is a photo of that Story or its child Stories.',
     '4. Only the fields listed above are filled; nothing is returned for points, pins, briefs, intention, stage, marks or roles.',

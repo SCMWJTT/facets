@@ -120,6 +120,16 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.13.0: publish status, key checks, posters and drawing, words for Image Objects
+
+Built from [docs/Facets_0.13_Spec.md](docs/Facets_0.13_Spec.md). No new library format.
+
+- **Publish:** every job row says in one line what it is doing or how it ended (`Sending · uploading images 12 of 45`, `Live 09:41 · 6 orders`, `Failed (nothing sent) 09:12 · PUB-103: …`). A progress line sits at the top of the Publish page while a job runs. The Queue shows the last job's line under the Publish button. A job's log is open in Details, newest line at the bottom, with **Copy log**; each step that can fail (images, commit, build) is named in it.
+- **Settings › Sites:** pasted keys are trimmed. A key that looks wrong (an R2 Access Key ID that is not 32 characters, a Secret that is not 64, a GitHub key not starting `github_pat_` or `ghp_`) is pointed out beside the field and at the top of Test connection. Saving still works.
+- **Posters and full-width images ([IO Standard 0.2](docs/IO_Standard_0.2.md)):** a **Style** section for words on the photo: the shade (gradient, even tint or none, its edge, strength and colour), where the words go, their colour and the button style. Full-width images can put their caption on the photo. The canvas and the rough preview show it.
+- **Annotated details:** new marks **Arrow**, **Circle** and **Freehand**, every mark with a colour and a **Label on photo** tick.
+- **Editorial ([Editorial Exchange 1.4](docs/Editorial_Exchange_Standard.md)):** a Story or Collection request can ask for the words of its Image Objects (all, only missing, none). The writer sees each photo cut and marked as the reader will. The answer is reviewed field by field; **Approve and queue** marks the Image Objects Ready and queues them.
+
 ## Version 0.12.1: image upload fix
 
 If the image store refuses the check for an image that is already there, Facets now asks again in a way that gives the store's reason, uploads anyway, and shows R2's own error code and message if the upload fails (also in facets.log).

@@ -13,6 +13,8 @@ import { readIdentity, setPhotoEditorial } from './notes'
 import { normaliseField, normaliseType, refOf } from './request'
 import { storeArticle } from '../articles'
 import { unzip } from './zip'
+import { ioCsvToResponse, ioProposals, ioWordNow, setIOWord, type RespIO } from './io'
+import { readImageObjects } from '../imageobjects'
 
 export interface EdRequest {
   id: number
@@ -45,7 +47,7 @@ export interface Report {
 
 export interface EdItem {
   id: number
-  objKind: 'photo' | 'part' | 'series' | 'node'
+  objKind: 'photo' | 'part' | 'series' | 'node' | 'io' // 1.4: io = an Image Object
   objId: number
   field: string
   proposed: string
@@ -122,6 +124,7 @@ interface Resp {
   feature?: unknown
   sources?: { id: string; text: string; url?: string }[]
   flags?: { ref?: string; text: string }[]
+  imageObjects?: RespIO[] // 1.4
 }
 
 /** Split one CSV line set (UTF-8, header row, quotes doubled). [test] */
@@ -223,7 +226,8 @@ export function loadResponse(folder: string, chosen?: string | null): { resp: Re
   const pc = read('photos.csv')
   const pt = read('stories.csv') ?? read('parts.csv')
   const sp = read('story_photos.csv')
-  if (pc || pt || sp) return { resp: csvToResponse(pc, pt, sp), dir, notes }
+  const io = read('image_objects.csv')
+  if (pc || pt || sp || io) return { resp: { ...csvToResponse(pc, pt, sp), ...(io ? { imageObjects: ioCsvToResponse(parseCsv(io)) } : {}) }, dir, notes }
   throw new Error(`No response found. Put response.json (or photos.csv and stories.csv) in ${dir}, or choose the file or zip.`)
 }
 
@@ -367,6 +371,17 @@ export function importResponse(lib: Library, row: number, resp0: Resp, extra: { 
     }
     for (const f of r.flags ?? []) items.push({ kind: 'photo', id: p.id, field: 'flag', proposed: f, previous: null })
   }
+  // 1.4: Image Objects: words only, matched by IO id; only what the request's `wants` named.
+  const asked = (spec as { ios?: Record<string, string[]> }).ios ?? {}
+  if (resp.imageObjects?.length || Object.keys(asked).length) {
+    const ioPhotoIds = [...new Set(readImageObjects(lib).filter((o) => asked[o.ioId]).flatMap((o) => o.items.map((i) => i.photo)))]
+    const ioRef = new Map(readPhotos(lib, ioPhotoIds).map((p) => [p.id, refOf(p)]))
+    const ioClean = (t: string): string => publicRefs(t)
+    for (const x of ioProposals(lib, resp.imageObjects, asked, (id) => ioRef.get(id) ?? null, ignored, tooLong, ioClean)) {
+      if (!fields.has(x.field.split('.').slice(0, 2).join('.'))) { ignored.push(`Image Object ${String(x.extra.ioId).slice(0, 11)}…: ${x.field.slice(3)} was not asked for`); continue }
+      items.push({ kind: 'io', id: x.id, field: x.field, proposed: x.proposed, previous: x.previous, extra: x.extra })
+    }
+  }
   for (const n of resp.nodes ?? []) {
     const node = nodeByPub.get(n.id)
     if (!node || !(spec.nodeIds ?? []).includes(node.id)) { ignored.push(`Album ${n.id}: not in this request`); continue }
@@ -399,7 +414,7 @@ export function importResponse(lib: Library, row: number, resp0: Resp, extra: { 
   const partOrder = new Map((ser?.parts ?? []).map((p, i) => [p.id, i]))
   const photoOrder = new Map(spec.photoIds.map((id, i) => [id, i]))
   const rank = (it: (typeof items)[number]): number =>
-    it.kind === 'series' ? 0 : it.kind === 'part' ? 1000 + (partOrder.get(it.id) ?? 0) : it.kind === 'photo' ? 100000 + (photoOrder.get(it.id) ?? 0) * 100 : 900000
+    it.kind === 'series' ? 0 : it.kind === 'part' ? 1000 + (partOrder.get(it.id) ?? 0) : it.kind === 'io' ? 50000 + it.id : it.kind === 'photo' ? 100000 + (photoOrder.get(it.id) ?? 0) * 100 : 900000
   items.sort((a, b) => rank(a) - rank(b))
   const report: Report = {
     writer: [resp.writer?.name, resp.writer?.model].filter(Boolean).join(' · ') || 'unknown writer',
@@ -456,6 +471,7 @@ function storyPhotoText(lib: Library, partId: number, photoId: number): { title:
 
 /** The current value of a text field on its object. */
 function currentText(lib: Library, kind: string, id: number, field: string, extra: Record<string, unknown> = {}): string | null {
+  if (kind === 'io') return ioWordNow(lib, id, field, extra)
   if (kind === 'part' && field === 'headline') return (lib.db.prepare('SELECT headline FROM story_perspectives WHERE part_id = ? AND perspective_id = ?').get(id, generalPerspectiveId(lib)) as { headline: string } | undefined)?.headline ?? ''
   if (kind === 'part' && (field === 'photoTitle' || field === 'photoCaption')) { const t = storyPhotoText(lib, id, extra.photo as number); return field === 'photoTitle' ? t.title : t.caption }
   if (kind === 'part' && field === 'sources') return parseSources((lib.db.prepare('SELECT sources FROM series_parts WHERE id = ?').get(id) as { sources: string } | undefined)?.sources).map((x) => `${x.text}${x.url ? ` — ${x.url}` : ''}`).join('\n')
@@ -478,7 +494,10 @@ export function acceptItem(tx: Tx, lib: Library, itemId: number, value?: string,
   const v = value !== undefined ? value : it.proposed
   const source = value !== undefined && value !== it.proposed ? 'owner' : 'ai'
   const extra: Record<string, unknown> = { ...it.extra }
-  if (it.field === 'keyword') {
+  if (it.objKind === 'io') {
+    // 1.4: into the Image Object's own words (a Ready one stays Ready; the next queue sync makes its Update order).
+    setIOWord(tx, lib, it.objId, it.field, it.extra, v)
+  } else if (it.field === 'keyword') {
     const node = it.extra.node as number
     assignNode(tx, lib, [it.objId], node)
     extra.added = true
@@ -533,7 +552,9 @@ export function acceptItem(tx: Tx, lib: Library, itemId: number, value?: string,
   } else if (it.objKind === 'node') {
     updateNode(tx, it.objId, { description: v })
   }
-  if (!['keyword', 'newKeyword', 'identity', 'need', 'photoTitle', 'photoCaption'].includes(it.field)) provenance(tx, lib, it.objKind, it.objId, it.field, source, it.requestId)
+  if (it.objKind === 'io') provenance(tx, lib, 'io', it.objId, `${it.field.slice(3)}${it.extra.ref ? `:${String(it.extra.ref)}` : ''}${it.extra.n ? `#${String(it.extra.n)}` : ''}`, source, it.requestId)
+  else if (!['keyword', 'newKeyword', 'identity', 'need', 'photoTitle', 'photoCaption'].includes(it.field)) provenance(tx, lib, it.objKind, it.objId, it.field, source, it.requestId)
+  if (it.objKind === 'io') tx.touchedTables.add('image_objects')
   tx.set('editorial_items', it.id, 'status', 'accepted')
   tx.set('editorial_items', it.id, 'final', v)
   tx.set('editorial_items', it.id, 'decided_at', new Date().toISOString())
@@ -644,7 +665,8 @@ export function undoImport(tx: Tx, lib: Library, row: number): { restored: numbe
       const now = currentText(lib, it.objKind, it.objId, it.field, it.extra)
       if (now !== it.final) { kept++; continue }
       const prev = it.previous ?? ''
-      if (it.objKind === 'part' && it.field === 'headline') updateStory(tx, lib, it.objId, { headline: prev })
+      if (it.objKind === 'io') setIOWord(tx, lib, it.objId, it.field, it.extra, prev)
+      else if (it.objKind === 'part' && it.field === 'headline') updateStory(tx, lib, it.objId, { headline: prev })
       else if (it.objKind === 'part' && it.field === 'sources') updateStory(tx, lib, it.objId, { sources: sourcesFromLines(prev) })
       else if (it.objKind === 'part' && (it.field === 'photoTitle' || it.field === 'photoCaption')) {
         const photo = it.extra.photo as number
