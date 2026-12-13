@@ -1,6 +1,6 @@
 # Facets: project handover
 
-**CURRENT RELEASE: 0.13.0 (13 Dec 2026), section 10.19: publish job status, key checks, posters and drawing (IO Standard 0.2), words for Image Objects (Editorial Exchange 1.4). NEXT: the owner's acceptance test (spec §F) on io.cynmark.app after some weeks away; then Map Group, Story Icon and Story Bar; Comparison Pair; per-site preview profiles (spec §E).** Image Objects: 0.12.0 (12 Dec 2026) built IO Standard 0.1 (section 10.17). The working subset is [IO Standard 0.1](IO_Standard_0.1.md) with [the example](io/v0.1.example.json) and the build spec [Facets_0.12_IO_Build_1.md](Facets_0.12_IO_Build_1.md). The [Image Object Standard 1.0 draft](Image_Object_Standard.md) and its two implementation notes are the long-term direction only; the nine-type brief is historical. Web Content Standard stays 1.6.
+**CURRENT RELEASE: 0.13.0 (13 Dec 2026), section 10.19: publish job status, key checks, posters and drawing (IO Standard 0.2), words for Image Objects (Editorial Exchange 1.4). NEXT: 0.14.0 from docs/Facets_0.14_Spec.md (section 10.20; agreed 13 Dec 2026, to be built in a new session): each Story and Image Object chooses its own sites, the Collection tick is permission only, Kept Image Objects, the Text box (IO Standard 0.3).** Image Objects: 0.12.0 (12 Dec 2026) built IO Standard 0.1 (section 10.17). The working subset is [IO Standard 0.1](IO_Standard_0.1.md) with [the example](io/v0.1.example.json) and the build spec [Facets_0.12_IO_Build_1.md](Facets_0.12_IO_Build_1.md). The [Image Object Standard 1.0 draft](Image_Object_Standard.md) and its two implementation notes are the long-term direction only; the nine-type brief is historical. Web Content Standard stays 1.6.
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
@@ -451,6 +451,16 @@ Owner's note from using 0.9.0: clicking a Story in the middle pane never changed
 - The tab reads **Story** when a Story is edited; the Story editor's heading is `COL-9: Birds › Birds of Tobago`, and clicking the Collection part goes back to the Collection. The status bar's Editing line follows.
 - The Story's "Write-up" is labelled **Narrative**, as on Collections (field unchanged).
 - Discussed, not built yet: Sources and an optional map position for Stories (needs format 8 and standard 1.6), one shared layout for the Collection and Story editors.
+
+### 10.20 0.14.0 plan (13 Dec 2026): agreed, not built
+
+The owner's first test of 0.13 on io.cynmark.app found:
+- **Unticking Fotografia on the Collection queued a Remove of Mot Mot on Fotografia.** He wanted Mot Mot only on the IO site. Until 0.14 is installed he cancels that order (or re-ticks Fotografia and does not publish there).
+- **The poster's keep-visible box was hidden under the words, and a click with the Keep tool replaced it** with a tiny box, so the words were placed away from the wrong area. The site showed the words in a band under the photo (probably still on IO 0.1; the owner is checking the delivered manifest). His supporting line was about 330 characters.
+
+**His direction:** each object carries its own sites; the Collection's site tick only grants permission (a necessary condition); Image Objects compete with the Story workflow and may become the smallest unit of publication; an Image Object can be kept with its Story for later.
+
+**docs/Facets_0.14_Spec.md** (one build, order A, B, C, D): A permission only (withdrawing sends and removes nothing; a notice offers *Choose what to remove*); B per-object sites (library format 12, table `object_sites` with Publish / Hold / Remove; upgrade rules; Sites sections; "Where is it" tab; Kept status for Image Objects); C posters (Words view Show/Faint/Hide, boxes drawn on top, a click never replaces a box, back to Select after drawing, length warnings, the **Text box** tool = **docs/IO_Standard_0.3.md** + docs/io/v0.3.example.json, PUB-075); D small fixes. Section F holds the next steps: an Image Object without its page (needs Web Content Standard and site changes), then 0.13 §E.
 
 ### 10.19 0.13.0 (13 Dec 2026): built
 
