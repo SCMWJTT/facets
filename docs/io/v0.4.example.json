@@ -52,6 +52,19 @@
       "placement": { "slot": "body", "order": 0, "anchor": { "quote": "The egrets come in at dusk", "side": "after" } },
       "text": { "headline": "Where they were seen" },
       "mapGroupId": "IO-0401-map"
+        },
+    {
+      "id": "IO-0405-pair",
+      "type": "comparison-pair",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+      "placement": { "slot": "end", "order": 1 },
+      "items": [
+        { "photoId": "BIRD-00141", "title": "Fishing", "crop": [0.1, 0.1, 0.8, 0.8] },
+        { "photoId": "BIRD-00150", "title": "In flight", "caption": "Same bird, an hour later." }
+      ],
+      "text": { "headline": "Two sides of the egret", "caption": "Patient in the shallows, light on the wing: the same egret at the Caroni." },
+      "view": "side"
     }
   ]
 }

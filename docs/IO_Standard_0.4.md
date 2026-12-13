@@ -4,7 +4,7 @@
 
 Facets 0.15 sends 0.4. **0.4 only adds to [0.3](IO_Standard_0.3.md)** (which added to 0.2 and 0.1). Every 0.3 record is a valid 0.4 record, and a site that reads 0.4 must still show 0.1 to 0.3 records. Everything is still test data. Field names follow the [1.0 draft](Image_Object_Standard.md) §4.
 
-**For the site team (io.cynmark.app).** Everything new is in sections 2 to 5: three map types (**Map Group**, **Story Icon**, **Story Bar**), a new place **`atlas`**, and an optional link from **Map Inset** to a Map Group. Read `manifest.json › imageObjects.standard` (`"0.1"` to `"0.4"`). Ignore fields and types you don't know. Example records: [io/v0.4.example.json](io/v0.4.example.json).
+**For the site team (io.cynmark.app).** Everything new is in sections 2 to 6 and 8: three map types (**Map Group**, **Story Icon**, **Story Bar**), a new place **`atlas`**, an optional link from **Map Inset** to a Map Group, and the **Comparison Pair** (§8). Read `manifest.json › imageObjects.standard` (`"0.1"` to `"0.4"`). Ignore fields and types you don't know. Example records: [io/v0.4.example.json](io/v0.4.example.json).
 
 **Positions.** Markers use **only** the `position` of each photo in `photos.json` (Web Content Standard 1.6 §4 and §7), and the Story's `position` in `series.json` for the anchor. An Image Object never carries coordinates of its own. A photo whose `position` is `null` is shown in the list, never on the map.
 
@@ -103,11 +103,40 @@ Map Inset (0.1) may carry `"mapGroupId": "IO-…"`. Then it starts as the Story'
 
 `mapGroupId` and `storyBarId` always name an Image Object **in the same delivery** (Facets checks this). A site that cannot find one ignores the field. Never render a linked object inside itself in a loop.
 
-## 8. Change log
+## 8. `comparison-pair`
+
+Two photos side by side in a set order, each with a short label, and one caption saying what the pair shows (before and after, male and female, dry and wet season).
+
+```json
+{ "id": "IO-0405-pair", "type": "comparison-pair", "revision": 1,
+  "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p9" },
+  "placement": { "slot": "end", "order": 1 },
+  "items": [
+    { "photoId": "BIRD-00141", "title": "Fishing", "crop": [0.1, 0.1, 0.8, 0.8] },
+    { "photoId": "BIRD-00150", "title": "In flight", "caption": "Same bird, an hour later." }
+  ],
+  "text": { "headline": "Two sides of the egret", "caption": "Patient in the shallows, light on the wing: the same egret at the Caroni." },
+  "view": "side" }
+```
+
+| Field | What the site does |
+|---|---|
+| `items` | Exactly **2 different** photos, in order: first on the left (on top when stacked on narrow screens). Each has a required `title` (the **label**, ≤ 32, e.g. "Before"), and optional `caption`, `alt`, `crop`, `keep` as for other items. |
+| `text.caption` (required, ≤ 220) | What the comparison shows; under the pair. |
+| `text.headline` (≤ 60) | Optional heading above the pair. |
+| `view` | `side` (default when missing): side by side, matched heights. `slider`: one photo over the other with a handle to drag across (keyboard and touch too); labels at each side. A site without a slider shows `side`. |
+| `placement.slot` | `body` (with `anchor`, as for other types) or `end`. |
+
+**Rules:**
+- Keep the order on every screen size and in the viewer. Activating a photo opens it in the viewer, with the other as previous/next.
+- If one photo is missing from `photos.json`, Facets does not send the pair (a lone photo is not a comparison). A site that finds only one anyway leaves the pair out.
+- Labels must stay readable (on the photo with a shade, or just above it).
+
+## 9. Change log
 
 | Version | Date | Change |
 |---|---|---|
-| 0.4 | 13 Dec 2026 | Facets 0.15 (draft). Types `map-group`, `story-icon`, `story-bar`; place `atlas`; `map-inset.mapGroupId`. Only additions. |
+| 0.4 | 13 Dec 2026 | Facets 0.15 (draft). Types `map-group`, `story-icon`, `story-bar`, `comparison-pair`; place `atlas`; `map-inset.mapGroupId`. Only additions. |
 | 0.3 | 13 Dec 2026 | Facets 0.14. `textBox` on posters and full-width images. |
 | 0.2 | 13 Dec 2026 | Facets 0.13. Poster and full-width style; more marks. |
 | 0.1 | 12 Dec 2026 | Facets 0.12. First working subset. |

@@ -1,4 +1,4 @@
-# Facets 0.15.0: maps for Stories (Map Group, Story Icon, Story Bar)
+# Facets 0.15.0: maps for Stories (Map Group, Story Icon, Story Bar) and the Comparison Pair
 
 **Written 13 December 2026, for the owner's agreement · one build · installer `Facets-Setup-0.15.0.exe` · © Cynmark Systems Limited**
 
@@ -6,9 +6,11 @@ Read `docs/HANDOVER.md` first (sections 10.17 to 10.21 for 0.12 to 0.14). This s
 
 **Why.** Image Objects work from Facets through the editorial loop to publishing for eight types, but the map side is still only a simple Map Inset (a dot per photo). The original plan ([Facets_Image_Objects_Spec.md](Facets_Image_Objects_Spec.md) §4) and every build since (0.12 §8, 0.13 §E, 0.14 §F) put the map types next: **Map Group**, **Story Icon** and **Story Bar**. They are how a Story shows on a map: a marker you can open, its photos where they were taken, in an order and with words the author chose.
 
+**Agreed with the owner (13 Dec 2026):** 0.15 also brings the **Comparison Pair**, the last group type of the original set, so every type of the original plan can be tested together. With it Facets has all eleven types of the 1.0 draft register plus the Comparison Pair (twelve).
+
 **Ground rules (unchanged):** migrations only add; never change image files; the owner sees **Collection**, **Story**, **Image Object**; positions come only from what the delivery already publishes (never from private data); another team builds the sites; one installer. Every new Image Object chooses its own sites, as in 0.14.
 
-**Build order:** A → B → C → D → E. A is the biggest. No new library format is needed (everything fits the Image Object's own data).
+**Build order:** A → B → C → D → E → F. A is the biggest. No new library format is needed (everything fits the Image Object's own data).
 
 ---
 
@@ -80,36 +82,48 @@ A strip that introduces a Story beside a large map: a lead photo, a headline, a 
 2. **Make the map set…** (Story menu, and a button in the Image Objects tab): one step that makes a **Map Group** (quick fill from the child Stories if the Story has any, else by visit), a **Story Icon** and a **Story Bar** (thumbnails from that Map Group), all linked, all Draft, Cover from the Story. Undo removes all three. Each starts with the sites the setting in Settings › Sites gives new Image Objects (0.14).
 3. **Links between Image Objects** (Map Group ↔ Story Bar, Map Inset → Map Group) are by Image Object. If the linked one does not go to that site, the link is left out of what is sent and **PUB-077** (Warn) says so; both still go.
 
-## E. Words through the editorial loop (Editorial Exchange 1.5)
+## E. Comparison Pair
+
+Two photos side by side, in a set order, each with a short label, and one caption that says what the pair shows: before and after, male and female, dry season and wet season, then and now.
+
+- Owner: a **Story**, a **Collection** or the **site** (home page), like a Photo Sequence. Place: **in the write-up** or **after the write-up**.
+- **Photos:** exactly **two different** photos, in order (first = left, or top when stacked). Each can have its own crop and keep-visible area (canvas tools as for a Full-width image).
+- **Words:** **caption** (required, up to 220: what the comparison shows); **headline** (optional, up to 60); each photo's **label** (required, up to 32, e.g. "Before", "Male"); each photo may have its own caption and alt text.
+- **View** (option): **Side by side** (default) or **Slider** (one photo over the other with a handle to drag across; best when both photos have the same framing). The site may fall back to side by side.
+- **Check:** with Slider, if the two crops differ in shape by more than 10%, **PUB-078** (Warn): "The two photos have different shapes; the slider works best with the same crop."
+- **Editor:** the Photo Sequence list with two places, a **Swap** button, and the label above each photo; the rough preview shows both views.
+- Missing caption or labels: PUB-072 as for other incomplete Image Objects; the same photo twice is not allowed.
+
+## F. Words through the editorial loop (Editorial Exchange 1.5)
 
 1. A Story or Collection request with Image Objects (1.4) now also carries its **Map Groups** and **Story Bars**:
    - **Map Group:** the Cover and each group, with one image per group (the Representative large, its Members as a strip) and the place names the photos carry (Place and Location names only, never coordinates). The writer returns the Cover's and each Representative's **title** and **description**, and may return Members' captions.
    - **Story Bar:** **headline** and **summary**.
+   - **Comparison Pair:** both photos (each cut to its crop), the caption, the headline and each photo's **label**.
    - **Story Icon** and **Map Inset**: no words; not sent.
-2. Fields: `io.map` (Map Group titles and descriptions) is added to `io.text`, `io.items` and `io.marks`. The writer's limits are those of A.1 and C.
+2. Fields: `io.map` (Map Group titles and descriptions) is added to `io.text`, `io.items` and `io.marks`. The Comparison Pair's words use the existing `io.text` (caption, headline) and `io.items` (label = the item's `title`, caption). The writer's limits are those of A.1, C and E.
 3. Review and **Approve and queue** work as in 1.4: field by field, then the Image Objects are marked Ready and queued.
 4. Request folders carry `standards/IO_Standard_0.4.md`. **Editorial Exchange Standard 1.5** is written in this build (only additions), and the identical copy goes into `SCMWJTT/photo` (which is still at 1.3: bring it to 1.5 in the same change).
 
-## F. Publishing (IO Standard 0.4)
+## G. Publishing (IO Standard 0.4)
 
-- `IO_STANDARD = '0.4'`. Export as IO Standard 0.4 §2 to §5; records of the eight older types are unchanged.
+- `IO_STANDARD = '0.4'`. Export as IO Standard 0.4 §2 to §5 and §8 (Comparison Pair); records of the eight older types are unchanged.
 - New place `atlas` for Story Icon and Story Bar; Map Group's `atlas: true` when **Use on the Atlas** is ticked.
-- Rules PUB-076 and PUB-077 (Warn) in `rules.ts` and `docs/Error_Codes.md`.
+- Rules PUB-076, PUB-077 and PUB-078 (Warn) in `rules.ts` and `docs/Error_Codes.md`.
 - Orders, sites, Kept, Hold and Remove work exactly as in 0.14.
 
-## G. Small items in this build
+## H. Small items in this build
 
 1. **Map tiles in the editor** come from the same tile source as the Map module; when offline, the outline and the list still work and the map says "Map not available offline".
-2. **The Image Objects tab** lists the three new types with icons, and shows for a Map Group "3 groups · 18 photos · 2 without a position".
+2. **The Image Objects tab** lists the four new types with icons, and shows for a Map Group "3 groups · 18 photos · 2 without a position".
 
-## H. Not in this build (next, in this order)
+## I. Not in this build (next, in this order)
 
 1. **An Image Object without its page** (0.14 §F.1; needs the Web Content Standard and the site team).
-2. **Comparison Pair** (the 1.0 draft still reserves it; to be defined first).
-3. **Previews per site** (each site's own look in the rough preview).
-4. Perspectives on Image Objects; VIP images; the IO 1.0 rules (privacy, accuracy, revision history); Fotografia taking Image Objects.
+2. **Previews per site** (each site's own look in the rough preview).
+3. Perspectives on Image Objects; VIP images; the IO 1.0 rules (privacy, accuracy, revision history); Fotografia taking Image Objects.
 
-## I. Acceptance (the owner, on io.cynmark.app with the Birds of Trinidad and Tobago sample)
+## J. Acceptance (the owner, on io.cynmark.app with the Birds of Trinidad and Tobago sample)
 
 1. On **Snowy Egret**, choose **Make the map set…**: a Map Group with two groups (**Fishing**, **In flight**), a Story Icon and a Story Bar appear as Draft, linked. Undo removes all three; Redo brings them back.
 2. In the Map Group editor, move one photo from *Fishing* to *In flight*, make another photo the Representative of *Fishing*, and check the map and the rough preview follow.
@@ -117,14 +131,15 @@ A strip that introduces a Story beside a large map: a lead photo, a headline, a 
 4. Set the three to Publish on the IO site and publish. The queue shows three Image Object orders; the job goes Live. The site shows the Story Icon on its Atlas, the Map Group opening Cover › groups › photos, and the Story Bar beside it (once the site team has 0.4).
 5. Remove the position from one Member (Locate › clear): Publish shows PUB-076 for it, and it still appears in the list.
 6. Set the Story Bar to Hold on the IO site and change the Map Group: only the Map Group is queued; its link to the bar is still sent because the bar is on the site. Set the Story Bar to Remove: PUB-077 appears on the Map Group order, and the link is left out.
+7. On **Snowy Egret** (or any Story with two related photos) make a **Comparison Pair** (e.g. a *Fishing* and an *In flight* photo), Swap them, give the labels, set View to Slider with different crops: PUB-078 shows. Include it in the editorial request: the writer returns the caption and both labels. Publish: the site shows the pair with its labels and caption.
 
 ---
 
 ## For the developer
 
-- **Type register** (`src/shared/io-types.ts`): add `map-group`, `story-icon`, `story-bar` to `IOType` and `IO_TYPES` (owners, slots, photo counts, text fields, tools: Story Icon `crop` with a fixed 1:1 aspect; Map Group and Story Bar no canvas tools beyond crop per photo). Add slot `atlas` (Story Icon, Story Bar). Add to `IOData`: `groups?: { representative: IOItem; members: IOItem[] }[]`, `cover` stays `items[0]`, `mapAnchor?: { kind: 'story-position' } | { kind: 'photo'; photo: number }`, `atlas?: boolean`, `links?: { storyBar?: number; mapGroup?: number }` (Image Object row ids), `showCount?: boolean`, `thumbs?: number[]` (Story Bar's own list). `IO_LIMITS`: `description: 300`. `cleanData` keeps them; the "a photo once per Map Group" rule is enforced there.
-- **Editor:** a new middle pane for Map Group (outline + Leaflet map, reusing the Map module's map component); Story Bar uses the Photo Sequence list; Story Icon uses the canvas with the crop locked square.
+- **Type register** (`src/shared/io-types.ts`): add `map-group`, `story-icon`, `story-bar`, `comparison-pair` to `IOType` and `IO_TYPES` (owners, slots, photo counts, text fields, tools: Story Icon `crop` with a fixed 1:1 aspect; Map Group and Story Bar no canvas tools beyond crop per photo). Add slot `atlas` (Story Icon, Story Bar). Add to `IOData`: `groups?: { representative: IOItem; members: IOItem[] }[]`, `cover` stays `items[0]`, `mapAnchor?: { kind: 'story-position' } | { kind: 'photo'; photo: number }`, `atlas?: boolean`, `links?: { storyBar?: number; mapGroup?: number }` (Image Object row ids), `showCount?: boolean`, `thumbs?: number[]` (Story Bar's own list). `IO_LIMITS`: `description: 300`. `cleanData` keeps them; the "a photo once per Map Group" rule is enforced there.
+- **Editor:** a new middle pane for Map Group (outline + Leaflet map, reusing the Map module's map component); Story Bar and Comparison Pair use the Photo Sequence list (Comparison Pair: two places, Swap, label per photo); Story Icon uses the canvas with the crop locked square.
 - **Quick fill** in `services/imageobjects.ts` (`fillMapGroup(lib, ioId, how)`), returning a preview before it is applied; **Make the map set** as one `Tx` (`makeMapSet`).
 - **Export** (`publish/io.ts`): §2 to §5 of IO Standard 0.4. Photos map to Photo IDs as now; groups whose Representative is not in the delivery are left out; `mapGroupId` / `storyBarId` written only when the linked Image Object goes to that site (PUB-077 otherwise); PUB-076 per photo without a position in the delivery.
 - **Editorial** (`services/editorial`): request › `imageObjects` entries for `map-group` (with `groups`, place names, one image per group) and `story-bar`; response paths `map.cover.title`, `map.cover.description`, `map.groups[g].title`, `map.groups[g].description`, `items[n].caption`; review rows as for 1.4.
-- **Tests** (`tests/v015.test.ts`): export equals `io/v0.4.example.json` field for field; quick fill from child Stories and by visit; a photo once per Map Group; Make the map set and its undo; links left out with PUB-077; PUB-076; editorial request and import for a Map Group; words still pass `tests/words.ts`.
+- **Tests** (`tests/v015.test.ts`): export equals `io/v0.4.example.json` field for field; quick fill from child Stories and by visit; a photo once per Map Group; Make the map set and its undo; links left out with PUB-077; PUB-076; Comparison Pair export, required labels and PUB-078; editorial request and import for a Map Group; words still pass `tests/words.ts`.

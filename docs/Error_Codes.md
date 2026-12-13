@@ -1,6 +1,6 @@
 # Facets publishing error codes
 
-Version 0.14.0, 13 December 2026 (PUB-075 added for the text box; PUB-070 and PUB-072 reworded). Earlier: 0.12.0 (PUB-070 to PUB-074 added for Image Objects). © Cynmark Systems Limited.
+Version 0.15.0, 13 December 2026 (PUB-076 to PUB-078 added for the map types and the Comparison Pair). Earlier: 0.14.0 (PUB-075 added for the text box; PUB-070 and PUB-072 reworded); 0.12.0 (PUB-070 to PUB-074 added for Image Objects). © Cynmark Systems Limited.
 
 Every check, stop and result in Publish carries one of these codes: in the order or job row, in Details and in the log (docs/Facets_0.11_Publishing_Spec.md §9). The same list is in Facets under Help › Publishing error codes. Other modules may adopt the scheme later (EDT- for Editorial, LIB- for Library).
 
@@ -36,6 +36,9 @@ Set per site in Settings › Sites › Rules: Block, Warn or Off. Locked rules c
 | PUB-073 | An Image Object's paragraph is not in the write-up (the site puts it after the write-up) | Warn | that Image Object |  |
 | PUB-074 | The page an Image Object opens or shows is not delivered (it goes without it) | Warn | that Image Object |  |
 | PUB-075 | An Image Object's text box is smaller than 15% of the crop's width or height (the site may not fit the words) | Warn | that Image Object |  |
+| PUB-076 | A photo in a Map Group has no published position (it is in the list but has no marker; with no position on the Cover and every Representative the site shows the list only) | Warn | that Image Object |  |
+| PUB-077 | An Image Object links to another (Map Group ↔ Story Bar, Map Inset → Map Group) that does not go to this site (the link is left out) | Warn | that Image Object |  |
+| PUB-078 | A Comparison Pair set to Slider has two crops of different shapes (the slider works best with the same crop) | Warn | that Image Object |  |
 
 ## Sending (PUB-1xx)
 
