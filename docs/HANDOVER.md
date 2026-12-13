@@ -1,6 +1,6 @@
 # Facets: project handover
 
-**Image Objects: 0.12.0 (12 Dec 2026) builds IO Standard 0.1 (section 10.17).** The working subset is [IO Standard 0.1](IO_Standard_0.1.md) with [the example](io/v0.1.example.json) and the build spec [Facets_0.12_IO_Build_1.md](Facets_0.12_IO_Build_1.md). The [Image Object Standard 1.0 draft](Image_Object_Standard.md) and its two implementation notes are the long-term direction only; the nine-type brief is historical. Web Content Standard stays 1.6.
+**Image Objects: 0.12.0 (12 Dec 2026) builds IO Standard 0.1 (section 10.17). NEXT: 0.13.0 from docs/Facets_0.13_Spec.md (section 10.18; IO Standard 0.2, Editorial Exchange 1.4).** The working subset is [IO Standard 0.1](IO_Standard_0.1.md) with [the example](io/v0.1.example.json) and the build spec [Facets_0.12_IO_Build_1.md](Facets_0.12_IO_Build_1.md). The [Image Object Standard 1.0 draft](Image_Object_Standard.md) and its two implementation notes are the long-term direction only; the nine-type brief is historical. Web Content Standard stays 1.6.
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
@@ -8,7 +8,7 @@
 
 **0.9 is complete (0.9.0, 7 Dec 2026).** Build 1 (0.9.0-a) changed the model; Build 2 (0.9.0) changed the interface (section 10.8). **Next:** the owner uses 0.9.0 on his library and publishes to Fotografia for the first time (after the website session has brought the site to standard 1.5); his notes decide the next build. Loose ends Build 2 left are listed in section 10.8.
 
-Last updated: 12 December 2026: release **0.12.0**, Image Objects build 1 (section 10.17). Before that: 11 December 2026: 0.11 publishing plan agreed (section 10.15); current release **0.10.4** (section 10.14). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
+Last updated: 13 December 2026: 0.12.1 released; 0.13 planned (section 10.18). Before that: 12 December 2026: release **0.12.0**, Image Objects build 1 (section 10.17). Before that: 11 December 2026: 0.11 publishing plan agreed (section 10.15); current release **0.10.4** (section 10.14). Before that: 9 December 2026, after release **0.10.0** (section 10.10). Before that: 7 December 2026, after release **0.9.0** (0.9 Build 2: every module in the three-pane frame, small separate Inspector tabs, one shared thumbnail with display profiles per place in Settings › Thumbnails, the Collections module rebuilt, one photo menu everywhere, the selection buffer, the new status bar, map paste and search, "will publish" instead of photo ticks).
 © Cynmark Systems Limited.
 
 ---
@@ -450,6 +450,20 @@ Owner's note from using 0.9.0: clicking a Story in the middle pane never changed
 - The tab reads **Story** when a Story is edited; the Story editor's heading is `COL-9: Birds › Birds of Tobago`, and clicking the Collection part goes back to the Collection. The status bar's Editing line follows.
 - The Story's "Write-up" is labelled **Narrative**, as on Collections (field unchanged).
 - Discussed, not built yet: Sources and an optional map position for Stories (needs format 8 and standard 1.6), one shared layout for the Collection and Story editors.
+
+### 10.18 0.13.0 plan (13 Dec 2026): agreed, not built
+
+The owner tested 0.12.1 on io.cynmark.app: publishing by Image Objects works (after fixing an R2 Access Key ID
+that had 53 characters and a GitHub token that did not list `SCMWJTT/io`). He is away for some weeks and wants one
+more build to test: **docs/Facets_0.13_Spec.md**:
+- A. a one-line status on every publish job, a progress line, and the log open by default
+- B. key checks when site settings are saved
+- D. posters and drawing, **IO Standard 0.2** (`docs/IO_Standard_0.2.md`, `docs/io/v0.2.example.json`)
+- C. the editorial loop with Image Objects (**Editorial Exchange Standard 1.4**, written in that build; the owner now
+  uses the ChatGPT app with the request zip)
+
+Build order A, B, D, C. **Another team builds io.cynmark.app from these documents**; Facets only sends. Map Group,
+Story Icon and Story Bar come after the owner's test.
 
 ### 10.17 0.12.0 (12 Dec 2026): Image Objects, build 1, built
 

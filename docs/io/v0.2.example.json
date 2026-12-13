@@ -1,0 +1,51 @@
+{
+  "standard": "0.2",
+  "objects": [
+    {
+      "id": "IO-0101-poster",
+      "type": "gallery-poster",
+      "revision": 3,
+      "owner": { "kind": "site" },
+      "placement": { "slot": "lead", "order": 0 },
+      "items": [ { "photoId": "BEAC-00001", "crop": [0.0, 0.1, 1.0, 0.5625], "keep": [0.55, 0.2, 0.4, 0.6] } ],
+      "destination": { "kind": "collection", "collectionId": "SER-000003" },
+      "text": { "headline": "Pigeon Point", "deck": "A morning on the beach.", "actionLabel": "See the photographs" },
+      "layout": "overlay",
+      "overlay": { "kind": "gradient", "from": "left", "strength": 0.6, "colour": "dark" },
+      "textPosition": "bottom-left",
+      "textTone": "light",
+      "buttonStyle": "outline"
+    },
+    {
+      "id": "IO-0102-full",
+      "type": "full-width",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p1" },
+      "placement": { "slot": "lead", "order": 0 },
+      "items": [ { "photoId": "BEAC-00004", "crop": [0.0, 0.25, 1.0, 0.5] } ],
+      "text": { "caption": "The jetty at first light." },
+      "fade": "none",
+      "captionOn": "image",
+      "overlay": { "kind": "solid", "strength": 0.3, "colour": "dark" },
+      "textPosition": "bottom-right",
+      "textTone": "auto"
+    },
+    {
+      "id": "IO-0103-detail",
+      "type": "annotated-detail",
+      "revision": 1,
+      "owner": { "kind": "story", "collectionId": "SER-000003", "storyId": "p1" },
+      "placement": { "slot": "end", "order": 0 },
+      "items": [ {
+        "photoId": "BEAC-00007",
+        "marks": [
+          { "shape": "point", "at": [0.32, 0.41], "label": "Thatched hut", "note": "Built for shade, not for rain.", "colour": "accent" },
+          { "shape": "arrow", "from": [0.20, 0.80], "to": [0.42, 0.55], "label": "Reef edge", "note": "Where the water turns dark.", "colour": "yellow", "labelOnPhoto": true },
+          { "shape": "circle", "box": [0.60, 0.20, 0.18, 0.14], "label": "Pelicans", "note": "", "colour": "white" },
+          { "shape": "line", "points": [[0.10, 0.60], [0.18, 0.57], [0.26, 0.60], [0.34, 0.66]], "label": "The walk out", "note": "", "colour": "red" }
+        ]
+      } ],
+      "text": { "caption": "What to look for from the jetty." }
+    }
+  ]
+}

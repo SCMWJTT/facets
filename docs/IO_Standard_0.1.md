@@ -1,6 +1,6 @@
 # Image Object Standard 0.1 (working subset)
 
-**12 December 2026 · © Cynmark Systems Limited**
+**12 December 2026 · © Cynmark Systems Limited** · *Superseded by [IO Standard 0.2](IO_Standard_0.2.md) (only additions; every 0.1 record is valid 0.2).*
 
 This is the contract that Facets 0.12 sends and that the IO test site reads. It is a deliberately small, working subset of the [Image Object Standard 1.0 draft](Image_Object_Standard.md). The 1.0 draft stays as the long-term target. Field names here match 1.0 wherever possible, so later versions add to 0.1 without renaming anything.
 
