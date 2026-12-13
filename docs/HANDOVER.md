@@ -4,7 +4,7 @@
 
 **Read this file first, then `docs/Facets_Requirements.md` (the original brief).** This file records what has been built, every decision that changes or extends the brief, how to build and release, and what comes next. When the two disagree, this file wins: it is newer.
 
-**CURRENT RELEASE: 0.12.0 (12 Dec 2026; section 10.17: Image Objects build 1, library format 11). Before it 0.11.0 (11 Dec 2026; section 10.16: publishing rebuilt around orders and jobs, library format 10). Earlier: 0.10.4 (10 Dec 2026; section 10.14: publish logs, website build status, Details panel; fix for flattened Feature text)**. 0.10.3 (section 10.13: the Publish job queue, warn never block; library format 9). Before it 0.10.1–0.10.2 (sections 10.11–10.12). 0.10.0 (9 Dec 2026), built in ONE build from `docs/Facets_0.10_Spec.md` (the owner asked for one or two stages; Build 1 and Build 2 were merged). See section 10.10.** Library format 8; standards: Editorial Exchange 1.3, Editorial Approach Guide 1.0, Web Content 1.6, Feature 1.2 (note). **NEXT:** the owner's acceptance test of section 12 of the spec on *Birds of Trinidad and Tobago* (identities from `website/editorial/identities.csv`, then the Mot Mot pilot through Claude, then publish), then his notes decide 0.11 (spec §11: more Perspectives, branching, split/merge/promote). The site's small 1.6 update is `docs/10_Site_Update_for_Standard_1.6.md` in `SCMWJTT/photo` (PR #2 there holds the standards copy and samples).
+**CURRENT RELEASE: 0.12.1 (13 Dec 2026; R2 upload fix, end of section 10.17). 0.12.0 (12 Dec 2026; section 10.17: Image Objects build 1, library format 11). Before it 0.11.0 (11 Dec 2026; section 10.16: publishing rebuilt around orders and jobs, library format 10). Earlier: 0.10.4 (10 Dec 2026; section 10.14: publish logs, website build status, Details panel; fix for flattened Feature text)**. 0.10.3 (section 10.13: the Publish job queue, warn never block; library format 9). Before it 0.10.1–0.10.2 (sections 10.11–10.12). 0.10.0 (9 Dec 2026), built in ONE build from `docs/Facets_0.10_Spec.md` (the owner asked for one or two stages; Build 1 and Build 2 were merged). See section 10.10.** Library format 8; standards: Editorial Exchange 1.3, Editorial Approach Guide 1.0, Web Content 1.6, Feature 1.2 (note). **NEXT:** the owner's acceptance test of section 12 of the spec on *Birds of Trinidad and Tobago* (identities from `website/editorial/identities.csv`, then the Mot Mot pilot through Claude, then publish), then his notes decide 0.11 (spec §11: more Perspectives, branching, split/merge/promote). The site's small 1.6 update is `docs/10_Site_Update_for_Standard_1.6.md` in `SCMWJTT/photo` (PR #2 there holds the standards copy and samples).
 
 **0.9 is complete (0.9.0, 7 Dec 2026).** Build 1 (0.9.0-a) changed the model; Build 2 (0.9.0) changed the interface (section 10.8). **Next:** the owner uses 0.9.0 on his library and publishes to Fotografia for the first time (after the website session has brought the site to standard 1.5); his notes decide the next build. Loose ends Build 2 left are listed in section 10.8.
 
@@ -496,6 +496,14 @@ site** (separate repository, not yet created) shows the result, Fotografia stays
 
 **Differences from the build spec:** reorder in the list is Move up/down (menu), not drag; the editor takes the whole
 workspace instead of the centre pane only; the Library's default tabs are unchanged (add Image Objects with **+**).
+
+**0.12.1 (13 Dec 2026): R2 upload fix.** The first publish to io.cynmark.app failed twice with PUB-103 "R2 answered 400"
+on the first image, while Test connection (PUT + GET) passed. Publishing first sends HEAD to see if an image is already
+there, and a HEAD answer has no body, so the reason was lost. Now `R2.exists` falls back to a one-byte GET
+(`range: bytes=0-0`; 200/206/416 = there, 404 = not) and, if that fails too, throws with R2's code and message;
+`r2Explain` adds `<Message>` (or the first 200 characters of a body with no code). In `run.ts` a failed check no longer
+stops the upload: Facets uploads anyway and, if the upload fails, the error names the upload and includes the check's
+reason; both go to facets.log. Cause on the owner's bucket still unknown; the next failure will say. Test in v012.
 
 **Next:** the owner creates the IO test site repository and adds it as a site with Send Image Objects on; a separate
 session builds the site from `docs/IO_Standard_0.1.md` and `docs/io/v0.1.example.json` (build spec §7). Then the

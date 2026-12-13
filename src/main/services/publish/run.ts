@@ -441,13 +441,25 @@ export class Publisher {
       for (;;) {
         const j = queue.shift()
         if (!j || errors.length || this.running?.cancelled) return
+        // 0.12.1: if the "already there?" check fails, upload anyway; a failed upload reports R2's own reason, and
+        // the check's reason is kept with it and in facets.log.
+        let there = false
+        let checkNote = ''
         try {
-          if (!(await r2.exists(j.key))) {
+          there = await r2.exists(j.key)
+        } catch (e) {
+          checkNote = (e as Error).message
+          this.d.lib().log(`R2 check for ${j.key}: ${checkNote}. Uploading anyway.`)
+        }
+        if (!there) {
+          try {
             await r2.put(j.key, fs.readFileSync(j.file), 'image/jpeg', 'public, max-age=31536000, immutable')
             uploaded++
+          } catch (e) {
+            const m = `${j.key}: the upload failed: ${(e as Error).message}${checkNote ? ` Before that, ${checkNote}.` : ''}`
+            this.d.lib().log(`R2 ${m}`)
+            errors.push(m)
           }
-        } catch (e) {
-          errors.push(`${j.key}: ${(e as Error).message}`)
         }
         emit({ step: 'uploading', done: ++done, total: jobs.length, text: `Uploading images ${done} of ${jobs.length}` })
       }

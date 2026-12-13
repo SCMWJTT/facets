@@ -120,6 +120,10 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.12.1: image upload fix
+
+If the image store refuses the check for an image that is already there, Facets now asks again in a way that gives the store's reason, uploads anyway, and shows R2's own error code and message if the upload fails (also in facets.log).
+
 ## Version 0.12.0: Image Objects (build 1)
 
 Built from [docs/Facets_0.12_IO_Build_1.md](docs/Facets_0.12_IO_Build_1.md), sending [IO Standard 0.1](docs/IO_Standard_0.1.md). Library format 11 (your library is backed up and upgraded the first time; nothing is removed).

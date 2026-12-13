@@ -47,8 +47,14 @@ export class R2 {
   async exists(key: string): Promise<boolean> {
     const r = await this.send('HEAD', key)
     if (r.status === 404) return false
-    if (!r.ok) throw new Error(r2Explain(r.status, ''))
-    return true
+    if (r.ok) return true
+    // 0.12.1: a HEAD answer carries no reason. Ask again with a one-byte GET, which does (and which some stores
+    // accept when they refuse HEAD).
+    const g = await this.send('GET', key, undefined, { range: 'bytes=0-0' })
+    if (g.status === 404) return false
+    if (g.ok || g.status === 206 || g.status === 416) return true
+    const body = await g.text().catch(() => '')
+    throw new Error(`the check for an existing copy failed (HEAD ${r.status}; GET ${r2Explain(g.status, body)})`)
   }
 
   async put(key: string, body: Buffer, contentType: string, cacheControl?: string): Promise<void> {
@@ -66,10 +72,13 @@ export class R2 {
 
 export function r2Explain(status: number, body: string): string {
   const code = /<Code>([^<]+)<\/Code>/.exec(body)?.[1] ?? ''
+  const msg = (/<Message>([^<]+)<\/Message>/.exec(body)?.[1] ?? '').trim()
   if (status === 401 || status === 403 || /SignatureDoesNotMatch|InvalidAccessKeyId|AccessDenied/.test(code))
     return 'R2 refused the key. Check the Access Key ID and Secret, and that the token covers this bucket with Object Read & Write.'
   if (status === 404 || code === 'NoSuchBucket') return 'The bucket was not found. Check the bucket name and the S3 address.'
-  return `R2 answered ${status}${code ? ` (${code})` : ''}.`
+  if (code === 'NoSuchKey') return 'R2 answered 404 (NoSuchKey).'
+  const raw = !code && body.trim() ? ` ${body.trim().replace(/\s+/g, ' ').slice(0, 200)}` : ''
+  return `R2 answered ${status}${code ? ` (${code}${msg ? `: ${msg}` : ''})` : ''}.${raw}`
 }
 
 /**

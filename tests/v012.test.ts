@@ -196,3 +196,27 @@ describe('Image Objects: the queue and the delivery', () => {
     expect(ioOrders(pub.syncOrders(site).orders).length).toBe(0)
   })
 })
+
+describe('0.12.1: R2 checks that explain themselves', () => {
+  it('HEAD refused → a one-byte GET decides; a refused GET or PUT reports R2\'s code and message', async () => {
+    const { R2 } = await import('../src/main/services/publish/r2')
+    const calls: string[] = []
+    let getStatus = 404
+    let putBody = ''
+    const fake = (async (url: string, init: { method: string; headers: Record<string, string> }) => {
+      calls.push(`${init.method}${init.headers.range ? ' ' + init.headers.range : ''}`)
+      if (init.method === 'HEAD') return new Response(null, { status: 400 })
+      if (init.method === 'GET') return getStatus === 400 ? new Response('<Error><Code>InvalidArgument</Code><Message>Bad thing</Message></Error>', { status: 400 }) : new Response(null, { status: getStatus })
+      return putBody ? new Response(putBody, { status: 400 }) : new Response(null, { status: 200 })
+    }) as never
+    const r2 = new R2({ endpoint: 'https://acct.r2.cloudflarestorage.com', bucket: 'b', accessKeyId: 'k', secretAccessKey: 's' }, fake)
+    expect(await r2.exists('io/2000/X-1.jpg')).toBe(false)
+    expect(calls).toEqual(['HEAD', 'GET bytes=0-0'])
+    getStatus = 206
+    expect(await r2.exists('io/2000/X-1.jpg')).toBe(true)
+    getStatus = 400
+    await expect(r2.exists('io/2000/X-1.jpg')).rejects.toThrow('HEAD 400; GET R2 answered 400 (InvalidArgument: Bad thing)')
+    putBody = '<Error><Code>InvalidRequest</Code><Message>Nope</Message></Error>'
+    await expect(r2.put('io/2000/X-1.jpg', Buffer.from('x'), 'image/jpeg')).rejects.toThrow('R2 answered 400 (InvalidRequest: Nope).')
+  })
+})
