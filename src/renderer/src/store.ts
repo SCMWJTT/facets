@@ -149,7 +149,7 @@ const DEFAULT_PREFS: UiPrefs = {
   hierW: [380, 340],
   hierLeft: ['facets'],
   hierDetailW: 380,
-  prefsVer: 8
+  prefsVer: 9
 }
 
 function loadPrefs(): UiPrefs {
@@ -174,10 +174,16 @@ function loadPrefs(): UiPrefs {
       const cur = ui.inspTabs.series
       ui.inspTabs = { ...ui.inspTabs, series: [...cur.slice(0, 1), ...['story', 'text', 'editorial', 'milestones'].filter((k) => !cur.includes(k)), ...cur.slice(1)] }
     }
+    if ((stored.prefsVer ?? 0) < 9 && ui.inspTabs?.series?.length && !ui.inspTabs.series.includes('sites')) {
+      // 0.14: the Collections module gains the Sites tab ("Where is it").
+      const cur = ui.inspTabs.series
+      const at = Math.max(cur.indexOf('imageObjects') + 1, 1)
+      ui.inspTabs = { ...ui.inspTabs, series: [...cur.slice(0, at), 'sites', ...cur.slice(at)] }
+    }
     const t = (ui.tiles ?? {}) as Partial<Record<Place, Profile>>
     ui.tiles = { library: cleanProfile(t.library, DEFAULT_PROFILES.library), collections: cleanProfile(t.collections, DEFAULT_PROFILES.collections), strip: cleanProfile(t.strip, DEFAULT_PROFILES.strip), map: cleanProfile(t.map, DEFAULT_PROFILES.map) }
     ui.thumbSize = ui.tiles.library.size
-    ui.prefsVer = 8
+    ui.prefsVer = 9
     return ui
   } catch {
     return DEFAULT_PREFS

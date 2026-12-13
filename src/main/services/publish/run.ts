@@ -260,8 +260,9 @@ export class Publisher {
     const rules = readRules(lib, siteId)
     const content = selectContent(lib, site, fs.existsSync, rules)
     const imgs = images ?? new Map([...lookupImages(lib, site, content.photos)].map(([k, v]) => [k, { ...v, cached: true }] as [number, ImageInfo]))
-    const fresh = buildRecords(lib, content, imgs)
     const pub = loadPublished(lib, siteId)
+    content.held = { series: [...pub.series.values()], photos: new Set(pub.photos.keys()) } // 0.14: pages the site holds count for Image Objects
+    const fresh = buildRecords(lib, content, imgs)
     for (const [row, r] of fresh.photoByRow) {
       if (imgs.get(row)?.cached) continue
       const pp = pub.photos.get(r.id)

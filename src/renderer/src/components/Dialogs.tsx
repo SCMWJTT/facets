@@ -44,6 +44,7 @@ export function Dialogs() {
     case 'errorCodes': return <ErrorCodesDialog close={close} />
     case 'glossary': return <GlossaryDialog close={close} />
     case 'upgrade09': return <Upgrade09Dialog close={close} />
+    case 'upgrade14': return <Upgrade14Dialog close={close} />
     case 'workflow': return <WorkflowDialog close={close} />
     case 'paste': return <PasteDialog close={close} />
     case 'identifyStory': return <IdentifyStoryDialog close={close} props={d.props ?? {}} />
@@ -347,7 +348,9 @@ function SettingsDialog({ close, initialTab }: { close: () => void; initialTab: 
   }, [s.rawKeyPattern])
 
   const save = async (): Promise<void> => {
-    const r = await act('saveSettings', s)
+    const { newObjectSites: _sitesChoice, ...rest } = s // 0.14: saved at once from Settings › Sites
+    void _sitesChoice
+    const r = await act('saveSettings', rest)
     if (r?.ok) close()
   }
   const tabs = [['appearance', 'Appearance'], ['thumbs', 'Thumbnails'], ['defaults', 'Defaults'], ['import', 'Import'], ['names', 'Names'], ['map', 'Map'], ['files', 'Files and exports'], ['editorial', 'Editorial'], ['sites', 'Sites'], ['library', 'Library'], ['keys', 'Shortcuts']]
@@ -766,6 +769,33 @@ function Upgrade09Dialog({ close }: { close: () => void }) {
             {r.storyCovers > 0 && <div>{r.storyCovers} Stor{r.storyCovers === 1 ? 'y' : 'ies'} got their first photo as cover.</div>}
             {r.features.length > 0 && <div><b>Feature tags became Feature Stories:</b>{r.features.map((f, i) => <div key={i}>• {f.title}: {f.note}{f.listed.length ? `; ${f.listed.length} photo${f.listed.length === 1 ? ' is' : 's are'} in other Collections (${f.listed.slice(0, 8).join(', ')}${f.listed.length > 8 ? '…' : ''}). Add ${f.listed.length === 1 ? 'it' : 'them'} to its Feature Story.` : ''}</div>)}</div>}
             {!r.storiesMade.length && !r.coversChanged.length && !r.features.length && <div className="muted">Nothing else needed changing.</div>}
+          </>
+        )}
+        <div className="muted">This list also stays under Publish › Warnings.</div>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Shown once after the upgrade to 0.14 (library format 12): each Story and Image Object now chooses its own sites. */
+function Upgrade14Dialog({ close }: { close: () => void }) {
+  type Rep = { stories: { site: string; story: string; state: string }[]; ios: { site: string; io: string; state: string }[]; cancelled: { site: string; label: string }[] }
+  const [r, setR] = useState<Rep | null>(null)
+  useEffect(() => { void call<Rep | null>('upgradeReport14', true).then(setR) }, [])
+  const word: Record<string, string> = { publish: 'Publish', hold: 'Hold', remove: 'Remove' }
+  const held = r?.stories.filter((x) => x.state === 'hold') ?? []
+  return (
+    <Dialog title="Facets 0.14: each Story chooses its own sites" onClose={close} wide foot={<button className="btn primary" onClick={close}>OK</button>}>
+      <div className="col" style={{ gap: 10, fontSize: 13, lineHeight: 1.5 }}>
+        <div>Your library has been upgraded (a backup was made first). A Collection's site tick now means <b>Allowed on</b>: it gives permission and never sends or removes anything by itself. Each <b>Story</b> and each <b>Image Object</b> chooses its own sites: <b>Publish</b>, <b>Hold</b> or <b>Remove</b> (Story tab › Sites).</div>
+        {r && (
+          <>
+            {held.length > 0 && <div><b>Held (kept on the site, nothing new sent):</b>{held.map((x, i) => <div key={i}>• {x.story} on {x.site}</div>)}</div>}
+            {r.cancelled.length > 0 && <div><b>Not removed</b> (these waited to be removed only because a Collection was unticked): {r.cancelled.map((x) => `${x.label} on ${x.site}`).join('; ')}. Choose Remove on the Story if you want it off a site.</div>}
+            <div className="muted">{r.stories.filter((x) => x.state === 'publish').length} Story choices set to Publish, {r.stories.filter((x) => x.state === 'remove').length} to Remove; {r.ios.filter((x) => x.state === 'publish').length} Image Object choices set to Publish, {r.ios.filter((x) => x.state === 'hold').length} to Hold.</div>
+            <details><summary className="muted" style={{ cursor: 'pointer' }}>Every choice it set</summary>
+              {[...r.stories.map((x) => `${x.story} · ${x.site}: ${word[x.state]}`), ...r.ios.map((x) => `${x.io} · ${x.site}: ${word[x.state]}`)].map((t, i) => <div key={i} className="muted" style={{ fontSize: 12 }}>{t}</div>)}
+            </details>
           </>
         )}
         <div className="muted">This list also stays under Publish › Warnings.</div>

@@ -120,6 +120,17 @@ Everything from 0.6.0-a, plus the whole publishing workflow:
 - **Use Fotografia's values** fills in the standard values (name Fotografia, key `fotografia`, address, repository `SCMWJTT/photo`, branch `main`, R2 bucket `cynmark-images`, folder `fotografia`, public address `https://img.cynmark.app/fotografia`, full accuracy with elevation). The S3 address and the keys stay as entered.
 - Wider Settings window so long addresses fit.
 
+## Version 0.14.0: each Story and Image Object chooses its sites; posters you can see and place
+
+Built from [docs/Facets_0.14_Spec.md](docs/Facets_0.14_Spec.md). Library format 12 (your library is backed up and upgraded the first time; a note says what was set).
+
+- **Allowed on:** a Collection's site tick is now only permission. Allowing a site sends nothing; taking the tick off sends and removes nothing. What is on the site stays there (held), and the Publish queue shows a notice with **Leave them** or **Choose what to remove…**.
+- **Each Story and each Image Object has its own Sites:** Publish · Hold · Remove per site (Story tab, Image Object editor), with what the site has (*On site since J-0007*, *Waiting*, *Held*, *Not sent*). "Publish this Story" is now **Publish on all allowed sites**. Ctrl+click several Stories (left) or Image Objects (Image Objects tab), then right-click › **Sites…** to set them together. Settings › Sites › *New Stories and Image Objects* chooses where new ones start (no sites, or the allowed ones).
+- **Sites tab ("Where is it"):** the Collection, its Stories and Image Objects, site by site, with Go to the order or job.
+- **Kept** Image Objects stay with their Story and go nowhere; a published one asks whether to remove it from its sites or leave it there.
+- **Posters:** Words view **Show · Faint · Hide**; the crop and keep-visible boxes are drawn above the words; a click never replaces a box (it selects it); after drawing a box the tool goes back to Select; "212 of 160" beside long words. New **Text box** tool ([IO Standard 0.3](docs/IO_Standard_0.3.md)): draw where the words go, with a dark or light see-through panel, alignment, headline size and whether the site may shorten the supporting line. Checks PUB-072 (long words) and PUB-075 (small text box).
+- The job status column in Publish › Jobs shortens with "…" on a narrow window; the numbers stay in view.
+
 ## Version 0.13.0: publish status, key checks, posters and drawing, words for Image Objects
 
 Built from [docs/Facets_0.13_Spec.md](docs/Facets_0.13_Spec.md). No new library format.

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { jobLine, runLine } from '@shared/joblines'
 import { create } from 'zustand'
-import { bridge, call } from '../api'
+import { act, bridge, call } from '../api'
 import { useStore } from '../store'
 import { Icon } from './Icon'
 import { Dialog, Splitter, confirm, openMenu } from './ui'
@@ -19,7 +19,7 @@ import { Inspector } from './Inspector'
 
 export interface Progress { siteId: number; publishId: string; step: string; done?: number; total?: number; text: string; finished?: boolean; error?: string; reportUrl?: string; code?: string; result?: string; jobNo?: number }
 type Target = cmd.PublishTarget
-interface Check { code: string; level: 'block' | 'warn' | 'held'; text: string; target?: Target }
+interface Check { code: string; level: 'block' | 'warn' | 'held'; text: string; target?: Target; fix?: { label: string; storyId: number; siteId: number } }
 interface Order {
   id: number; siteId: number; kind: 'story' | 'feature' | 'collection' | 'photo' | 'album' | 'io'; action: 'publish' | 'update' | 'remove'; itemKey: string
   seriesId: number | null; partId: number | null; photoId: number | null; nodeId: number | null; label: string; source: string
@@ -89,7 +89,7 @@ const pick = (item: PubItem): void => { usePub.setState({ item }); useStore.getS
 
 const ACTION: Record<Order['action'], string> = { publish: 'Publish', update: 'Update', remove: 'Remove' }
 const KIND: Record<Order['kind'], string> = { story: 'Story', feature: 'Feature Story', collection: 'Collection', photo: 'Photo', album: 'Album', io: 'Image Object' }
-const SOURCE: Record<string, string> = { story: 'Story tab', collection: 'Collection tab', editorial: 'Editorial', library: 'Library', hierarchies: 'Hierarchies', auto: 'Edit to live content', 'image objects': 'Image Objects' }
+const SOURCE: Record<string, string> = { 'story sites': 'Story tab', 'image object sites': 'Image Objects', story: 'Story tab', collection: 'Collection tab', editorial: 'Editorial', library: 'Library', hierarchies: 'Hierarchies', auto: 'Edit to live content', 'image objects': 'Image Objects' }
 const STATUS: Record<string, { text: string; cls: string }> = {
   ready: { text: 'Ready', cls: 'live' },
   warn: { text: 'Ready with warnings', cls: 'notes' },
@@ -127,6 +127,19 @@ export function PublishWorkspace() {
   useEffect(() => { if (focus) { setCur(focus.siteId); usePub.setState({ tab: 'jobs' }) } }, [focus])
   const site = sites.find((x) => x.id === cur) ?? sites[0] ?? null
   useEffect(() => listenPublish(), [])
+  // 0.14: "Where is it" › Go to the order / Go to the job.
+  useEffect(() => {
+    const on = (e: Event): void => {
+      const d = (e as CustomEvent<{ siteId: number; orderId: number | null; jobId: number | null }>).detail
+      setCur(d.siteId)
+      setTimeout(() => {
+        if (d.orderId !== null) { usePub.setState({ tab: 'queue' }); pick({ kind: 'order', id: d.orderId }) }
+        else if (d.jobId !== null) { usePub.setState({ tab: 'jobs' }); pick({ kind: 'job', id: d.jobId }) }
+      }, 600)
+    }
+    window.addEventListener('facets:publish-goto', on)
+    return () => window.removeEventListener('facets:publish-goto', on)
+  }, [])
 
   if (!sites.length)
     return (
@@ -294,6 +307,7 @@ function QueueView({ siteId }: { siteId: number }) {
         {err && <div className="pub-stop"><Icon name="x" size={14} />{err}</div>}
         {stops.map((s, i) => <div key={i} className="pub-stop"><Icon name="x" size={14} /><span className="sel"><span className="mono">{s.code}</span> {s.text}</span></div>)}
         {pv?.relaxed.length ? <div className="muted sel" style={{ fontSize: 12, margin: '2px 0 6px' }}>Rules changed for this site: {pv.relaxed.join(', ')} (noted in every job).</div> : null}
+        <HeldNotices siteId={siteId} siteName={site.name} stamp={orders.map((o) => o.id).join(',')} />
         <table className="pub-orders">
           <thead><tr><th>Action</th><th>Title</th><th>From</th><th>Status</th><th className="num">Photos</th><th /></tr></thead>
           <tbody>
@@ -320,7 +334,7 @@ function QueueView({ siteId }: { siteId: number }) {
             })}
           </tbody>
         </table>
-        {!orders.length && !busy && <div className="muted" style={{ padding: '14px 4px', fontSize: 12.5 }}>Nothing waiting. Tick "Publish this Story" on a Story, tick a Collection for {site.name}, or edit anything that is live: it appears here as an order.</div>}
+        {!orders.length && !busy && <div className="muted" style={{ padding: '14px 4px', fontSize: 12.5 }}>Nothing waiting. Set a Story or an Image Object to Publish on {site.name} (its Sites, in the Story tab or the Image Object editor), or edit anything that is live: it appears here as an order. Allowing a Collection on {site.name} sends nothing by itself.</div>}
         {pv && ready.length > 0 && <div className="pub-summary">{pv.summary}</div>}
       </div>
       <div className="pub-foot">
@@ -460,6 +474,7 @@ function OrderDetails({ siteId, o }: { siteId: number; o: Order }) {
           <div key={i} className={'pub-check ' + c.level}>
             <span className="mono">{c.code}</span>
             <span className="grow"><span className="lv">{lv[c.level]}</span> {c.text}</span>
+            {c.fix && <button className="linkbtn" onClick={() => void call('publishStoryOn', c.fix!.storyId, c.fix!.siteId).then(() => usePub.getState().reload())}>{c.fix.label}</button>}
             {c.target && <button className="linkbtn" onClick={() => cmd.goTo(c.target!)}>Go to</button>}
           </div>
         ))}
@@ -651,5 +666,58 @@ export function PublishStrip() {
     <span className={'task' + (urgent ? ' urgent' : '')} title="Orders waiting in the publishing queue" onClick={() => useStore.getState().set({ workspace: 'publish' })} style={{ cursor: 'pointer' }}>
       <Icon name="send" size={12} /> {urgent ? `${urgent} urgent · ` : ''}{ready} order{ready === 1 ? '' : 's'} ready to publish
     </span>
+  )
+}
+
+// ---------------------------------------------------------------- 0.14: a Collection no longer allowed (spec §A.3)
+
+interface HeldItem { kind: 'story' | 'io'; id: number; label: string; choice: string | null }
+interface HeldNotice { seriesId: number; collection: string; title: string; stories: HeldItem[]; ios: HeldItem[]; key: string }
+
+/** One notice per Collection no longer allowed on the site that still has Stories or Image Objects there: never orders. */
+function HeldNotices({ siteId, siteName, stamp }: { siteId: number; siteName: string; stamp: string }) {
+  const [list, setList] = useState<HeldNotice[]>([])
+  const [open, setOpen] = useState<string | null>(null)
+  const [ticks, setTicks] = useState<Set<string>>(new Set())
+  const series = useStore((s) => s.series)
+  useEffect(() => { void call<HeldNotice[]>('heldNotices', siteId).then(setList).catch(() => setList([])) }, [siteId, stamp, series])
+  if (!list.length) return null
+  const n = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`
+  const remove = async (x: HeldNotice): Promise<void> => {
+    const items = [...x.stories, ...x.ios].filter((i) => ticks.has(`${i.kind}${i.id}`)).map((i) => ({ kind: i.kind, id: i.id }))
+    if (!items.length) return
+    if (!(await confirm(`Remove ${n(items.length, 'item', 'items')} from ${siteName}?`, 'Each becomes a Remove order in this queue; nothing leaves the site until you press Publish.', 'Remove', true))) return
+    await act('removeHeld', siteId, items)
+    setOpen(null); setTicks(new Set())
+    usePub.getState().reload()
+  }
+  return (
+    <>
+      {list.map((x) => (
+        <div key={x.key} className="held-notice">
+          <Icon name="alert" size={13} />
+          <span className="grow"><i>{x.title}</i> is no longer allowed on {siteName}, but {[x.stories.length ? n(x.stories.length, 'Story', 'Stories') : '', x.ios.length ? n(x.ios.length, 'Image Object', 'Image Objects') : ''].filter(Boolean).join(' and ')} {x.stories.length + x.ios.length === 1 ? 'is' : 'are'} still on it.</span>
+          <button className="btn small" onClick={() => void call<HeldNotice[]>('leaveHeld', siteId, x.key).then(setList)}>Leave them</button>
+          <button className="btn small" onClick={() => { setOpen(open === x.key ? null : x.key); setTicks(new Set()) }}>Choose what to remove…</button>
+          {open === x.key && (
+            <div className="col" style={{ width: '100%', gap: 4, paddingLeft: 22 }}>
+              {[...x.stories, ...x.ios].map((i) => {
+                const k = `${i.kind}${i.id}`
+                return (
+                  <label key={k} className="check">
+                    <input type="checkbox" checked={ticks.has(k)} onChange={(e) => { const t = new Set(ticks); if (e.target.checked) t.add(k); else t.delete(k); setTicks(t) }} />
+                    {i.kind === 'story' ? 'Story' : 'Image Object'}: {i.label}{i.choice === 'hold' ? <span className="muted"> (Held)</span> : null}
+                  </label>
+                )
+              })}
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn small danger" disabled={!ticks.size} onClick={() => void remove(x)}>Remove the ticked ones…</button>
+                <button className="linkbtn" onClick={() => setOpen(null)}>Close</button>
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+    </>
   )
 }

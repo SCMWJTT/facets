@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ImageObjectsTab } from './ImageObjects'
-import { PhotoWebsites } from './Websites'
+import { PhotoWebsites, WhereIsIt } from './Websites'
 import type { EditableField, HistoryEntry, Identity, PhotoRow, TextMode } from '@shared/types'
 import { findPaths } from '@shared/kwpath'
 import { LOCATION_STATES } from '@shared/types'
@@ -78,6 +78,7 @@ export function Inspector({ seriesModule, custom }: { seriesModule?: number | nu
     if (cur === 'editorial') return <EditorialTab seriesId={seriesId} />
     if (cur === 'milestones') return <MilestonesTab seriesId={seriesId} />
     if (cur === 'imageObjects') return <ImageObjectsTab seriesId={seriesId} photos={photos} />
+    if (cur === 'sites') return <SitesTab seriesId={seriesId} />
     if (cur === 'keyword' || cur === 'publishItem' || cur === 'idRecord') return <div className="muted">This Inspector works in its own module ({cur === 'keyword' ? 'Hierarchies' : cur === 'publishItem' ? 'Publish' : 'Registry'}).</div>
     if (!photos.length) return null
     switch (cur) {
@@ -853,6 +854,24 @@ function History({ photos }: { photos: PhotoRow[] }) {
           </div>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** 0.14 "Where is it": the Collection in focus (with its Stories and Image Objects), or the Story in focus. */
+function SitesTab({ seriesId }: { seriesId: number | null }) {
+  const focus = useStore((s) => (s.seriesTarget === seriesId && typeof s.partFocus === 'number' ? s.partFocus : null))
+  const [all, setAll] = useState(false)
+  if (seriesId === null) return <div className="muted">Choose a Collection on the left.</div>
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      {focus !== null && (
+        <div className="seg" style={{ alignSelf: 'flex-start' }}>
+          <button className={!all ? 'on' : ''} onClick={() => setAll(false)}>This Story</button>
+          <button className={all ? 'on' : ''} onClick={() => setAll(true)}>The whole Collection</button>
+        </div>
+      )}
+      <WhereIsIt target={focus !== null && !all ? { kind: 'story', id: focus } : { kind: 'collection', id: seriesId }} />
     </div>
   )
 }

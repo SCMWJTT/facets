@@ -2,6 +2,8 @@ import type { ImageObject } from './io-types'
 // Types shared by the main process (database side) and the interface.
 
 export type Status = 'draft' | 'ready' | 'published' | 'withdrawn'
+/** 0.14: a Story's or Image Object's choice for one site (no choice = not sent). */
+export type SiteChoice = 'publish' | 'hold' | 'remove'
 export type Precision = 'exact' | 'rounded' | 'approximate' | 'hidden'
 export type PosSource = 'camera' | 'hand' | 'node' | 'none'
 export type Domain = 'public' | 'private' | 'internal'
@@ -194,6 +196,7 @@ export interface SeriesPart {
   slug: string // 0.8.0: a Feature Part's web name (the Feature tag)
   keyPhotos: number[] // 0.8.0: photos marked as key (important) in this Part; 0.9: role "key" (story_photo_roles)
   published: boolean // 0.9: the Story's own publish status (publishes only inside a published Collection)
+  siteChoice: Record<number, SiteChoice> // 0.14: its own choice per site (object_sites); decides what goes
   slugFrozen: boolean // 0.9: the slug follows the name until the Story is first live on a site
   secondary: number[] // 0.9: up to two Secondary Facets of the Story (any Facet)
   supporting: number[] // 0.9: the Story's supporting keywords (includes the Secondary ones, as for Collections)
@@ -381,6 +384,7 @@ export interface Settings {
   suggestDistanceM: number
   editorialFolder: string // 0.8.0: where editorial requests are written ('' = Documents\\Facets Editorial)
   houseStyle: HouseStyle // 0.9: sent with every editorial request as `style` (Editorial Exchange 1.2)
+  newObjectSites: 'none' | 'allowed' // 0.14: sites of a new Story or Image Object: none, or those its Collection is allowed on
   tiles: {
     street: { url: string; attribution: string }
     satellite: { url: string; attribution: string }

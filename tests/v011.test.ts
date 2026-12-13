@@ -17,6 +17,7 @@ import { readRules, setRule, RULES } from '../src/main/services/publish/rules'
 import { Publisher } from '../src/main/services/publish/run'
 import { freshDir } from './helpers'
 import { addSamplePhotos, buildBirdsCollection } from './birds'
+import * as OS from '../src/main/services/objectsites'
 
 const libs: Library[] = []
 afterAll(() => libs.forEach((l) => { try { l.close() } catch { /* closed */ } }))
@@ -86,7 +87,7 @@ describe('the queue, worked out from the library', () => {
     const { lib, sid, stories, site, pub, markPublished } = setup('v011q1')
     act(lib, (tx) => { W.tickSeries(tx, lib, site, [sid], true); S.setStoryPublished(tx, lib, sid, [...stories.values()], true) })
     let q = pub.syncOrders(site).orders
-    expect(q.map((o) => [o.kind, o.action, o.source, o.label])).toEqual([['collection', 'publish', 'collection', 'Birds of Trinidad and Tobago']])
+    expect(q.map((o) => [o.kind, o.action, o.source, o.label])).toEqual([['collection', 'publish', 'story sites', 'Birds of Trinidad and Tobago']])
     expect(q[0].changes[0]).toMatch(/^put the Collection on the site with \d+ Stories and \d+ photos$/)
     lib.undo()
     expect(pub.syncOrders(site).orders).toEqual([])
@@ -134,9 +135,13 @@ describe('the queue, worked out from the library', () => {
     expect([urgent.action, urgent.urgent, urgent.source]).toEqual(['remove', true, 'library'])
     expect(q[0].id).toBe(urgent.id) // urgent orders come first
     const mot = stories.get('Mot Mot')!
+    // 0.14: unticking "Publish on all allowed sites" holds it (nothing goes); Remove is the owner's own choice.
     act(lib, (tx) => S.setStoryPublished(tx, lib, sid, [mot], false))
     q = pub.syncOrders(site).orders
-    expect(q.find((o) => o.partId === mot)).toMatchObject({ action: 'remove', source: 'story' })
+    expect(q.find((o) => o.partId === mot)).toBeUndefined()
+    act(lib, (tx) => OS.setChoice(tx, lib, 'story', [mot], site, 'remove'))
+    q = pub.syncOrders(site).orders
+    expect(q.find((o) => o.partId === mot)).toMatchObject({ action: 'remove', source: 'story sites' })
   })
 })
 

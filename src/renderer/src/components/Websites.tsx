@@ -1,4 +1,4 @@
-// 0.6.0: the "Publish on" ticks for Series and photos.
+// 0.6.0: website ticks; 0.14: "Allowed on" for Collections and each Story's and Image Object's own Sites.
 import { SiteIOList } from './ImageObjects'
 import { useEffect, useState } from 'react'
 import { cleanKey, keyWarning } from '@shared/keycheck'
@@ -15,32 +15,146 @@ import * as cmd from '../commands'
 function NoSites() {
   return (
     <div className="webrow">
-      <span className="label" style={{ margin: 0 }}>Publish on</span>
+      <span className="label" style={{ margin: 0 }}>Websites</span>
       <button className="linkbtn" onClick={() => cmd.openSites()}>Add a website in Settings › Sites…</button>
     </div>
   )
 }
 
-/** Series editor: one tick per site. Only a Public Series can be ticked. */
+/**
+ * 0.14: the Collection's site list is "Allowed on": permission only. Allowing sends nothing; withdrawing removes nothing
+ * (what is on the site stays there, held; Publish shows a notice with "Choose what to remove…").
+ */
 export function SeriesWebsites({ s }: { s: Series }) {
   const sites = useStore((x) => x.sites).filter((x) => !x.retired)
   if (!sites.length) return <NoSites />
   const pub = s.privacy === 'public'
   return (
-    <div className="webrow" title={pub ? 'Ticking a Collection chooses it and all its photos for that website' : 'Set the Collection to Public first'}>
-      <span className="label" style={{ margin: 0 }}>Publish on</span>
-      {sites.map((w) => {
-        const on = s.sites.includes(w.id)
-        const live = s.sitesLive.includes(w.id)
-        return (
-          <label key={w.id} className={'check' + (pub ? '' : ' disabled')}>
-            <input type="checkbox" checked={on} disabled={!pub && !on} onChange={(e) => void cmd.tickCollection(w.id, s.id, e.target.checked)} />
-            {w.name}
-            {live && <span className={'webtag ' + (on ? 'live' : 'remove')}>{on ? 'live' : 'live, will be removed'}</span>}
-          </label>
-        )
-      })}
-      {!pub && <span className="muted" style={{ fontSize: 11.5 }}>Set to Public first</span>}
+    <div className="col" style={{ gap: 4 }}>
+      <div className="webrow" title={pub ? ALLOWED_HELP : 'Set the Collection to Public first'}>
+        <span className="label" style={{ margin: 0 }}>Allowed on</span>
+        {sites.map((w) => {
+          const on = s.sites.includes(w.id)
+          const live = s.sitesLive.includes(w.id)
+          return (
+            <label key={w.id} className={'check' + (pub ? '' : ' disabled')}>
+              <input type="checkbox" checked={on} disabled={!pub && !on} onChange={(e) => void cmd.tickCollection(w.id, s.id, e.target.checked)} />
+              {w.name}
+              {live && <span className={'webtag ' + (on ? 'live' : 'held')}>{on ? 'on site' : 'on site, held'}</span>}
+            </label>
+          )
+        })}
+        {!pub && <span className="muted" style={{ fontSize: 11.5 }}>Set to Public first</span>}
+      </div>
+      <div className="muted" style={{ fontSize: 11.5 }}>{ALLOWED_HELP}</div>
+    </div>
+  )
+}
+
+export const ALLOWED_HELP = 'A Collection must be allowed on a site before any of its Stories or Image Objects can go there. Allowing sends nothing by itself.'
+
+type Choice = 'publish' | 'hold' | 'remove'
+interface WhereLine { siteId: number; site: string; choice: Choice | null; state: string; text: string; orderId: number | null; jobId: number | null; jobNo: number | null }
+interface WhereRow { kind: 'collection' | 'story' | 'io'; id: number; label: string; lines: WhereLine[] }
+
+/** "Where is it" lines for one object, fetched again when its choices change (and once more after the queue is worked out). */
+export function useWhere(ref: { kind: 'collection' | 'story' | 'io'; id: number } | null, key: string): WhereRow[] {
+  const [rows, setRows] = useState<WhereRow[]>([])
+  const seriesStamp = useStore((x) => x.series)
+  const ioStamp = useStore((x) => x.imageObjects)
+  useEffect(() => {
+    if (!ref) { setRows([]); return }
+    let live = true
+    const get = (): void => { void call<WhereRow[]>('whereIs', ref).then((r) => { if (live) setRows(r) }).catch(() => {}) }
+    get()
+    const t = setTimeout(get, 3200)
+    return () => { live = false; clearTimeout(t) }
+  }, [ref?.kind, ref?.id, key, seriesStamp, ioStamp])
+  return rows
+}
+
+const CHOICES: [Choice, string][] = [['publish', 'Publish'], ['hold', 'Hold'], ['remove', 'Remove']]
+
+/**
+ * 0.14 (spec §B.3): one row per site that is not retired: the site, Publish · Hold · Remove, and the state there. For a
+ * Story (`kind` story) or an Image Object (`kind` io). Several ids = "many at once" (no state column).
+ */
+export function ObjectSites({ kind, ids, seriesId, homeSite, label }: { kind: 'story' | 'io'; ids: number[]; seriesId: number | null; homeSite?: number | null; label?: string }) {
+  const sites = useStore((x) => x.sites).filter((x) => !x.retired)
+  const series = useStore((x) => x.series).find((x) => x.id === seriesId) ?? null
+  const ios = useStore((x) => x.imageObjects)
+  const one = ids.length === 1 ? ids[0] : null
+  const choiceOf = (id: number): Record<number, Choice> => (kind === 'story' ? (series?.parts.find((p) => p.id === id)?.siteChoice ?? {}) : (ios.find((o) => o.id === id)?.siteChoice ?? {}))
+  const key = ids.map((id) => JSON.stringify(choiceOf(id))).join('|')
+  const where = useWhere(one !== null ? { kind, id: one } : null, key)
+  if (!sites.length) return <NoSites />
+  const lineOf = (siteId: number): WhereLine | undefined => where.find((r) => r.kind === kind && r.id === one)?.lines.find((l) => l.siteId === siteId)
+  const set = async (siteId: number, c: Choice, name: string): Promise<void> => {
+    const onSite = one !== null ? ['on', 'held', 'waiting'].includes(lineOf(siteId)?.state ?? '') : true
+    if (c === 'remove' && onSite && !(await confirm(`Remove ${ids.length === 1 ? (kind === 'story' ? 'this Story' : 'this Image Object') : `${ids.length} ${kind === 'story' ? 'Stories' : 'Image Objects'}`} from ${name}?`, 'A Remove order goes into the publishing queue; nothing leaves the site until you press Publish.', 'Remove', true))) return
+    void act('setObjectSites', kind, ids, siteId, c)
+  }
+  return (
+    <div className="hsec">
+      <div className="hname">{label ?? 'Sites'} <span className="meta">{kind === 'story' ? 'where this Story goes; nothing is sent or removed unless chosen here' : 'where this Image Object goes, on its own'}</span></div>
+      <div className="objsites">
+        {sites.map((w) => {
+          const allowed = kind === 'io' && homeSite ? homeSite === w.id : !!series?.sites.includes(w.id)
+          const takes = kind !== 'io' || !!w.config.imageObjects
+          const line = lineOf(w.id)
+          const cur = ids.map((id) => choiceOf(id)[w.id] ?? null)
+          const same = cur.every((c) => c === cur[0]) ? cur[0] : undefined
+          const onSite = line ? ['on', 'held', 'waiting', 'removing'].includes(line.state) && line.text !== 'Waiting in the queue' : false
+          const grey = !takes || (!allowed && !onSite && !cur.some((c) => c))
+          const note = !takes ? 'This site does not take Image Objects (Settings › Sites)' : !allowed ? (kind === 'io' && homeSite ? 'A home-page Image Object goes only to its own site' : 'Not allowed: allow it on the Collection first') : ''
+          return (
+            <div key={w.id} className={'objsite' + (grey ? ' grey' : '')}>
+              <span className="objsite-name"><Icon name="globe" size={12} /> {w.name}</span>
+              <div className="seg">
+                {CHOICES.map(([c, word]) => (
+                  <button key={c} className={same === c ? 'on' : ''} disabled={grey || (c === 'publish' && (!allowed || !takes))}
+                    title={c === 'publish' ? 'Send it, and send its changes' : c === 'hold' ? 'Keep what the site has; send nothing new' : 'Take it off this site (a Remove order)'}
+                    onClick={() => void set(w.id, c, w.name)}>{word}</button>
+                ))}
+              </div>
+              {one !== null && <span className={'objsite-state ' + (line?.state ?? '')}>{line ? (line.state === 'not-allowed' ? 'Not allowed' : line.text) : '…'}</span>}
+              {same === undefined && <span className="muted" style={{ fontSize: 11 }}>mixed</span>}
+              {note && <span className="objsite-note">{note}{!allowed && takes && kind === 'story' && series && <> · <button className="linkbtn" onClick={() => useStore.getState().openInspector('collection')}>Allowed on…</button></>}</span>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** "Where is it" (Inspector tab Sites): the Collection, each Story and each Image Object, one line per site. */
+export function WhereIsIt({ target }: { target: { kind: 'collection' | 'story' | 'io'; id: number } | null }) {
+  const rows = useWhere(target, '')
+  if (!target) return <div className="muted">Choose a Collection on the left, or open an Image Object.</div>
+  const word: Record<string, string> = { publish: 'Publish', hold: 'Hold', remove: 'Remove' }
+  const go = (l: WhereLine, what: 'order' | 'job'): void => {
+    const s = useStore.getState()
+    s.set({ workspace: 'publish' })
+    window.dispatchEvent(new CustomEvent('facets:publish-goto', { detail: { siteId: l.siteId, orderId: what === 'order' ? l.orderId : null, jobId: what === 'job' ? l.jobId : null } }))
+  }
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <div className="muted" style={{ fontSize: 12 }}>Where each piece is, site by site: its choice (Publish, Hold, Remove) and what the site has.</div>
+      {rows.map((r) => (
+        <div key={`${r.kind}${r.id}`} className="hsec">
+          <div className="hname">{r.kind === 'collection' ? 'Collection' : r.kind === 'story' ? 'Story' : 'Image Object'}: {r.label}</div>
+          {r.lines.map((l) => (
+            <div key={l.siteId} className="where-line">
+              <span className="where-site">{l.site}</span>
+              <span className="where-choice">{r.kind === 'collection' ? '' : l.choice ? word[l.choice] : '—'}</span>
+              <span className={'objsite-state ' + l.state}>{l.text}</span>
+              {l.orderId !== null && <button className="linkbtn" onClick={() => go(l, 'order')}>Go to the order</button>}
+              {l.jobId !== null && l.orderId === null && <button className="linkbtn" onClick={() => go(l, 'job')}>Go to the job</button>}
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   )
 }
@@ -57,7 +171,7 @@ export function PhotoWebsites({ photos, ctx }: { photos: PhotoRow[]; ctx: Ctx })
   const ids = photos.map((p) => p.id)
   return (
     <div className="col" style={{ gap: 10 }}>
-      <div className="muted" style={{ fontSize: 12 }}>Photos go to a website when they are in a <b>published Story</b> of a Collection ticked for it (Collection tab). Photos in “Not in a Story” never publish.</div>
+      <div className="muted" style={{ fontSize: 12 }}>Photos go to a website when they are in a <b>Story set to Publish</b> on it (Story tab › Sites), in a Collection allowed on it. Photos in the Collection pool never publish.</div>
       {sites.map((w) => {
         const states = photos.map((p) => siteState(p, w.id, ctx))
         const will = states.filter((x) => x.chosen && !x.blocked).length
@@ -111,10 +225,24 @@ export function SitesPage() {
         ))}
         <button className="add" onClick={() => void add()}><Icon name="plus" size={14} />Add site</button>
         <button className="linkbtn" style={{ marginTop: 8, textAlign: 'left' }} onClick={() => useStore.getState().openDialog('siteGuide')}>How to set up a website…</button>
+        <NewObjectSites />
       </div>
       <div className="sites-form">
         {site ? <SiteForm key={site.id} site={site} /> : <div className="muted" style={{ fontSize: 12.5 }}>No website yet. Press <b>Add site</b>, then fill in the GitHub repository and the image store. Facets keeps these settings in the library, and the access keys encrypted on this computer only.</div>}
       </div>
+    </div>
+  )
+}
+
+/** 0.14: where a new Story or Image Object starts: on no site (default), or on the sites its Collection is allowed on. */
+function NewObjectSites() {
+  const v = useStore((s) => s.settings?.newObjectSites ?? 'none')
+  const pick = (x: 'none' | 'allowed'): void => { void act('saveSettings', { newObjectSites: x }) }
+  return (
+    <div className="col" style={{ gap: 4, marginTop: 14 }} title="Where a new Story or Image Object starts. You can always change each one in its Sites section.">
+      <div className="label">New Stories and Image Objects</div>
+      <label className="check"><input type="radio" checked={v === 'none'} onChange={() => pick('none')} />No sites</label>
+      <label className="check"><input type="radio" checked={v === 'allowed'} onChange={() => pick('allowed')} />The sites their Collection is allowed on</label>
     </div>
   )
 }

@@ -2,11 +2,11 @@
 // manifest.json.imageObjects, the complete list for the site, only for sites with "Send Image Objects" on.
 // fitIO is used both when the records are made and in the merge, so "everything ordered = fresh" stays true.
 import type { Library } from '../../db/library'
-import { cleanMark, ioType, optGet, optShown, optVal, paragraphs, plainText, quoteOf, type ImageObject, type IOMark, type IOOverlay, type IORef, type IOTypeDef, type IOOptions, type Pt } from '@shared/io-types'
+import { IO_LIMITS, cleanMark, ioType, wordsOnImage, type IOTextBox, optGet, optShown, optVal, paragraphs, plainText, quoteOf, type ImageObject, type IOMark, type IOOverlay, type IORef, type IOTypeDef, type IOOptions, type Pt } from '@shared/io-types'
 import { readImageObjects } from '../imageobjects'
 import type { Content, Records, SeriesRecord } from './build'
 
-export const IO_STANDARD = '0.2'
+export const IO_STANDARD = '0.3'
 
 /** 0.2: a mark as sent (shape, its geometry, label, note; colour and labelOnPhoto when chosen). */
 export type IORecordMark = {
@@ -46,6 +46,16 @@ export interface IORecord {
   textPosition?: string
   textTone?: string
   buttonStyle?: string
+  // 0.3 (IO Standard 0.3 §2), only when drawn
+  textBox?: { box: [number, number, number, number]; align: string; size: string; deck?: string; panel?: IOTextBox['panel'] }
+}
+
+/** 0.14: the text box as IO Standard 0.3 §2 sends it (posters carry `deck`; `panel` only when it has a colour). */
+export function textBoxRecord(type: string, t: IOTextBox): NonNullable<IORecord['textBox']> {
+  const out: NonNullable<IORecord['textBox']> = { box: t.box, align: t.align, size: t.size }
+  if (type === 'gallery-poster') out.deck = t.deck
+  if (t.panel.colour !== 'none') out.panel = { colour: t.panel.colour, opacity: t.panel.opacity, corners: t.panel.corners }
+  return out
 }
 
 /** A mark as IO Standard 0.2 §2.2 sends it (clamped; freehand lines 2 to 200 points). */
@@ -93,9 +103,10 @@ export function optionFields(d: IOTypeDef, o: IOOptions): Record<string, unknown
 }
 
 export interface IOCheck {
-  code: 'PUB-070' | 'PUB-071' | 'PUB-072' | 'PUB-073' | 'PUB-074'
+  code: 'PUB-070' | 'PUB-071' | 'PUB-072' | 'PUB-073' | 'PUB-074' | 'PUB-075'
   text: string
   held: boolean // the IO cannot go (it stays as it is on the site)
+  storyToPublish?: number // 0.14: PUB-070 on a Story page: "Publish its Story on <site> too" sets this Story to Publish
 }
 
 /** Does the site take Image Objects? */
@@ -138,39 +149,53 @@ export function buildIORecords(lib: Library, c: Content, r: Pick<Records, 'photo
   const photoSet = new Set(r.photos.map((p) => p.id))
   const partNo = new Map<number, { sid: number; no: number }>()
   for (const s of c.series) for (const p of s.parts) partNo.set(p.id, { sid: s.id, no: p.no })
+  // 0.14: a page the site already holds (a Story on Hold there) counts too.
+  const heldSeries = new Map((c.held?.series ?? []).map((x) => [x.id, x]))
+  const pubOfSeries = lib.db.prepare('SELECT public_id FROM series WHERE id = ?')
+  const noOfPart = lib.db.prepare('SELECT series_id, part_no FROM series_parts WHERE id = ?')
   const ref = (x: IORef | null | undefined): IORecordRef | null => {
     if (!x) return null
     const S = r.seriesByRow.get(x.seriesId)
-    if (!S) return null
-    if (x.kind === 'collection') return { kind: 'collection', collectionId: S.id }
-    const pn = partNo.get(x.partId)
-    if (!pn || pn.sid !== x.seriesId) return null
-    const storyId = `p${pn.no}`
-    return S.parts.some((p) => p.id === storyId) ? { kind: 'story', collectionId: S.id, storyId } : null
+    if (S) {
+      if (x.kind === 'collection') return { kind: 'collection', collectionId: S.id }
+      const pn = partNo.get(x.partId)
+      if (pn && pn.sid === x.seriesId && S.parts.some((p) => p.id === `p${pn.no}`)) return { kind: 'story', collectionId: S.id, storyId: `p${pn.no}` }
+    }
+    const pid = (pubOfSeries.get(x.seriesId) as { public_id: string } | undefined)?.public_id
+    const H = pid ? heldSeries.get(pid) : undefined
+    if (!H) return null
+    if (x.kind === 'collection') return { kind: 'collection', collectionId: H.id }
+    const row = noOfPart.get(x.partId) as { series_id: number; part_no: number } | undefined
+    if (!row || row.series_id !== x.seriesId) return null
+    return H.parts.some((p) => p.id === `p${row.part_no}`) ? { kind: 'story', collectionId: H.id, storyId: `p${row.part_no}` } : null
   }
+  const known: SeriesRecord[] = [...r.series.map((S) => { const H = heldSeries.get(S.id); return H ? { ...S, parts: [...S.parts, ...H.parts.filter((p) => !S.parts.some((q) => q.id === p.id))] } : S }), ...[...heldSeries.values()].filter((H) => !r.series.some((S) => S.id === H.id))]
+  for (const id of c.held?.photos ?? []) photoSet.add(id)
+  const pubOfPhoto = lib.db.prepare('SELECT public_id FROM photos WHERE id = ?')
+  // 0.14: the Collection's tick is permission; each IO's own choice for this site decides (spec §B.4).
+  const allowed = new Set((lib.db.prepare('SELECT series_id AS s FROM series_sites WHERE site_id = ? AND ticked = 1').all(c.site.id) as { s: number }[]).map((x) => x.s))
   for (const io of all) {
     if (io.status !== 'ready') continue
+    if ((io.siteChoice ?? {})[c.site.id] !== 'publish') continue
     if (io.ownerKind === 'site' && io.siteId !== c.site.id) continue
     const d = ioType(io.type)
     if (!d) continue
     const ch: IOCheck[] = []
     let owner: IORecord['owner'] | null = io.ownerKind === 'site' ? { kind: 'site' } : null
     if (io.ownerKind !== 'site') {
-      // Only pages of Collections ticked for (or live on) this site are this site's business.
-      const sx = c.series.find((s) => s.id === io.seriesId)
-      const forSite = sx && (sx.sites.includes(c.site.id) || r.seriesByRow.has(sx.id))
-      if (!forSite) continue
+      if (io.seriesId === null || !allowed.has(io.seriesId)) continue // no permission: nothing (spec §A.3)
       owner = ref(io.ownerKind === 'story' ? { kind: 'story', seriesId: io.seriesId!, partId: io.partId! } : { kind: 'collection', seriesId: io.seriesId! })
-      if (!owner) { checks.set(io.ioId, [{ code: 'PUB-070', text: `its ${io.ownerKind === 'story' ? 'Story' : 'Collection'} is not delivered to this site (not published, or nothing in it can go)`, held: true }]); continue }
+      if (!owner) { checks.set(io.ioId, [{ code: 'PUB-070', text: `its ${io.ownerKind === 'story' ? 'Story' : 'Collection'} page is not on this site and is not set to Publish there`, held: true, ...(io.ownerKind === 'story' && io.partId ? { storyToPublish: io.partId } : {}) }]); continue }
     }
     const rec: IORecord = { id: io.ioId, type: io.type, revision: io.revision, owner: owner!, placement: { slot: io.slot, order: io.order } }
     // Photos.
     const items: IORecordItem[] = []
     const missing: number[] = []
     for (const it of io.items) {
-      const P = r.photoByRow.get(it.photo)
-      if (!P) { missing.push(it.photo); continue }
-      const x: IORecordItem = { photoId: P.id }
+      let pidOf = r.photoByRow.get(it.photo)?.id
+      if (!pidOf) { const h = (pubOfPhoto.get(it.photo) as { public_id: string | null } | undefined)?.public_id; if (h && c.held?.photos.has(h)) pidOf = h }
+      if (!pidOf) { missing.push(it.photo); continue }
+      const x: IORecordItem = { photoId: pidOf }
       if (it.crop && d.tools.includes('crop')) x.crop = it.crop
       if (it.keep && d.tools.includes('keep')) x.keep = it.keep
       if (it.marks?.length && d.tools.includes('marks')) { const ms = it.marks.map((m) => markRecord(m, c.clean)).filter((m): m is IORecordMark => !!m); if (ms.length) x.marks = ms }
@@ -200,9 +225,26 @@ export function buildIORecords(lib: Library, c: Content, r: Pick<Records, 'photo
     }
     // Options.
     Object.assign(rec, optionFields(d, io.options))
+    // 0.14: the text box (IO Standard 0.3): where it is drawn, the site ignores textPosition.
+    if (io.textBox && wordsOnImage(io.type, io.options)) {
+      rec.textBox = textBoxRecord(io.type, io.textBox)
+      delete rec.textPosition
+      const [, , bw, bh] = io.textBox.box
+      if (bw < 0.15 || bh < 0.15) ch.push({ code: 'PUB-075', text: `its text box is small (${Math.round(bw * 100)}% × ${Math.round(bh * 100)}% of the crop); the site may not fit the words`, held: false })
+    }
+    // 0.14: words longer than their guide (PUB-072), unless the site may shorten the supporting line.
+    if (wordsOnImage(io.type, io.options)) {
+      for (const f of d.text.filter((x) => x.key === 'headline' || x.key === 'deck')) {
+        const v = (io.text[f.key] ?? '').trim()
+        const max = IO_LIMITS[f.key]
+        if (!max || v.length <= max) continue
+        if (f.key === 'deck' && io.textBox?.deck === 'shorten') continue
+        ch.push({ code: 'PUB-072', text: `the ${f.label.toLowerCase()} is ${v.length} characters, longer than its guide of ${max}${f.key === 'deck' ? ' (choose "Let the site shorten it" or shorten it)' : ''}`, held: false })
+      }
+    }
     // Paragraph anchor (Story pages only), from the delivered text.
     if (io.slot === 'body') {
-      const S = owner && owner.kind === 'story' ? r.series.find((s) => s.id === (owner as IORecordRef).collectionId)?.parts.find((p) => p.id === (owner as { storyId: string }).storyId) : undefined
+      const S = owner && owner.kind === 'story' ? known.find((s) => s.id === (owner as IORecordRef).collectionId)?.parts.find((p) => p.id === (owner as { storyId: string }).storyId) : undefined
       const want = io.anchor?.quote ?? ''
       const paras = paragraphs(S?.writeup ?? '').map(quoteOf)
       const cleaned = quoteOf(plainText(c.clean(want)))
@@ -211,7 +253,7 @@ export function buildIORecords(lib: Library, c: Content, r: Pick<Records, 'photo
       else if (!hit) ch.push({ code: 'PUB-073', text: io.anchor ? 'its paragraph is no longer in the write-up; the site puts it after the write-up' : 'no paragraph chosen; the site puts it after the write-up', held: false })
       rec.placement.anchor = { quote: hit ?? want, side: io.anchor?.side ?? 'after' }
     }
-    const fitted = fitIO(rec, photoSet, r.series)
+    const fitted = fitIO(rec, photoSet, known)
     if (!fitted) {
       ch.push({ code: 'PUB-071', text: d.source ? 'it has no photos that can go, and no Story or Collection to show' : `it needs ${d.minPhotos > 1 ? `at least ${d.minPhotos} photos` : 'a photo'} that can go`, held: true })
       checks.set(io.ioId, ch)

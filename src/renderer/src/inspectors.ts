@@ -4,7 +4,7 @@
 export type InspectorKey =
   | 'describe' | 'keywords' | 'locate' | 'collection' | 'shoot' | 'websites' | 'writers' | 'camera' | 'history' | 'preview'
   | 'keyword' | 'publishItem' | 'idRecord'
-  | 'story' | 'text' | 'editorial' | 'milestones' | 'imageObjects'
+  | 'story' | 'text' | 'editorial' | 'milestones' | 'imageObjects' | 'sites'
 
 export const INSPECTORS: { key: InspectorKey; label: string; works: string }[] = [
   { key: 'describe', label: 'Describe', works: 'photos' },
@@ -16,6 +16,7 @@ export const INSPECTORS: { key: InspectorKey; label: string; works: string }[] =
   { key: 'editorial', label: 'Editorial', works: 'the Story or Collection in focus: points, pins, requests (0.10)' },
   { key: 'milestones', label: 'Milestones', works: 'the Story or Collection in focus (0.10)' },
   { key: 'imageObjects', label: 'Image Objects', works: "the Story or Collection in focus: its Image Objects; or one photo's uses, or several photos to make one (0.12)" },
+  { key: 'sites', label: 'Sites', works: 'the Collection in focus, its Stories and Image Objects: where each is, site by site (0.14)' },
   { key: 'shoot', label: 'Shoot', works: 'photos' },
   { key: 'websites', label: 'Websites', works: 'photos' },
   { key: 'writers', label: 'Writers', works: 'photos' },
@@ -33,7 +34,7 @@ export type ModuleKey = 'library' | 'map' | 'series' | 'editorial' | 'publish' |
 export const MODULE_TABS: Record<ModuleKey, InspectorKey[]> = {
   library: ['describe', 'keywords', 'locate', 'collection'],
   map: ['locate', 'describe'],
-  series: ['collection', 'story', 'text', 'imageObjects', 'editorial', 'milestones', 'writers', 'describe', 'keywords', 'locate'],
+  series: ['collection', 'story', 'text', 'imageObjects', 'sites', 'editorial', 'milestones', 'writers', 'describe', 'keywords', 'locate'],
   editorial: ['writers', 'describe', 'collection', 'text'],
   publish: ['publishItem', 'websites'],
   hierarchies: ['keyword', 'describe'],

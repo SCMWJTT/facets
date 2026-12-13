@@ -201,7 +201,7 @@ function storyMenu(s: Series, p: SeriesPart): MenuItem[] {
     { label: 'Make a sub-Story from', icon: 'plus', disabled: p.depth >= PART_MAX_DEPTH, sub: () => makeStoryMenu(s, p.id) },
     { label: 'Select its photos', icon: 'check', onClick: () => st.select(partPhotos(s, p.id, true)) },
     { label: p.kind === 'feature' ? 'Make it an ordinary Story' : 'Make it a Feature Story', icon: 'book', onClick: () => void act('updateSeriesPart', s.id, p.id, { kind: p.kind === 'feature' ? 'part' : 'feature' }) },
-    { label: 'Websites', icon: 'globe', sub: () => [{ head: 'Only photos in a published Story publish' }, { label: p.published ? 'Do not publish this Story' : 'Publish this Story', icon: 'globe', onClick: () => void cmd.publishStory(s.id, [p.id], !p.published) }] },
+    { label: 'Sites…', icon: 'globe', sub: () => [...cmd.chooseSitesMenu('story', [p.id]), { sep: true }, { label: 'Publish on all allowed sites', icon: 'globe', disabled: !s.sites.length, onClick: () => void cmd.publishStory(s.id, [p.id], true) }] },
     { label: 'Editorial request…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'story', seriesId: s.id, partId: p.id }) },
     { label: 'Identify every photo…', icon: 'eye', onClick: () => st.openDialog('identifyStory', { seriesId: s.id, partId: p.id }) },
     ...(p.reviewChanges > 0 && s.parts.some((x) => x.parentId === p.id) ? [{ label: 'Ask a writer to review its narrative…', icon: 'quill', onClick: () => st.openDialog('editorialRequest', { type: 'scope', seriesId: s.id, partId: p.id }) }] : [])
@@ -228,6 +228,7 @@ function CollectionRow({ s, on, byId }: { s: Series; on: boolean; byId: Map<numb
   const ctx = useCtx()
   const set = useStore.getState().set
   const [drop, setDrop] = useState<{ id: number | 'series' | 'none'; where: 'in' | 'before' | 'after' } | null>(null)
+  const [pick, setPick] = useState<number[]>([]) // 0.14: Stories picked with Ctrl+click, for Sites… on many at once
   const openKey = `c${s.id}`
   const open = ui.seriesOpen[openKey] ?? on
   const ed = useEdStates(open ? s : undefined)
@@ -332,15 +333,18 @@ function CollectionRow({ s, on, byId }: { s: Series; on: boolean; byId: Map<numb
             const kOpen = ui.seriesOpen[`p${p.id}`] !== false
             const st = ed.stories[p.id]
             return (
-              <div key={p.id} className={'st-row' + (on && focus === p.id ? ' on' : '') + (drop?.id === p.id ? ' drop-' + drop.where : '')} style={{ paddingLeft: 4 + p.depth * 16 }}
+              <div key={p.id} className={'st-row' + (on && focus === p.id ? ' on' : '') + (pick.includes(p.id) ? ' picked' : '') + (drop?.id === p.id ? ' drop-' + drop.where : '')} style={{ paddingLeft: 4 + p.depth * 16 }}
                 draggable={rename !== p.id}
                 onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData(PART_DRAG, String(p.id)); e.dataTransfer.effectAllowed = 'move' }}
                 onDragOver={(e) => { e.preventDefault(); if (e.dataTransfer.types.includes(DRAG_TYPE)) showBadge(e); const w = zone(e); if (drop?.id !== p.id || drop.where !== w) setDrop({ id: p.id, where: w }) }}
                 onDragLeave={() => setDrop(null)}
                 onDrop={(e) => { const w = zone(e); setDrop(null); hideBadge(); if (!dropPart(e, p, w)) dropPhotos(e, p.id) }}
-                onClick={() => choose(p.id)}
+                onClick={(e) => { if (e.ctrlKey || e.metaKey) { setPick((x) => { const base = x.length ? x : typeof focus === 'number' && s.parts.some((y) => y.id === focus) ? [focus] : []; return base.includes(p.id) ? base.filter((y) => y !== p.id) : [...base, p.id] }); return } setPick([]); choose(p.id) }}
                 onDoubleClick={() => set({ partRename: p.id })}
-                onContextMenu={(e) => { choose(p.id); openMenu(e, storyMenu(s, p)) }}
+                onContextMenu={(e) => {
+                  if (pick.length > 1 && pick.includes(p.id)) { openMenu(e, [{ head: `${pick.length} Stories` }, { label: 'Sites…', icon: 'globe', sub: () => cmd.chooseSitesMenu('story', pick) }, { label: 'Clear the pick', icon: 'x', onClick: () => setPick([]) }]); return }
+                  choose(p.id); openMenu(e, storyMenu(s, p))
+                }}
                 title={`${partPath(s, p.id)} · ${p.count} photo${p.count === 1 ? '' : 's'}${st ? ` · ${ED_WORDS[st]}` : ''}. Drag to reorder or nest (Alt+Up/Down); drop photos to move them here (Ctrl = copy, Alt = ask).`}>
                 <span className="caret" style={{ visibility: hasKids ? 'visible' : 'hidden' }} onClick={(e) => { e.stopPropagation(); setUi({ seriesOpen: { ...ui.seriesOpen, [`p${p.id}`]: !kOpen } }) }}><Icon name={kOpen ? 'down' : 'right'} size={11} stroke={2} /></span>
                 {thumb(p.cover)}
@@ -633,7 +637,7 @@ function StoryMarks({ p }: { p: SeriesPart }) {
   return (
     <>
       <span className="st-facet" title={tip} style={{ color: t ? facetColor(t.key) : 'var(--muted)' }}>{t ? <Icon name={treeIcon(t.key, t.icon)} size={11} /> : <span className="st-nofacet">?</span>}</span>
-      {p.published && <span className="st-has" title="Published (with its Collection)"><Icon name="globe" size={10} /></span>}
+      {p.published && <span className="st-has" title="Set to Publish on at least one site (Story tab › Sites)"><Icon name="globe" size={10} /></span>}
       {p.stage !== 'growing' && <span className={'st-stage ' + p.stage} title={`Stage: ${STAGE_LABEL[p.stage]}${p.stage === 'seed' ? ' (an idea; never publishes)' : ''}`}>{STAGE_LABEL[p.stage][0]}</span>}
       {p.reviewChanges > 0 && <span className="st-review" title={`Needs review: ${p.reviewChanges} change${p.reviewChanges === 1 ? '' : 's'} below since its narrative was written`} />}
     </>

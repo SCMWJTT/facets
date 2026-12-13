@@ -306,12 +306,12 @@ export function deltaFor(lib: Library, out: Pick<ActionOutcome<unknown>, 'touche
     d.trees = readTrees(lib)
   }
   if (t.has('shoots') || t.has('id_registry')) d.shoots = readShoots(lib)
-  if ([...t].some((x) => x.startsWith('series'))) d.series = readSeries(lib)
+  if ([...t].some((x) => x.startsWith('series')) || t.has('object_sites')) d.series = readSeries(lib)
   if (t.has('sets') || t.has('set_members')) d.sets = readSets(lib)
   if (t.has('sites')) d.sites = readSites(lib)
   if (t.has('features') || t.has('photo_features')) d.features = readFeatures(lib)
   if (t.has('working_groups') || t.has('working_group_members')) d.groups = readGroups(lib)
-  if (t.has('image_objects') || t.has('series_parts') || t.has('series') || t.has('sites')) d.imageObjects = readImageObjects(lib)
+  if (t.has('image_objects') || t.has('series_parts') || t.has('series') || t.has('sites') || t.has('object_sites')) d.imageObjects = readImageObjects(lib)
   if (out.touchedPhotos.size) {
     const ids = [...out.touchedPhotos]
     d.photos = readPhotos(lib, ids)

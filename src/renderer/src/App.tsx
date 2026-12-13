@@ -118,6 +118,7 @@ export function App() {
   useEffect(() => {
     if (!library) return
     void call<{ shown: boolean } | null>('upgradeReport').then((r) => { if (r && !r.shown) useStore.getState().openDialog('upgrade09') }).catch(() => {})
+    void call<{ shown: boolean } | null>('upgradeReport14').then((r) => { if (r && !r.shown) setTimeout(() => useStore.getState().openDialog('upgrade14'), 400) }).catch(() => {})
   }, [library?.path]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

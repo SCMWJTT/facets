@@ -39,8 +39,15 @@ export function stripFormat10(db: import('better-sqlite3').Database): void {
 
 /** Undo the format-11 (0.12) additions, so the library looks like a 0.11 library. */
 export function stripFormat11(db: import('better-sqlite3').Database): void {
+  stripFormat12(db)
   db.exec('DROP INDEX IF EXISTS image_objects_owner')
   db.exec('DROP TABLE IF EXISTS image_objects')
+}
+
+/** Undo the format-12 (0.14) additions, so the library looks like a 0.13 library. */
+export function stripFormat12(db: import('better-sqlite3').Database): void {
+  db.exec('DROP INDEX IF EXISTS object_sites_site')
+  db.exec('DROP TABLE IF EXISTS object_sites')
 }
 
 export function stripFormat8(db: import('better-sqlite3').Database): void {

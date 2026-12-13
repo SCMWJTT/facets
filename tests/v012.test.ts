@@ -29,6 +29,7 @@ function setup(name: string, io = true) {
   const ids = addSamplePhotos(lib)
   const { sid, stories } = buildBirdsCollection(lib, ids)
   const site = act(lib, (tx) => W.createSite(tx, lib, 'IO test', { config: { url: 'https://iotest.cynmark.app', repo: 'SCMWJTT/iotest', imageStore: 'repository', imageObjects: io } as never }))
+  lib.saveSettings({ newObjectSites: 'allowed' }) // 0.14: new Image Objects start on the sites their Collection is allowed on
   lib.db.prepare("UPDATE series SET privacy = 'public' WHERE id = ?").run(sid)
   act(lib, (tx) => { W.tickSeries(tx, lib, site, [sid], true); S.setStoryPublished(tx, lib, sid, [...stories.values()], true) })
   const pub = new Publisher({ lib: () => lib, keys: { get: () => null }, fetch: (async () => { throw new Error('offline') }) as never, emit: () => {}, appVersion: '0.12.0', readGps: async () => false })
@@ -135,9 +136,9 @@ describe('Image Objects: the queue and the delivery', () => {
 
   it('held when its Story is not delivered (Blocked, PUB-070); a missing photo is left out with a warning (PUB-071)', () => {
     const { lib, sid, site, pub, markPublished, mot, motPhotos, stories } = setup('v012q2')
-    markPublished()
     const other = [...stories.entries()].find(([n]) => n !== 'Mot Mot')![1]
-    act(lib, (tx) => S.setStoryPublished(tx, lib, sid, [other], false))
+    act(lib, (tx) => S.setStoryPublished(tx, lib, sid, [other], false)) // 0.14: never sent, so its page is not on the site
+    markPublished()
     const a = act(lib, (tx) => IO.createIO(tx, lib, { type: 'gallery-grid', ownerKind: 'story', seriesId: sid, partId: other }))
     act(lib, (tx) => IO.setIOStatus(tx, lib, a.id, 'ready'))
     let q = ioOrders(pub.syncOrders(site).orders)
@@ -170,7 +171,7 @@ describe('Image Objects: the queue and the delivery', () => {
     void site
   })
 
-  it('a delivery saved to a folder carries manifest.imageObjects (standard 0.2 since 0.13) and io: record hashes', async () => {
+  it('a delivery saved to a folder carries manifest.imageObjects (standard 0.3 since 0.14) and io: record hashes', async () => {
     const { dir, lib, sid, site, pub, mot } = setup('v012d1')
     lib.db.prepare("UPDATE series_parts SET writeup = ? WHERE id = ?").run('The first paragraph about the bird and where it was seen in the forest.\n\nA second paragraph.', mot)
     const a = act(lib, (tx) => IO.createIO(tx, lib, { type: 'gallery-poster', ownerKind: 'site', siteId: site, slot: 'lead' }))
@@ -183,7 +184,7 @@ describe('Image Objects: the queue and the delivery', () => {
     const r = await pub.saveToFolder(site, out, 'test')
     const man = JSON.parse(fs.readFileSync(path.join(r.folder, 'manifest.json'), 'utf8'))
     expect(man.standard).toBe('1.6')
-    expect(man.imageObjects.standard).toBe('0.2')
+    expect(man.imageObjects.standard).toBe('0.3')
     expect(man.imageObjects.objects.length).toBe(2)
     const inset = man.imageObjects.objects.find((o: { type: string }) => o.type === 'inset-image')
     expect(inset.placement).toEqual({ slot: 'body', order: 0, anchor: { quote: quoteOf('The first paragraph about the bird and where it was seen in the forest.'), side: 'after' } })

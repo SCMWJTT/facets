@@ -1,16 +1,10 @@
 // 0.13 (IO Standard 0.2 §2.1): words on a photo, drawn the same way on the editor's canvas (as a guide over the crop)
 // and in the rough preview. The site decides the final look; this shows the overlay, the place, the tone and the button.
 import type { CSSProperties } from 'react'
-import { ioType, optVal, type Box, type IOOptions } from '@shared/io-types'
+import { IO_LIMITS, ioType, optVal, wordsOnImage, type Box, type IOOptions, type IOTextBox } from '@shared/io-types'
 
 /** Are the words on the photo for this type and these options? */
-export function wordsOn(type: string, o: IOOptions): boolean {
-  const d = ioType(type)
-  if (!d) return false
-  if (type === 'gallery-poster') return optVal(o, d.options.find((x) => x.key === 'layout')!) === 'overlay'
-  if (type === 'full-width') return optVal(o, d.options.find((x) => x.key === 'captionOn')!) === 'image'
-  return false
-}
+export const wordsOn = wordsOnImage
 
 const val = (type: string, o: IOOptions, key: string): string => {
   const def = ioType(type)?.options.find((x) => x.key === key)
@@ -55,29 +49,67 @@ const PLACE: Record<string, CSSProperties> = {
   center: { alignItems: 'center', justifyContent: 'center', textAlign: 'center' }
 }
 
+/** 0.14: words past their guide length are shown faded (the rest of the text stays readable). */
+function Guided({ text, field }: { text: string; field: string }) {
+  const max = IO_LIMITS[field]
+  if (!max || text.length <= max) return <>{text}</>
+  return <>{text.slice(0, max)}<span className="w-over" title={`${text.length} of ${max}: past the guide length`}>{text.slice(max)}</span></>
+}
+
+export type WordsView = 'show' | 'faint' | 'hide'
+
+/** 0.14: the Words view (Show · Faint · Hide), remembered on this computer. */
+export function readWordsView(): WordsView {
+  try { const v = localStorage.getItem('facets.io.wordsView'); return v === 'faint' || v === 'hide' ? v : 'show' } catch { return 'show' }
+}
+export function saveWordsView(v: WordsView): void {
+  try { localStorage.setItem('facets.io.wordsView', v) } catch { /* ignore */ }
+}
+
+const PANEL: Record<string, string> = { dark: '0, 0, 0', light: '255, 255, 255' }
+const SIZE: Record<string, string> = { s: 'sz-s', m: 'sz-m', l: 'sz-l' }
+
 /**
  * The shade and the words over a photo. `crop` places the layer on the crop when the parent shows the whole photo
  * (the canvas); with `inCrop` the parent already shows only the crop (the rough preview). `guide` = drawn faintly and
- * never catches the mouse.
+ * never catches the mouse. 0.14: with a text box the words sit in it (panel, alignment, size); `view` Faint = 40%.
  */
-export function WordsLayer({ type, options, text, crop, keep, inCrop, guide }: { type: string; options: IOOptions; text: Record<string, string>; crop?: Box; keep?: Box; inCrop?: boolean; guide?: boolean }) {
+export function WordsLayer({ type, options, text, crop, keep, inCrop, guide, textBox, view = 'show' }: { type: string; options: IOOptions; text: Record<string, string>; crop?: Box; keep?: Box; inCrop?: boolean; guide?: boolean; textBox?: IOTextBox | null; view?: WordsView }) {
+  if (view === 'hide') return null
   const look = lookOf(type, options, crop, keep)
   const at: CSSProperties = !inCrop && crop ? { left: `${crop[0] * 100}%`, top: `${crop[1] * 100}%`, width: `${crop[2] * 100}%`, height: `${crop[3] * 100}%` } : { inset: 0 }
   const poster = type === 'gallery-poster'
-  return (
-    <div className={'io-words tone-' + look.tone + (guide ? ' guide' : '')} style={{ ...at, background: look.shade }}>
-      <div className="io-words-in" style={PLACE[look.position] ?? PLACE['bottom-left']}>
-        <div className="io-words-box">
-          {poster ? (
-            <>
-              <div className="w-h">{text.headline || 'Headline'}</div>
-              {text.deck && <div className="w-d">{text.deck}</div>}
-              {look.button !== 'none' && <span className={'w-b ' + look.button}>{text.actionLabel || 'See the photographs'}</span>}
-            </>
-          ) : (
-            <div className="w-c">{text.caption || 'Caption'}</div>
-          )}
+  const words = (
+    <>
+      {poster ? (
+        <>
+          <div className="w-h">{text.headline ? <Guided text={text.headline} field="headline" /> : 'Headline'}</div>
+          {text.deck && <div className={'w-d' + (textBox?.deck === 'shorten' ? ' clamp' : '')}><Guided text={text.deck} field="deck" /></div>}
+          {look.button !== 'none' && <span className={'w-b ' + look.button}>{text.actionLabel || 'See the photographs'}</span>}
+        </>
+      ) : (
+        <div className="w-c">{text.caption ? <Guided text={text.caption} field="caption" /> : 'Caption'}</div>
+      )}
+    </>
+  )
+  const op: CSSProperties = view === 'faint' ? { opacity: 0.4 } : {}
+  if (textBox) {
+    const [x, y, w, h] = textBox.box
+    const p = textBox.panel
+    const panel = p.colour !== 'none' ? `rgba(${PANEL[p.colour]}, ${p.opacity})` : 'none'
+    return (
+      <div className={'io-words tone-' + look.tone + (guide ? ' guide' : '')} style={{ ...at, background: look.shade, ...op }}>
+        <div className={'io-tbox ' + (SIZE[textBox.size] ?? 'sz-m') + (p.corners === 'rounded' ? ' rounded' : '') + (textBox.deck === 'shorten' ? ' shorten' : '')}
+          style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%`, background: panel, textAlign: textBox.align, alignItems: textBox.align === 'center' ? 'center' : textBox.align === 'right' ? 'flex-end' : 'flex-start' }}>
+          {words}
         </div>
+      </div>
+    )
+  }
+  return (
+    <div className={'io-words tone-' + look.tone + (guide ? ' guide' : '')} style={{ ...at, background: look.shade, ...op }}>
+      <div className="io-words-in" style={PLACE[look.position] ?? PLACE['bottom-left']}>
+        <div className="io-words-box">{words}</div>
       </div>
     </div>
   )

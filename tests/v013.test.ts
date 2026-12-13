@@ -28,6 +28,7 @@ export function setup(name: string) {
   const ids = addSamplePhotos(lib)
   const { sid, stories } = buildBirdsCollection(lib, ids)
   const site = act(lib, (tx) => W.createSite(tx, lib, 'IO test', { config: { url: 'https://iotest.cynmark.app', repo: 'SCMWJTT/iotest', imageStore: 'repository', imageObjects: true } as never }))
+  lib.saveSettings({ newObjectSites: 'allowed' }) // 0.14: new Image Objects start on the sites their Collection is allowed on
   lib.db.prepare("UPDATE series SET privacy = 'public' WHERE id = ?").run(sid)
   act(lib, (tx) => { W.tickSeries(tx, lib, site, [sid], true); S.setStoryPublished(tx, lib, sid, [...stories.values()], true) })
   const pub = new Publisher({ lib: () => lib, keys: { get: () => null }, fetch: (async () => { throw new Error('offline') }) as never, emit: () => {}, appVersion: '0.13.0', readGps: async () => false })

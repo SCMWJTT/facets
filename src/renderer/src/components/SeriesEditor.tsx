@@ -1,7 +1,7 @@
 // The Series editor (requirements 11.4): separate from the photo Describe tab.
 // Used in the inspector's Series tab and in the Series module (with the Part editor, 0.7.0).
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
-import { SeriesWebsites } from './Websites'
+import { ObjectSites, SeriesWebsites } from './Websites'
 import type { OverlapWarning, PhotoRow, Series, SeriesPart } from '@shared/types'
 import { PART_MAX_DEPTH } from '@shared/types'
 import { act, call, thumbUrl } from '../api'
@@ -592,20 +592,23 @@ function StoryPublish({ s, part }: { s: Series; part: SeriesPart }) {
     call<{ stories: Record<number, string> }>('editorialState', s.id).then((r) => { if (live) setState(r.stories[part.id] ?? null) }).catch(() => {})
     return () => { live = false }
   }, [s, part])
-  const parentUnpublished = part.parentId !== null && !s.parts.find((p) => p.id === part.parentId)?.published
-  const colLive = s.sites.length > 0 || s.sitesLive.length > 0
+  const parent = part.parentId !== null ? s.parts.find((p) => p.id === part.parentId) : undefined
+  const allowed = s.sites
+  const onAll = allowed.length > 0 && allowed.every((id) => part.siteChoice[id] === 'publish')
+  const parentUnpublished = !!parent && Object.entries(part.siteChoice).some(([id, c]) => c === 'publish' && parent.siteChoice[Number(id)] !== 'publish')
   const words: Record<string, string> = { needs: 'needs text', requested: 'text requested', review: 'text to review', done: 'text done' }
   return (
     <div className="hsec">
       <div className="row" style={{ gap: 10, alignItems: 'center' }}>
-        <label className="check" title={colLive ? 'Only photos in a published Story are sent to the website' : 'Tick the Collection for a website first (Collection tab › Websites)'}>
-          <input type="checkbox" checked={part.published} disabled={!colLive && !part.published} onChange={(e) => void cmd.publishStory(s.id, [part.id], e.target.checked)} />Publish this Story
+        <label className="check" title={allowed.length ? 'Publish on every site the Collection is allowed on; untick to Hold where it was set to Publish' : 'Allow the Collection on a website first (Collection tab › Allowed on)'}>
+          <input type="checkbox" checked={onAll} disabled={!allowed.length && !part.published} onChange={(e) => void cmd.publishStory(s.id, [part.id], e.target.checked)} />Publish on all allowed sites
         </label>
         {state && <span className={'ed-state ' + state}>{words[state]}</span>}
         <span className="grow" />
       </div>
-      {!colLive && <div className="muted" style={{ fontSize: 12 }}>The Collection is not ticked for a website yet, so its Stories cannot publish.</div>}
-      {part.published && parentUnpublished && <div className="warnline"><Icon name="alert" size={12} /> The Story above this one is not published, so this one will not publish either.</div>}
+      {!allowed.length && <div className="muted" style={{ fontSize: 12 }}>The Collection is not allowed on a website yet, so its Stories cannot go to one.</div>}
+      {parentUnpublished && <div className="warnline"><Icon name="alert" size={12} /> The Story above this one is not set to Publish on every site this one is, so it will not go there either.</div>}
+      <ObjectSites kind="story" ids={[part.id]} seriesId={s.id} />
       {part.slugFrozen || part.kind === 'feature'
         ? <div className="muted mono" style={{ fontSize: 11, marginTop: 4 }}>web name: {part.slug}{part.slugFrozen ? ' (frozen: it has been on the site)' : ' (set in the Feature article below)'}</div>
         : <Commit label="Web name (follows the name until you change it or it is first published)" value={part.slug} mono onCommit={(v) => { if (v.trim() && v.trim() !== part.slug) void act('updateSeriesPart', s.id, part.id, { slug: v }) }} />}

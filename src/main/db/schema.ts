@@ -820,6 +820,20 @@ export const MIGRATIONS: string[] = [
     updated_at TEXT NOT NULL
   );
   CREATE INDEX image_objects_owner ON image_objects(owner_kind, series_id, part_id, site_id);
+  `,
+  // ---- 12 (0.14): each Story and Image Object chooses its own sites (docs/Facets_0.14_Spec.md §B). One row per object
+  //   and site where a choice was made; no row = not sent. series_sites.ticked now means "allowed on" (permission only).
+  `
+  CREATE TABLE object_sites (
+    id INTEGER PRIMARY KEY,
+    obj_kind TEXT NOT NULL,                      -- story | io
+    obj_id INTEGER NOT NULL,                     -- series_parts.id or image_objects.id
+    site_id INTEGER NOT NULL,
+    state TEXT NOT NULL,                         -- publish | hold | remove
+    updated_at TEXT NOT NULL,
+    UNIQUE (obj_kind, obj_id, site_id)
+  );
+  CREATE INDEX object_sites_site ON object_sites(site_id, obj_kind);
   `
 ]
 

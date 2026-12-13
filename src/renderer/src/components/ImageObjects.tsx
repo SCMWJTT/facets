@@ -3,12 +3,14 @@
 // area and marks, the words and options of the type, a rough preview, and Save / Mark Ready / Draft / Duplicate / Delete.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PhotoRow, Series, SeriesPart } from '@shared/types'
-import { IO_TYPES, MARK_COLOURS, MARK_HEX, SHAPE_NAMES, SLOT_NAMES, clampBox, fitLine, ioProblems, ioType, markAnchor, moveMark, optSet, optShown, optVal, paragraphs, plainText, quoteOf, type Box, type ImageObject, type IOData, type IOItem, type IOMark, type IOOption, type IOOwnerKind, type IORef, type IOSlot, type IOType, type MarkColour, type Pt } from '@shared/io-types'
-import { WordsLayer, wordsOn } from './IOStyle'
+import { IO_LIMITS, IO_TYPES, MARK_COLOURS, TEXTBOX_DEFAULTS, cropToPhoto, photoToCrop, type IOTextBox, MARK_HEX, SHAPE_NAMES, SLOT_NAMES, clampBox, fitLine, ioProblems, ioType, markAnchor, moveMark, optSet, optShown, optVal, paragraphs, plainText, quoteOf, type Box, type ImageObject, type IOData, type IOItem, type IOMark, type IOOption, type IOOwnerKind, type IORef, type IOSlot, type IOType, type MarkColour, type Pt } from '@shared/io-types'
+import { WordsLayer, readWordsView, saveWordsView, wordsOn, type WordsView } from './IOStyle'
 import { useStore, editedStory } from '../store'
 import { act, thumbUrl } from '../api'
 import { Icon } from './Icon'
-import { confirm, openMenu, openMenuAt, type MenuItem } from './ui'
+import { choose, confirm, openMenu, openMenuAt, type MenuItem } from './ui'
+import * as cmd from '../commands'
+import { ObjectSites, WhereIsIt } from './Websites'
 
 // ---------------------------------------------------------------- helpers
 
@@ -52,10 +54,30 @@ function pagePhotos(series: Series[], o: Pick<ImageObject, 'ownerKind' | 'series
 
 const statusWords = (o: ImageObject): { text: string; cls: string } => {
   if (o.waiting.length) return { text: 'Waiting to publish', cls: 'warn' }
+  if (o.status === 'kept') return { text: o.live.length ? 'Kept · site has an earlier version' : 'Kept with its Story', cls: '' }
   if (o.status === 'ready' && o.live.length) return { text: 'Ready · on site', cls: 'ok' }
   if (o.status === 'ready') return { text: 'Ready', cls: 'ok' }
   if (o.live.length) return { text: 'Draft · site has an earlier version', cls: '' }
   return { text: 'Draft', cls: '' }
+}
+
+/** 0.14: keep an Image Object with its Story (sent nowhere); a published one asks whether to remove it from its sites. */
+export async function keepIO(o: ImageObject): Promise<void> {
+  let how: 'remove' | 'hold' = 'hold'
+  if (o.live.length) {
+    const names = useStore.getState().sites.filter((x) => o.live.includes(x.id)).map((x) => x.name).join(', ')
+    const a = await choose('Keep it with its Story?', `It is on ${names}. Remove it from ${o.live.length === 1 ? 'that site' : 'those sites'} (Remove orders go into the queue), or leave the published version there (Hold)?`, 'Remove from the site', 'Leave it there')
+    if (!a) return
+    how = a === 'ok' ? 'remove' : 'hold'
+  }
+  void act('ioSetStatus', o.id, 'kept', how)
+}
+
+/** Which sites it is set to Publish on (short). */
+function sitesLine(o: ImageObject, sites: { id: number; name: string }[]): string {
+  const on = sites.filter((x) => o.siteChoice[x.id] === 'publish').map((x) => x.name)
+  const hold = sites.filter((x) => o.siteChoice[x.id] === 'hold').map((x) => x.name)
+  return [on.length ? `Publish: ${on.join(', ')}` : '', hold.length ? `Hold: ${hold.join(', ')}` : ''].filter(Boolean).join(' · ') || 'No sites chosen'
 }
 
 export function openIO(id: number): void {
@@ -132,7 +154,7 @@ export function ImageObjectsTab({ seriesId, photos }: { seriesId: number | null;
 }
 
 function Help() {
-  return <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>An Image Object says what photos <i>do</i> on this page: a lead image, an inset beside a paragraph, a card, a poster, a grid, a sequence, an annotated detail or a small map, each with its own crop and words. Draft is never sent; <b>Ready</b> goes with the next publish to sites that take Image Objects.</div>
+  return <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>An Image Object says what photos <i>do</i> on this page: a lead image, an inset beside a paragraph, a card, a poster, a grid, a sequence, an annotated detail or a small map, each with its own crop and words. Draft is never sent; <b>Ready</b> goes to the sites it is set to Publish on (its own <b>Sites</b>, in the editor); <b>Kept</b> stays with the Story and goes nowhere.</div>
 }
 
 function CreateFromSelection({ photos }: { photos: PhotoRow[] }) {
@@ -169,24 +191,32 @@ function CreateFromSelection({ photos }: { photos: PhotoRow[] }) {
 function IOList({ list, showOwner }: { list: ImageObject[]; showOwner?: boolean }) {
   const series = useStore((s) => s.series)
   const sites = useStore((s) => s.sites)
+  const [pick, setPick] = useState<number[]>([]) // 0.14: Ctrl+click several, then Sites…
   if (!list.length) return <div className="muted">No Image Objects on this page yet.</div>
-  const slots: IOSlot[] = ['lead', 'body', 'end']
+  const slots: (IOSlot | 'kept')[] = ['lead', 'body', 'end', 'kept']
   return (
     <div className="io-list">
       {slots.map((slot) => {
-        const xs = list.filter((o) => o.slot === slot).sort((a, b) => a.order - b.order || a.ioId.localeCompare(b.ioId))
+        const xs = list.filter((o) => (slot === 'kept' ? o.status === 'kept' : o.slot === slot && o.status !== 'kept')).sort((a, b) => a.order - b.order || a.ioId.localeCompare(b.ioId))
         if (!xs.length) return null
         return (
           <div key={slot}>
-            <div className="io-slot">{SLOT_NAMES[slot]}</div>
+            <div className="io-slot">{slot === 'kept' ? 'Kept (with the Story, sent nowhere)' : SLOT_NAMES[slot]}</div>
             {xs.map((o, i) => {
               const d = ioType(o.type)
               const st = statusWords(o)
               const probs = ioProblems(o)
               const move = (dir: -1 | 1): void => { const ids = xs.map((x) => x.id); const j = i + dir; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; void act('ioReorder', ids) }
-              const menu: MenuItem[] = [
+              const many = pick.length > 1 && pick.includes(o.id)
+              const menu: MenuItem[] = many ? [
+                { head: `${pick.length} Image Objects` },
+                { label: 'Sites…', icon: 'globe', sub: () => cmd.chooseSitesMenu('io', pick) },
+                { label: 'Clear the pick', icon: 'x', onClick: () => setPick([]) }
+              ] : [
                 { label: 'Edit…', icon: 'pencil', onClick: () => openIO(o.id) },
-                o.status === 'ready' ? { label: 'Back to Draft', onClick: () => void act('ioSetStatus', o.id, 'draft') } : { label: 'Mark Ready', onClick: () => void act('ioSetStatus', o.id, 'ready') },
+                o.status === 'ready' ? { label: 'Back to Draft', onClick: () => void act('ioSetStatus', o.id, 'draft') } : o.status === 'kept' ? { label: 'Back to Draft', onClick: () => void act('ioSetStatus', o.id, 'draft') } : { label: 'Mark Ready', onClick: () => void act('ioSetStatus', o.id, 'ready') },
+                ...(o.status !== 'kept' ? [{ label: 'Keep with the Story…', icon: 'lock', onClick: () => void keepIO(o) }] : []),
+                { label: 'Sites…', icon: 'globe', sub: () => cmd.chooseSitesMenu('io', [o.id]) },
                 { label: 'Duplicate', onClick: () => void act('ioDuplicate', o.id) },
                 { sep: true },
                 { label: 'Move up', icon: 'up', disabled: i === 0, onClick: () => move(-1) },
@@ -195,7 +225,9 @@ function IOList({ list, showOwner }: { list: ImageObject[]; showOwner?: boolean 
                 { label: 'Delete', icon: 'trash', onClick: () => void act('ioDelete', [o.id]) }
               ]
               return (
-                <div key={o.id} className="io-row" onDoubleClick={() => openIO(o.id)} onContextMenu={(e) => openMenu(e, menu)}>
+                <div key={o.id} className={'io-row' + (pick.includes(o.id) ? ' picked' : '')} onDoubleClick={() => openIO(o.id)} onContextMenu={(e) => openMenu(e, menu)}
+                  onClick={(e) => { if (e.ctrlKey || e.metaKey) setPick((x) => (x.includes(o.id) ? x.filter((y) => y !== o.id) : [...x, o.id])); else if (pick.length) setPick([]) }}
+                  title="Double-click to edit · Ctrl+click several, then right-click › Sites…">
                   <Thumb id={o.items[0]?.photo} />
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="io-name">{d?.name ?? o.type}{o.text.headline ? <span className="muted"> · {o.text.headline}</span> : null}</div>
@@ -203,6 +235,7 @@ function IOList({ list, showOwner }: { list: ImageObject[]; showOwner?: boolean 
                       <span className={'io-pill ' + st.cls}>{st.text}</span>
                       {probs.length > 0 && <span className="io-warn" title={probs.join('\n')}><Icon name="alert" size={11} /> {probs.length}</span>}
                       {showOwner && <span className="muted">{ownerName(series, sites, o)}</span>}
+                      {o.status !== 'kept' && <span className="muted" style={{ fontSize: 11 }}>{sitesLine(o, sites.filter((x) => !x.retired))}</span>}
                     </div>
                   </div>
                   <button className="iconbtn small" title="Edit" onClick={() => openIO(o.id)}><Icon name="pencil" size={13} /></button>
@@ -232,7 +265,7 @@ export function SiteIOList({ siteId }: { siteId: number }) {
 
 // ---------------------------------------------------------------- the editor
 
-type Tool = 'select' | 'crop' | 'keep' | 'point' | 'rect' | 'arrow' | 'circle' | 'line'
+type Tool = 'select' | 'crop' | 'keep' | 'text' | 'point' | 'rect' | 'arrow' | 'circle' | 'line'
 const MARK_TOOLS: [Tool, string, string][] = [
   ['point', 'Point', 'Click to place a numbered point'],
   ['rect', 'Rectangle', 'Drag to draw a numbered rectangle'],
@@ -240,7 +273,7 @@ const MARK_TOOLS: [Tool, string, string][] = [
   ['circle', 'Circle', 'Drag a box; the circle fills it'],
   ['line', 'Freehand', 'Draw while the mouse button is held']
 ]
-type Sel = { kind: 'crop' } | { kind: 'keep' } | { kind: 'mark'; i: number } | null
+type Sel = { kind: 'crop' } | { kind: 'keep' } | { kind: 'text' } | { kind: 'mark'; i: number } | null
 
 const ASPECTS: [string, number | null][] = [['Free', null], ['16:9', 16 / 9], ['3:2', 3 / 2], ['1:1', 1], ['4:5', 4 / 5]]
 
@@ -262,13 +295,14 @@ export function IOEditor() {
   const [aspect, setAspect] = useState<number | null>(null)
   const [zoom, setZoom] = useState(1)
   const [narrow, setNarrow] = useState(false)
+  const [view, setView] = useState<WordsView>(readWordsView()) // 0.14: Words view, remembered on this computer
 
   // Load (and reload after Undo, Redo or a save) when the stored IO changes and nothing is being edited.
   const stamp = io ? `${io.updated}|${io.status}|${io.slot}` : ''
   useEffect(() => {
     if (!io) return
     if (dirty) return
-    setData({ items: io.items, text: io.text, destination: io.destination ?? null, source: io.source ?? null, anchor: io.anchor ?? null, options: io.options })
+    setData({ items: io.items, text: io.text, destination: io.destination ?? null, source: io.source ?? null, anchor: io.anchor ?? null, options: io.options, textBox: io.textBox ?? null })
     setSlot(io.slot)
     setCur((c) => Math.min(c, Math.max(0, io.items.length - 1)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -284,7 +318,7 @@ export function IOEditor() {
       if (!io || !data || useStore.getState().dialog) return
       const t = e.target as HTMLElement
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
-      if (e.key === 'Escape') { if (sel) setSel(null); else void tryClose() }
+      if (e.key === 'Escape') { if (tool !== 'select') setTool('select'); else if (sel) setSel(null); else void tryClose() }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSel() }
       if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); void save() }
     }
@@ -316,7 +350,8 @@ export function IOEditor() {
     if (!item || !sel) return
     if (sel.kind === 'crop') setItem({ crop: undefined })
     else if (sel.kind === 'keep') setItem({ keep: undefined })
-    else setItem({ marks: (item.marks ?? []).filter((_, i) => i !== sel.i) })
+    else if (sel.kind === 'text') change({ textBox: null })
+    else { const i0 = sel.i; setItem({ marks: (item.marks ?? []).filter((_, i) => i !== i0) }) }
     setSel(null)
   }
 
@@ -379,6 +414,7 @@ export function IOEditor() {
                 <button className={tool === 'select' ? 'on' : ''} onClick={() => setTool('select')} title="Select and move">Select</button>
                 {d.tools.includes('crop') && <button className={tool === 'crop' ? 'on' : ''} onClick={() => setTool('crop')} title="Drag to draw the crop">Crop</button>}
                 {d.tools.includes('keep') && <button className={tool === 'keep' ? 'on' : ''} onClick={() => setTool('keep')} title="Drag to draw the area that must stay visible and free of words">Keep visible</button>}
+                {cur === 0 && wordsOn(io.type, data.options) && <button className={tool === 'text' ? 'on' : ''} onClick={() => setTool('text')} title="Drag to draw where the words go (then move and resize it with Select)">Text box</button>}
                 {d.tools.includes('marks') && MARK_TOOLS.map(([t, n, h]) => <button key={t} className={tool === t ? 'on' : ''} onClick={() => setTool(t)} title={h}>{n}</button>)}
               </div>
               {d.tools.includes('crop') && (
@@ -388,15 +424,21 @@ export function IOEditor() {
               )}
             </>
           )}
+          {cur === 0 && wordsOn(io.type, data.options) && (
+            <div className="seg" title="Words view: see the photo and boxes under the words (remembered on this computer)">
+              {(['show', 'faint', 'hide'] as const).map((v) => <button key={v} className={view === v ? 'on' : ''} onClick={() => { setView(v); saveWordsView(v) }}>{v === 'show' ? 'Words: Show' : v === 'faint' ? 'Faint' : 'Hide'}</button>)}
+            </div>
+          )}
           <select className="select" style={{ width: 80 }} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} title="Zoom">{[1, 1.5, 2, 3].map((z) => <option key={z} value={z}>{z * 100}%</option>)}</select>
         </div>
         {item && photo ? (
           <Canvas key={`${item.photo}`} photo={photo} item={item} tool={tool} aspect={d.aspect ? 1 : aspect} zoom={zoom} sel={sel} setSel={setSel} onItem={setItem} marksTool={d.tools.includes('marks')}
-            words={cur === 0 && wordsOn(io.type, data.options) ? { type: io.type, options: data.options, text: data.text } : null} />
+            words={cur === 0 && wordsOn(io.type, data.options) ? { type: io.type, options: data.options, text: data.text } : null}
+            textBox={cur === 0 && wordsOn(io.type, data.options) ? data.textBox ?? null : null} onTextBox={(textBox) => change({ textBox })} onDrawn={() => setTool('select')} view={view} />
         ) : (
           <div className="grow coming"><div className="muted">{d.tools.length ? 'Add a photo on the left to frame it here.' : 'This type has nothing to draw: choose the photos and words.'}</div></div>
         )}
-        {item && <BoxFields item={item} sel={sel} onItem={setItem} onClear={removeSel} />}
+        {item && <BoxFields item={item} sel={sel} onItem={setItem} onClear={removeSel} textBox={data.textBox} />}
       </div>
 
       {/* Right: words, options, preview, actions */}
@@ -409,13 +451,23 @@ export function IOEditor() {
           </div>
           <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
             <button className="btn small primary" disabled={!dirty} onClick={() => void save()}>Save</button>
-            {io.status === 'draft'
-              ? <button className="btn small" onClick={async () => { if (await save()) void act('ioSetStatus', id, 'ready') }} title="Publishable: it goes with the next publish to sites that take Image Objects">Mark Ready</button>
-              : <button className="btn small" onClick={async () => { if (await save()) void act('ioSetStatus', id, 'draft') }} title="Not sent; what the site has stays">Back to Draft</button>}
+            <div className="seg" title="Draft: not sent (what a site has stays) · Ready: goes to the sites it is set to Publish on · Kept: stays with its Story, sent nowhere">
+              <button className={io.status === 'draft' ? 'on' : ''} onClick={async () => { if (io.status !== 'draft' && await save()) void act('ioSetStatus', id, 'draft') }}>Draft</button>
+              <button className={io.status === 'ready' ? 'on' : ''} onClick={async () => { if (io.status !== 'ready' && await save()) void act('ioSetStatus', id, 'ready') }}>Ready</button>
+              <button className={io.status === 'kept' ? 'on' : ''} onClick={async () => { if (io.status !== 'kept' && await save()) void keepIO(io) }}>Kept</button>
+            </div>
             <button className="btn small ghost" onClick={async () => { if (await save()) { const r = await act('ioDuplicate', id); const x = r?.data as { id: number } | undefined; if (x) useStore.getState().set({ ioEdit: x.id }) } }}>Duplicate</button>
             <button className="btn small ghost danger" onClick={async () => { if (await confirm('Delete this Image Object?', 'Undo brings it back. If it is on a site, the next publish takes it off.', 'Delete', true)) { pending.current.dirty = false; setDirty(false); await act('ioDelete', [id]); close() } }}>Delete</button>
           </div>
           {problems.length > 0 && <div className="ed-note warn">{problems.map((p) => <div key={p}><Icon name="alert" size={11} /> {p}</div>)}</div>}
+
+          {io.status === 'kept'
+            ? <div className="ed-note">Kept with its Story: it is sent nowhere. Choose Draft or Ready to use it again.</div>
+            : <ObjectSites kind="io" ids={[io.id]} seriesId={io.seriesId} homeSite={io.ownerKind === 'site' ? io.siteId : null} />}
+          <details className="hsec">
+            <summary className="hname" style={{ cursor: 'pointer' }}>Where is it</summary>
+            <WhereIsIt target={{ kind: 'io', id: io.id }} />
+          </details>
 
           <div className="hsec">
             <div className="hname">Place on the page</div>
@@ -430,7 +482,7 @@ export function IOEditor() {
               <div className="hname">Words for this use <span className="meta">plain text</span></div>
               {d.text.map((f) => (
                 <label key={f.key} className="col" style={{ gap: 3 }}>
-                  <span className="label">{f.label}{f.required ? ' *' : ''}{f.hint ? <span className="muted"> · {f.hint}</span> : null}</span>
+                  <span className="label">{f.label}{f.required ? ' *' : ''}{f.hint ? <span className="muted"> · {f.hint}</span> : null}{IO_LIMITS[f.key] ? <LenTag n={(data.text[f.key] ?? '').length} max={IO_LIMITS[f.key]} /> : null}</span>
                   {f.long
                     ? <textarea className="field" rows={3} value={data.text[f.key] ?? ''} onChange={(e) => change({ text: { ...data.text, [f.key]: e.target.value } })} />
                     : <input className="field" value={data.text[f.key] ?? ''} onChange={(e) => change({ text: { ...data.text, [f.key]: e.target.value } })} />}
@@ -470,7 +522,12 @@ export function IOEditor() {
             <div className="hsec">
               <div className="row"><div className="hname grow">Style <span className="meta">words on the photo</span></div>
                 {d.options.some((o) => o.style && optHas(data.options, o)) && <button className="linkbtn" onClick={() => change({ options: d.options.filter((o) => o.style).reduce((acc, o) => optSet(acc, o.key, undefined), data.options) })}>Back to defaults</button>}</div>
-              {d.options.filter((o) => o.style && optShown(data.options, o, d.options)).map((o) => <OptionControl key={o.key} def={o} options={data.options} onChange={(options) => change({ options })} />)}
+              {d.options.filter((o) => o.style && optShown(data.options, o, d.options)).map((o) => (o.key === 'textPosition' && data.textBox && wordsOn(io.type, data.options)
+                ? <div key={o.key} className="col" style={{ gap: 2, opacity: 0.55 }}><span className="label">{o.label}</span><span className="muted" style={{ fontSize: 11.5 }}>The text box decides</span></div>
+                : <OptionControl key={o.key} def={o} options={data.options} onChange={(options) => change({ options })} />))}
+              {wordsOn(io.type, data.options) && (data.textBox
+                ? <TextBoxStyle t={data.textBox} poster={io.type === 'gallery-poster'} onChange={(textBox) => change({ textBox })} />
+                : <div className="muted" style={{ fontSize: 11.5 }}>Draw a <b>Text box</b> on the photo (tool above) to place the words yourself, with a panel behind them.</div>)}
               {!d.options.some((o) => o.style && o.when && optShown(data.options, o, d.options)) && <div className="muted" style={{ fontSize: 11.5 }}>{io.type === 'full-width' ? 'Put the caption on the photo to choose its shade, place and colour.' : 'Set Words to overlay to choose the shade, place and colour of the words.'}</div>}
             </div>
           )}
@@ -488,9 +545,43 @@ export function IOEditor() {
 
 // ---------------------------------------------------------------- canvas
 
-function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksTool, words }: {
+/** 0.14: "212 of 160" beside a word box with a guide length. */
+function LenTag({ n, max }: { n: number; max: number }) {
+  if (!n) return null
+  return <span className={'io-len' + (n > max ? ' over' : '')} title={n > max ? 'Longer than the guide: allowed, but flagged when published' : 'Guide length'}>{n} of {max}</span>
+}
+
+/** 0.14 (IO Standard 0.3 §2): the text box's panel, alignment, sizes and supporting line fit. */
+function TextBoxStyle({ t, poster, onChange }: { t: IOTextBox; poster: boolean; onChange: (t: IOTextBox | null) => void }) {
+  const set = (p: Partial<IOTextBox>): void => onChange({ ...t, ...p })
+  const panel = (p: Partial<IOTextBox['panel']>): void => onChange({ ...t, panel: { ...t.panel, ...p } })
+  const seg = <T extends string>(label: string, v: T, opts: [T, string][], on: (x: T) => void) => (
+    <div className="col" style={{ gap: 3 }}><span className="label">{label}</span>
+      <div className="seg">{opts.map(([k, n]) => <button key={k} className={v === k ? 'on' : ''} onClick={() => on(k)}>{n}</button>)}</div></div>
+  )
+  return (
+    <div className="col" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 8 }}>
+      <div className="hname">Text box <span className="meta">IO Standard 0.3</span></div>
+      {seg('Panel behind the words', t.panel.colour, [['none', 'None'], ['dark', 'Dark'], ['light', 'Light']], (colour) => panel({ colour }))}
+      {t.panel.colour !== 'none' && (
+        <>
+          <label className="col" style={{ gap: 3 }}><span className="label">See-through: {Math.round((1 - t.panel.opacity) * 100)}% <span className="muted">(panel {Math.round(t.panel.opacity * 100)}% solid)</span></span>
+            <input type="range" min={0} max={100} step={5} value={Math.round(t.panel.opacity * 100)} onChange={(e) => panel({ opacity: Number(e.target.value) / 100 })} /></label>
+          {seg('Corners', t.panel.corners, [['square', 'Square'], ['rounded', 'Rounded']], (corners) => panel({ corners }))}
+        </>
+      )}
+      {seg('Align', t.align, [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], (align) => set({ align }))}
+      {seg(poster ? 'Headline size' : 'Caption size', t.size, [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']], (size) => set({ size }))}
+      {poster && seg('Supporting line', t.deck, [['full', 'Show all'], ['shorten', 'Let the site shorten it']], (deck) => set({ deck }))}
+      <button className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={() => onChange(null)}>Remove the text box</button>
+    </div>
+  )
+}
+
+function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksTool, words, textBox, onTextBox, onDrawn, view }: {
   photo: PhotoRow; item: IOItem; tool: Tool; aspect: number | null; zoom: number; sel: Sel; setSel: (s: Sel) => void; onItem: (p: Partial<IOItem>) => void; marksTool: boolean
   words: { type: string; options: IOData['options']; text: Record<string, string> } | null
+  textBox: IOTextBox | null; onTextBox: (t: IOTextBox) => void; onDrawn: () => void; view: WordsView
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [ratio, setRatio] = useState(photo.width && photo.height ? photo.width / photo.height : 1.5) // width / height of the upright photo
@@ -512,7 +603,7 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
   }, [ratio, zoom])
 
   const drag = useRef<null
-    | { kind: 'new'; what: 'crop' | 'keep' | 'rect' | 'circle' | 'arrow'; x0: number; y0: number }
+    | { kind: 'new'; what: 'crop' | 'keep' | 'text' | 'rect' | 'circle' | 'arrow'; x0: number; y0: number; moved: boolean; hit: Sel }
     | { kind: 'draw'; pts: Pt[] }
     | { kind: 'move'; target: Sel; dx: number; dy: number; box?: Box; at?: [number, number] }
     | { kind: 'shift'; i: number; x0: number; y0: number; m: IOMark }
@@ -540,17 +631,31 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
     const y = y1 >= y0 ? y0 : y0 - h
     return clampBox([x, y, w, h], 0.005)
   }
-  const boxOf = (t: Sel): Box | undefined => (t?.kind === 'crop' ? item.crop : t?.kind === 'keep' ? item.keep : t?.kind === 'mark' ? item.marks?.[t.i]?.box : undefined)
+  // 0.14: the text box is stored in fractions of the crop; on the canvas it is drawn in fractions of the photo.
+  const textPhoto = textBox ? cropToPhoto(textBox.box, item.crop) : undefined
+  const boxOf = (t: Sel): Box | undefined => (t?.kind === 'crop' ? item.crop : t?.kind === 'keep' ? item.keep : t?.kind === 'text' ? textPhoto : t?.kind === 'mark' ? item.marks?.[t.i]?.box : undefined)
+  const setText = (b: Box): void => onTextBox({ ...(textBox ?? { ...TEXTBOX_DEFAULTS, panel: { ...TEXTBOX_DEFAULTS.panel } }), box: photoToCrop(b, item.crop) })
+  // 0.14: a click with a box tool on an existing box selects it (a box is only made by a drag of at least 1%).
+  const hitAt = (x: number, y: number): Sel => {
+    const inside = (b?: Box): boolean => !!b && x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3]
+    if (inside(textPhoto)) return { kind: 'text' }
+    if (inside(item.keep)) return { kind: 'keep' }
+    const mi = (item.marks ?? []).findIndex((m) => (m.shape === 'rect' || m.shape === 'circle') && inside(m.box))
+    if (mi >= 0) return { kind: 'mark', i: mi }
+    if (inside(item.crop)) return { kind: 'crop' }
+    return null
+  }
   const setBox = (t: Sel, b: Box): void => {
     if (t?.kind === 'crop') onItem({ crop: b })
     else if (t?.kind === 'keep') onItem({ keep: b })
+    else if (t?.kind === 'text') setText(b)
     else if (t?.kind === 'mark') { const marks = (item.marks ?? []).slice(); marks[t.i] = { ...marks[t.i], box: b }; onItem({ marks }) }
   }
 
   const down = (e: React.MouseEvent): void => {
     if (e.button !== 0) return
     const [x, y] = pos(e)
-    if (tool === 'crop' || tool === 'keep' || tool === 'rect' || tool === 'circle' || tool === 'arrow') { drag.current = { kind: 'new', what: tool, x0: x, y0: y }; e.preventDefault() }
+    if (tool === 'crop' || tool === 'keep' || tool === 'text' || tool === 'rect' || tool === 'circle' || tool === 'arrow') { drag.current = { kind: 'new', what: tool, x0: x, y0: y, moved: false, hit: tool === 'arrow' ? null : hitAt(x, y) }; e.preventDefault() }
     else if (tool === 'line' && marksTool) { drag.current = { kind: 'draw', pts: [[x, y]] }; setDrawing([[x, y]]); e.preventDefault() }
     else if (tool === 'point' && marksTool) {
       const marks = [...(item.marks ?? []), { shape: 'point' as const, at: [x, y] as [number, number], label: '', note: '', ...(colourRef.current ? { colour: colourRef.current } : {}) }]
@@ -599,9 +704,12 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
         marks[g.i] = { ...marks[g.i], [g.end]: [x, y] as Pt }
         onItem({ marks })
       } else if (g.kind === 'new') {
+        if (!g.moved && Math.abs(x - g.x0) < 0.01 && Math.abs(y - g.y0) < 0.01) return // not a drag yet: nothing is replaced
+        g.moved = true
         const b = shaped(g.x0, g.y0, x, y, g.what === 'crop' ? aspect : null)
         if (g.what === 'crop') onItem({ crop: b })
         else if (g.what === 'keep') onItem({ keep: b })
+        else if (g.what === 'text') setText(b)
         else {
           const marks = (item.marks ?? []).slice()
           const last = marks[marks.length - 1]
@@ -635,7 +743,9 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
           setSel({ kind: 'mark', i: marks.length - 1 })
         }
       }
+      if (g?.kind === 'new' && !g.moved) { setSel(g.hit); return } // a click: select what is under it, replace nothing
       if (g?.kind === 'new') {
+        if (g.what !== 'arrow') onDrawn() // 0.14: after drawing a box the tool goes back to Select
         if (g.what === 'rect' || g.what === 'circle' || g.what === 'arrow') {
           let marks = (item.marks ?? []).map((m) => { const { _new, ...rest } = m as IOMark & { _new?: boolean }; void _new; return rest })
           // A click without a drag makes no arrow.
@@ -662,16 +772,19 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
     <div className="io-canvas" ref={wrap}>
       <div className="io-stage" style={{ width: fit.w, height: fit.h }}>
         {url ? <img src={url} alt="" draggable={false} onLoad={(e) => { const im = e.currentTarget; if (im.naturalWidth && im.naturalHeight) setRatio(im.naturalWidth / im.naturalHeight) }} /> : <div className="ph" />}
+        {/* 0.14: the words and shade go under the boxes, so the crop and keep-visible boxes are always on top. */}
+        {words && <WordsLayer type={words.type} options={words.options} text={words.text} crop={c} keep={item.keep} guide textBox={textBox} view={view} />}
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" style={{ cursor }} onMouseDown={down}>
           {c && <path className="io-mask" fillRule="evenodd" d={`M0 0H1V1H0Z M${c[0]} ${c[1]}h${c[2]}v${c[3]}h${-c[2]}Z`} />}
           {c && <rect className={'io-crop' + (sel?.kind === 'crop' ? ' on' : '')} x={c[0]} y={c[1]} width={c[2]} height={c[3]} onMouseDown={(e) => startMove(e, { kind: 'crop' })} />}
           {item.keep && <rect className={'io-keep' + (sel?.kind === 'keep' ? ' on' : '')} x={item.keep[0]} y={item.keep[1]} width={item.keep[2]} height={item.keep[3]} onMouseDown={(e) => startMove(e, { kind: 'keep' })} />}
+          {textPhoto && <rect className={'io-text' + (sel?.kind === 'text' ? ' on' : '')} x={textPhoto[0]} y={textPhoto[1]} width={textPhoto[2]} height={textPhoto[3]} onMouseDown={(e) => startMove(e, { kind: 'text' })} />}
           {(item.marks ?? []).map((m, i) => <MarkShapeSvg key={i} m={m} sx={ratio} sy={1} on={sel?.kind === 'mark' && sel.i === i} onDown={(e) => startMove(e, { kind: 'mark', i })} />)}
           {drawing && drawing.length > 1 && <polyline className="io-mark-line" points={drawing.map((p) => p.join(',')).join(' ')} style={{ stroke: MARK_HEX[colourRef.current ?? 'accent'] }} />}
         </svg>
-        {words && <WordsLayer type={words.type} options={words.options} text={words.text} crop={c} keep={item.keep} guide />}
         {c && handles({ kind: 'crop' }, c)}
         {item.keep && handles({ kind: 'keep' }, item.keep)}
+        {textPhoto && handles({ kind: 'text' }, textPhoto)}
         {(item.marks ?? []).map((m, i) => ((m.shape === 'rect' || m.shape === 'circle') && m.box ? <span key={i}>{handles({ kind: 'mark', i }, m.box)}</span> : null))}
         {(item.marks ?? []).map((m, i) => (m.shape === 'arrow' && tool === 'select' && sel?.kind === 'mark' && sel.i === i ? (
           <span key={'e' + i}>{(['from', 'to'] as const).map((k) => <div key={k} className="io-handle round" style={{ left: `${m[k]![0] * 100}%`, top: `${m[k]![1] * 100}%` }} onMouseDown={(e) => startEnd(e, i, k)} title={k === 'from' ? 'Tail' : 'Head'} />)}</span>
@@ -686,6 +799,7 @@ function Canvas({ photo, item, tool, aspect, zoom, sel, setSel, onItem, marksToo
           )
         })}
         {item.keep && <div className="io-tag keep" style={{ left: `${item.keep[0] * 100}%`, top: `${item.keep[1] * 100}%` }}>keep visible</div>}
+        {textPhoto && <div className="io-tag text" style={{ left: `${textPhoto[0] * 100}%`, top: `${textPhoto[1] * 100}%` }}>words</div>}
         {c && <div className="io-tag" style={{ left: `${c[0] * 100}%`, top: `${(c[1] + c[3]) * 100}%` }}>crop</div>}
       </div>
     </div>
@@ -794,7 +908,15 @@ function PvMarks({ item, ratio }: { item: IOItem; ratio: number }) {
   )
 }
 
-function BoxFields({ item, sel, onItem, onClear }: { item: IOItem; sel: Sel; onItem: (p: Partial<IOItem>) => void; onClear: () => void }) {
+function BoxFields({ item, sel, onItem, onClear, textBox }: { item: IOItem; sel: Sel; onItem: (p: Partial<IOItem>) => void; onClear: () => void; textBox?: IOTextBox | null }) {
+  if (sel?.kind === 'text' && textBox) return (
+    <div className="io-boxfields row">
+      <b>Text box</b>
+      <span className="muted">where the words go: {Math.round(textBox.box[2] * 100)}% × {Math.round(textBox.box[3] * 100)}% of the crop. It moves with the crop. Drag it to move, its corners to resize.</span>
+      <span className="grow" />
+      <button className="btn small ghost" onClick={onClear}>Remove the text box</button>
+    </div>
+  )
   const m = sel?.kind === 'mark' ? item.marks?.[sel.i] : undefined
   const b = sel?.kind === 'crop' ? item.crop : sel?.kind === 'keep' ? item.keep : m?.box
   const at = m?.shape === 'point' ? m.at : undefined
@@ -807,7 +929,7 @@ function BoxFields({ item, sel, onItem, onClear }: { item: IOItem; sel: Sel; onI
     </div>
   )
   if (!sel || (!b && !at)) return <div className="io-boxfields muted">{item.crop || item.keep || item.marks?.length ? 'Click a box or mark (Select) to move it, drag its corners to resize, or type exact values.' : 'Choose a tool above and draw on the photo.'}</div>
-  const name = sel.kind === 'crop' ? 'Crop' : sel.kind === 'keep' ? 'Keep visible' : `Mark ${sel.i + 1}`
+  const name = sel.kind === 'crop' ? 'Crop' : sel.kind === 'keep' ? 'Keep visible' : `Mark ${(sel as { i: number }).i + 1}`
   const num = (v: number, on: (n: number) => void, label: string) => (
     <label className="row" style={{ gap: 4 }}><span className="muted">{label}</span><input className="field mono" style={{ width: 66 }} type="number" step={0.01} min={0} max={1} value={Math.round(v * 1000) / 1000} onChange={(e) => on(Number(e.target.value))} /></label>
   )
@@ -815,7 +937,7 @@ function BoxFields({ item, sel, onItem, onClear }: { item: IOItem; sel: Sel; onI
     const nb = clampBox(b!.map((x, j) => (j === i ? v : x)) as Box, 0.005)
     if (sel.kind === 'crop') onItem({ crop: nb })
     else if (sel.kind === 'keep') onItem({ keep: nb })
-    else { const marks = (item.marks ?? []).slice(); marks[sel.i] = { ...marks[sel.i], box: nb }; onItem({ marks }) }
+    else { const i0 = (sel as { i: number }).i; const marks = (item.marks ?? []).slice(); marks[i0] = { ...marks[i0], box: nb }; onItem({ marks }) }
   }
   const setP = (i: number, v: number): void => { const marks = (item.marks ?? []).slice(); const p = [...marks[(sel as { i: number }).i].at!] as [number, number]; p[i] = Math.max(0, Math.min(1, v)); marks[(sel as { i: number }).i] = { ...marks[(sel as { i: number }).i], at: p }; onItem({ marks }) }
   return (
@@ -937,7 +1059,7 @@ function Preview({ io, data, narrow, series, part, slot }: { io: ImageObject; da
     const s = series.find((x) => x.id === data.source?.seriesId)
     switch (io.type) {
       case 'full-width':
-        if (wordsOn(io.type, data.options)) return <div className="io-pv-fw" style={{ position: 'relative' }}><Cropped id={first?.photo} crop={first?.crop} /><WordsLayer type={io.type} options={data.options} text={t} crop={first?.crop} keep={first?.keep} inCrop /></div>
+        if (wordsOn(io.type, data.options)) return <div className="io-pv-fw" style={{ position: 'relative' }}><Cropped id={first?.photo} crop={first?.crop} /><WordsLayer type={io.type} options={data.options} text={t} crop={first?.crop} keep={first?.keep} inCrop textBox={data.textBox} /></div>
         return <div className={'io-pv-fw fade-' + String(data.options.fade ?? 'none')}><Cropped id={first?.photo} crop={first?.crop} />{t.caption && <div className="io-pv-cap">{t.caption}</div>}</div>
       case 'inset-image': {
         const ps = part ? paragraphs(part.writeup) : []
@@ -963,7 +1085,7 @@ function Preview({ io, data, narrow, series, part, slot }: { io: ImageObject; da
         let left = true
         if (k) { const cx = c ? (k[0] + k[2] / 2 - c[0]) / c[2] : k[0] + k[2] / 2; left = cx > 0.5 }
         void left
-        if (layout === 'overlay') return <div className="io-pv-poster"><Cropped id={first?.photo} crop={c} /><WordsLayer type={io.type} options={data.options} text={t} crop={c} keep={k} inCrop /></div>
+        if (layout === 'overlay') return <div className="io-pv-poster"><Cropped id={first?.photo} crop={c} /><WordsLayer type={io.type} options={data.options} text={t} crop={c} keep={k} inCrop textBox={data.textBox} /></div>
         if (layout === 'split') return <div className="io-pv-split" style={{ flexDirection: narrow ? 'column' : 'row' }}><div style={{ flex: 1 }}><Cropped id={first?.photo} crop={c} /></div><div style={{ flex: 1 }}>{words}</div></div>
         return <div><Cropped id={first?.photo} crop={c} />{words}</div>
       }

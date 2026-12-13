@@ -140,6 +140,7 @@ interface Ask {
   value?: string
   okLabel?: string
   danger?: boolean
+  alt?: string // 0.14: a second answer (choose): resolves 'alt'
   resolve: (v: string | boolean | null) => void
 }
 const useAsk = create<{ ask: Ask | null }>(() => ({ ask: null }))
@@ -152,6 +153,13 @@ export function prompt(title: string, value = '', text?: string, okLabel = 'OK')
 export function confirm(title: string, text?: string, okLabel = 'OK', danger = false): Promise<boolean> {
   return new Promise((resolve) =>
     useAsk.setState({ ask: { kind: 'confirm', title, text, okLabel, danger, resolve: (v) => resolve(!!v) } })
+  )
+}
+
+/** 0.14: two answers and Cancel: resolves 'ok', 'alt' or null. */
+export function choose(title: string, text: string, okLabel: string, altLabel: string): Promise<'ok' | 'alt' | null> {
+  return new Promise((resolve) =>
+    useAsk.setState({ ask: { kind: 'confirm', title, text, okLabel, alt: altLabel, resolve: (v) => resolve(v === 'alt' ? 'alt' : v ? 'ok' : null) } })
   )
 }
 
@@ -171,6 +179,7 @@ export function AskHost() {
       foot={
         <>
           <button className="btn ghost" onClick={() => done(null)}>Cancel</button>
+          {ask.alt && <button className="btn" onClick={() => done('alt')}>{ask.alt}</button>}
           <button
             className={'btn ' + (ask.danger ? 'danger' : 'primary')}
             onClick={() => done(ask.kind === 'prompt' ? v.trim() || null : true)}

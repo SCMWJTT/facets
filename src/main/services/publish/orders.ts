@@ -9,7 +9,7 @@
 import type { Library } from '../../db/library'
 import type { PhotoRow, Series, SeriesPart, Site } from '@shared/types'
 import { readSeriesFull } from '../series'
-import { recordHash, storyBranch, storyPath, type Content, type FeatureRecord, type NodeRecord, type PartRecord, type PhotoRecord, type Records, type SeriesRecord } from './build'
+import { forSite, recordHash, storyBranch, storyPath, type Content, type FeatureRecord, type NodeRecord, type PartRecord, type PhotoRecord, type Records, type SeriesRecord } from './build'
 import { emptyPlan, withKept, type Action, type Plan, type Published } from './merge'
 import { ruleOf, type Rules } from './rules'
 import { readImageObjects } from '../imageobjects'
@@ -33,6 +33,7 @@ export interface Check {
   level: 'block' | 'warn' | 'held' // held = one photo stays behind (or as it is on the site); the rest goes
   text: string
   target?: Target
+  fix?: { label: string; storyId: number; siteId: number } // 0.14: PUB-070 "Publish its Story on <site> too"
 }
 
 export interface Order {
@@ -221,8 +222,9 @@ function storyLabel(s: Series, p: SeriesPart): string {
 export function candidates(lib: Library, x: SyncInput): Candidate[] {
   const { site, content: c, fresh, pub, rules, keep } = x
   const out: Candidate[] = []
-  const all = readSeriesFull(lib)
+  const all = forSite(readSeriesFull(lib), site.id) // 0.14: p.published = its own choice for this site is Publish
   const byPub = new Map(all.map((s) => [s.publicId, s]))
+  const choice = (p: SeriesPart): string | undefined => (p.siteChoice ?? {})[site.id]
   const freshS = new Map(fresh.series.map((s) => [s.id, s]))
   const freshP = new Map(fresh.photos.map((p) => [p.id, p]))
   const freshF = new Map(fresh.features.map((f) => [f.slug, f]))
@@ -237,13 +239,28 @@ export function candidates(lib: Library, x: SyncInput): Candidate[] {
     const sid = s.publicId
     const F = freshS.get(sid)
     const P = pub.series.get(sid)
-    const ticked = s.sites.includes(site.id)
+    const ticked = s.sites.includes(site.id) // 0.14: "Allowed on" (permission only)
     if (!ticked && !P) continue
     const col = { kind: 'collection' as const, itemKey: `series:${sid}`, seriesId: s.id, partId: null, label: s.title, ...base }
     const affectsCol = [`Collection page: ${s.title}`, ...(F?.primary || P?.primary ? [`Album: ${nodeLabel.get((F ?? P)!.primary) ?? (F ?? P)!.primary}`] : [])]
     const colPhotos = (F ?? P)?.members.length ?? 0
-    if (P && (!ticked || (s as { deleted?: boolean }).deleted)) { out.push({ ...col, action: 'remove', source: 'collection', photos: P.members.length, changes: ['remove the Collection and all its Stories from the site'], affects: affectsCol, checks: [], fingerprint: 'remove' }); continue }
+    if (P && (s as { deleted?: boolean }).deleted) { out.push({ ...col, action: 'remove', source: 'collection', photos: P.members.length, changes: ['remove the Collection and all its Stories from the site'], affects: affectsCol, checks: [], fingerprint: 'remove' }); continue }
     if (P && s.privacy !== 'public') { out.push({ ...col, action: 'remove', source: 'collection', urgent: true, photos: P.members.length, changes: [`the Collection is ${s.privacy === 'internal' ? 'Internal' : 'Private'} now: remove it from the site`], affects: affectsCol, checks: [], fingerprint: 'remove' }); continue }
+    // 0.14: the Collection page leaves a site only when its last Story there is removed (each by its own choice).
+    if (P) {
+      const partOf = (id: string): SeriesPart | undefined => s.parts.find((p) => `p${p.no}` === id)
+      const goneAll = P.parts.length > 0 && P.parts.every((pp) => { const lp = partOf(pp.id); return !lp || choice(lp) === 'remove' }) && !s.parts.some((p) => choice(p) === 'publish' && ticked)
+      if (goneAll) { out.push({ ...col, action: 'remove', source: 'story sites', photos: P.members.length, changes: ['every Story of it on this site is set to Remove: take the Collection off the site'], affects: affectsCol, checks: [], fingerprint: 'remove' }); continue }
+      if (!ticked) {
+        // No permission any more: nothing is sent and nothing removed, except what the owner chose to remove (spec §A.3).
+        for (const pp of P.parts) {
+          const lp = partOf(pp.id)
+          if (!lp || choice(lp) !== 'remove') continue
+          out.push({ kind: lp.kind === 'feature' ? 'feature' : 'story', itemKey: `story:${sid}/${pp.id}`, seriesId: s.id, partId: lp.id, label: storyLabel(s, lp), ...base, action: 'remove', source: 'story sites', photos: pp.count ?? 0, changes: ['take the Story (and any Story under it) off the site'], affects: [`Story page: ${lp.name}`, `Collection page: ${s.title}`], checks: [], fingerprint: 'remove' })
+        }
+        continue
+      }
+    }
     const colChecks = (): Check[] => {
       const ch: Check[] = []
       for (const b of blockedS(s.id)) { const r0 = rule(rules, b.code ?? 'PUB-052', `${s.title}: ${b.reason}`, { kind: 'collection', seriesId: s.id }); if (r0) ch.push(r0) }
@@ -255,7 +272,9 @@ export function candidates(lib: Library, x: SyncInput): Candidate[] {
       return ch
     }
     if (!P) {
-      // Not on the site yet: one order publishes the Collection with every Story ticked in it.
+      // Not on the site yet: one order publishes the Collection with every Story set to Publish on this site. Allowing
+      // the Collection sends nothing by itself (0.14).
+      if (!s.parts.some((p) => p.published)) continue
       const ch = colChecks()
       for (const p of s.parts) {
         if (!p.published) continue
@@ -264,7 +283,7 @@ export function candidates(lib: Library, x: SyncInput): Candidate[] {
       }
       if (F) ch.push(...photoChecks(rules, c, s.parts.filter((p) => p.published).flatMap((p) => p.members), (id) => ({ kind: 'photo', photoId: id }), live))
       const n = F ? F.parts.length : 0
-      out.push({ ...col, action: 'publish', source: 'collection', photos: colPhotos, changes: [F ? `put the Collection on the site with ${n} Stor${n === 1 ? 'y' : 'ies'} and ${F.members.length} photo${F.members.length === 1 ? '' : 's'}` : 'put the Collection on the site'], affects: affectsCol, checks: ch, fingerprint: F ? recordHash(F) : 'held' })
+      out.push({ ...col, action: 'publish', source: 'story sites', photos: colPhotos, changes: [F ? `put the Collection on the site with ${n} Stor${n === 1 ? 'y' : 'ies'} and ${F.members.length} photo${F.members.length === 1 ? '' : 's'}` : 'put the Collection on the site'], affects: affectsCol, checks: ch, fingerprint: F ? recordHash(F) : 'held' })
       continue
     }
     if (F) {
@@ -291,10 +310,12 @@ export function candidates(lib: Library, x: SyncInput): Candidate[] {
         return ch
       }
       const nPhotos = fp?.count ?? pp?.count ?? 0
-      if (pp && !p.published) { out.push({ ...story, action: 'remove', source: 'story', photos: nPhotos, changes: ['take the Story (and any Story under it) off the site'], affects, checks: [], fingerprint: 'remove' }); continue }
+      // 0.14: its own choice for this site: Remove → a Remove order; Hold or none → nothing (the site keeps its version).
+      if (pp && choice(p) === 'remove') { out.push({ ...story, action: 'remove', source: 'story sites', photos: nPhotos, changes: ['take the Story (and any Story under it) off the site'], affects, checks: [], fingerprint: 'remove' }); continue }
+      if (pp && !p.published) continue
       if (!pp && p.published) {
         const ch = checks()
-        if (fp || ch.length) out.push({ ...story, action: 'publish', source: 'story', photos: nPhotos, changes: [fp ? `put the Story on the site with ${fp.count} photo${fp.count === 1 ? '' : 's'}` : 'put the Story on the site'], affects, checks: ch, fingerprint: fp ? recordHash(fp) : 'held' })
+        if (fp || ch.length) out.push({ ...story, action: 'publish', source: 'story sites', photos: nPhotos, changes: [fp ? `put the Story on the site with ${fp.count} photo${fp.count === 1 ? '' : 's'}` : 'put the Story on the site'], affects, checks: ch, fingerprint: fp ? recordHash(fp) : 'held' })
         continue
       }
       if (pp && fp) {
@@ -374,15 +395,20 @@ export function candidates(lib: Library, x: SyncInput): Candidate[] {
       const f = F.get(io.ioId)
       const P = pub.imageObjects.get(io.ioId)
       const own = fresh.ioChecks?.get(io.ioId) ?? []
-      if (!f && !own.some((x) => x.held)) continue // not Ready, or not this site's business
+      // 0.14: its own choice for this site: Remove → a Remove order (when the site has it).
+      if ((io.siteChoice ?? {})[site.id] === 'remove') {
+        if (P) out.push({ kind: 'io', action: 'remove', itemKey: `io:${io.ioId}`, seriesId: io.seriesId, partId: io.partId, photoId: null, nodeId: null, label: ioLabel(lib, io), source: 'image object sites', urgent: false, auto: false, photos: io.items.length, changes: ['take the Image Object off the site'], affects: [page(io)], checks: [], fingerprint: 'remove' })
+        continue
+      }
+      if (!f && !own.some((x) => x.held)) continue // not Ready, not set to Publish here, or no permission
       const checks: Check[] = []
       for (const x of own) {
         const r0 = rule(rules, x.code, `${ioLabel(lib, io)}: ${x.text}`, { kind: 'io', ioId: io.ioId })
-        if (x.held) checks.push({ code: x.code, level: 'block', text: `${ioLabel(lib, io)}: ${x.text}`, target: { kind: 'io', ioId: io.ioId } })
+        if (x.held) checks.push({ code: x.code, level: 'block', text: `${ioLabel(lib, io)}: ${x.text}`, target: { kind: 'io', ioId: io.ioId }, ...(x.storyToPublish ? { fix: { label: `Publish its Story on ${site.name} too`, storyId: x.storyToPublish, siteId: site.id } } : {}) })
         else if (r0) checks.push(r0)
       }
       if (f && P && recordHash(f) === recordHash(P)) continue
-      const base = { kind: 'io' as const, itemKey: `io:${io.ioId}`, seriesId: io.seriesId, partId: io.partId, photoId: null, nodeId: null, label: ioLabel(lib, io), source: 'image objects', urgent: false, auto: false, photos: io.items.length }
+      const base = { kind: 'io' as const, itemKey: `io:${io.ioId}`, seriesId: io.seriesId, partId: io.partId, photoId: null, nodeId: null, label: ioLabel(lib, io), source: 'image object sites', urgent: false, auto: false, photos: io.items.length }
       out.push({ ...base, action: P ? 'update' : 'publish', changes: [P ? `Image Object changed (revision ${io.revision})` : `new Image Object: ${SLOT_NAMES[io.slot].toLowerCase()}`], affects: [page(io)], checks, fingerprint: f ? recordHash(f) : `held:${recordHash(own)}` })
     }
     for (const [id] of pub.imageObjects) {

@@ -3,7 +3,8 @@
 // every change goes through Tx, so it is one undoable step like any other edit.
 import crypto from 'crypto'
 import type { Library, Tx } from '../db/library'
-import { clampBox, cleanMark, cleanOptions, ioType, type Box, type ImageObject, type IOData, type IOItem, type IOMark, type IOOwnerKind, type IORef, type IOSlot, type IOType } from '@shared/io-types'
+import { copyChoices, readChoices, setChoice, startSites } from './objectsites'
+import { clampBox, cleanMark, cleanOptions, cleanTextBox, ioType, type Box, type ImageObject, type IOData, type IOItem, type IOMark, type IOOwnerKind, type IORef, type IOSlot, type IOType } from '@shared/io-types'
 
 const nowIso = (): string => new Date().toISOString()
 
@@ -42,16 +43,19 @@ export function cleanData(d: Partial<IOData> | null | undefined, type?: string):
   const options = cleanOptions(d?.options, type)
   const a = d?.anchor
   const anchor = a && typeof a.quote === 'string' ? { quote: a.quote, para: typeof a.para === 'number' ? a.para : 0, side: a.side === 'before' ? ('before' as const) : ('after' as const) } : null
-  return { items, text, destination: ref(d?.destination), source: ref(d?.source), anchor, options }
+  const out: IOData = { items, text, destination: ref(d?.destination), source: ref(d?.source), anchor, options }
+  const tb = cleanTextBox(d?.textBox) // 0.14 (IO Standard 0.3)
+  if (tb) out.textBox = tb
+  return out
 }
 
-const toIO = (r: Row, live: Map<string, number[]>, waiting: Map<string, number[]>): ImageObject => {
+const toIO = (r: Row, live: Map<string, number[]>, waiting: Map<string, number[]>, choices: Map<string, Record<number, 'publish' | 'hold' | 'remove'>> = new Map()): ImageObject => {
   let data: IOData = EMPTY
   try { data = cleanData(JSON.parse(r.data), r.type) } catch { /* keep empty */ }
   return {
     id: r.id, ioId: r.io_id, type: r.type as IOType, ownerKind: r.owner_kind as IOOwnerKind, seriesId: r.series_id, partId: r.part_id, siteId: r.site_id,
-    slot: r.slot as IOSlot, order: r.ord, status: r.status === 'ready' ? 'ready' : 'draft', revision: r.revision, created: r.created_at, updated: r.updated_at,
-    live: live.get(r.io_id) ?? [], waiting: waiting.get(r.io_id) ?? [], ...data
+    slot: r.slot as IOSlot, order: r.ord, status: r.status === 'ready' ? 'ready' : r.status === 'kept' ? 'kept' : 'draft', revision: r.revision, created: r.created_at, updated: r.updated_at,
+    siteChoice: choices.get(`io:${r.id}`) ?? {}, live: live.get(r.io_id) ?? [], waiting: waiting.get(r.io_id) ?? [], ...data
   }
 }
 
@@ -73,7 +77,8 @@ export function readImageObjects(lib: Library): ImageObject[] {
     const id = r.k.slice(3)
     waiting.set(id, [...(waiting.get(id) ?? []), r.s])
   }
-  return rows.map((r) => toIO(r, live, waiting))
+  const choices = readChoices(lib)
+  return rows.map((r) => toIO(r, live, waiting, choices))
 }
 
 export function readImageObject(lib: Library, id: number): ImageObject | null {
@@ -155,6 +160,7 @@ export function createIO(tx: Tx, lib: Library, c: IOCreate): { id: number; ioId:
     series_id: c.ownerKind === 'site' ? null : c.seriesId ?? null, part_id: c.ownerKind === 'story' ? c.partId ?? null : null, site_id: c.ownerKind === 'site' ? c.siteId ?? null : null,
     slot, ord: max === null ? 0 : max + 1, status: 'draft', revision: 0, data: JSON.stringify(defaults(lib, c)), created_at: now, updated_at: now
   })
+  startSites(tx, lib, 'io', id) // 0.14: no sites, or (Settings › Sites) the sites its Collection is allowed on
   return { id, ioId }
 }
 
@@ -185,14 +191,24 @@ export function updateIO(tx: Tx, lib: Library, id: number, p: IOPatch): boolean 
   return changed
 }
 
-/** Ready = publishable (the revision goes up by one); Draft = never sent (the last published version stays on the site). */
-export function setIOStatus(tx: Tx, lib: Library, id: number, status: 'ready' | 'draft'): void {
+/**
+ * Ready = publishable (the revision goes up by one); Draft = never sent (the last published version stays on the site);
+ * 0.14: Kept = stays with its Story, sent nowhere. Turning a published one to Kept: `kept` says what happens on its
+ * sites: 'remove' (Remove orders) or 'hold' (the published version stays there).
+ */
+export function setIOStatus(tx: Tx, lib: Library, id: number, status: 'ready' | 'draft' | 'kept', kept: 'remove' | 'hold' = 'hold'): void {
   const r = lib.db.prepare('SELECT status, revision FROM image_objects WHERE id = ?').get(id) as { status: string; revision: number } | undefined
   if (!r) throw new Error('That Image Object no longer exists.')
   if (r.status === status) return
   tx.set('image_objects', id, 'status', status)
   if (status === 'ready') tx.set('image_objects', id, 'revision', r.revision + 1)
   tx.set('image_objects', id, 'updated_at', nowIso())
+  if (status === 'kept') {
+    // Its site choices: the ones holding it get Remove or Hold (as answered); the rest are cleared (sent nowhere).
+    const live = new Set((lib.db.prepare("SELECT p.site_id AS s FROM published_records p JOIN image_objects io ON io.io_id = p.public_id WHERE p.kind = 'io' AND io.id = ?").all(id) as { s: number }[]).map((x) => x.s))
+    const rows = lib.db.prepare("SELECT site_id AS s FROM object_sites WHERE obj_kind = 'io' AND obj_id = ?").all(id) as { s: number }[]
+    for (const s of new Set([...live, ...rows.map((x) => x.s)])) setChoice(tx, lib, 'io', [id], s, live.has(s) ? kept : null)
+  }
 }
 
 export function duplicateIO(tx: Tx, lib: Library, id: number): { id: number; ioId: string } {
@@ -201,12 +217,16 @@ export function duplicateIO(tx: Tx, lib: Library, id: number): { id: number; ioI
   const ioId = `IO-${crypto.randomUUID()}`
   const now = nowIso()
   const nid = tx.insert('image_objects', { io_id: ioId, type: r.type, owner_kind: r.owner_kind, series_id: r.series_id, part_id: r.part_id, site_id: r.site_id, slot: r.slot, ord: r.ord + 1, status: 'draft', revision: 0, data: r.data, created_at: now, updated_at: now })
+  copyChoices(tx, lib, 'io', id, nid)
   return { id: nid, ioId }
 }
 
-export function deleteIO(tx: Tx, ids: number[]): number {
+export function deleteIO(tx: Tx, ids: number[], lib?: Library): number {
   let n = 0
-  for (const id of ids) if (tx.delete('image_objects', id)) n++
+  for (const id of ids) {
+    if (lib) for (const r of lib.db.prepare("SELECT id FROM object_sites WHERE obj_kind = 'io' AND obj_id = ?").all(id) as { id: number }[]) tx.delete('object_sites', r.id)
+    if (tx.delete('image_objects', id)) n++
+  }
   return n
 }
 

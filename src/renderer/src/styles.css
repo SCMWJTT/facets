@@ -1691,3 +1691,54 @@ html.light .tile.sel .tile-in { background: var(--bg5); }
 .io-sw.on { outline: 2px solid var(--accent); outline-offset: 1px; }
 .io-right input[type=range] { width: 100%; }
 .io-cut-more { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 9px; }
+
+/* ---- 0.14: each Story and Image Object chooses its sites; "Allowed on"; Where is it ---- */
+.webtag.held { background: color-mix(in srgb, var(--amber, #c98a1b) 18%, transparent); color: var(--text2); }
+.objsites { display: flex; flex-direction: column; gap: 6px; }
+.objsite { display: grid; grid-template-columns: minmax(90px, 1fr) auto; grid-template-areas: "name seg" "state state" "note note"; gap: 3px 8px; align-items: center; padding: 5px 6px; border-radius: 7px; background: var(--bg2); }
+.objsite.grey { opacity: 0.55; }
+.objsite-name { grid-area: name; display: flex; align-items: center; gap: 5px; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.objsite .seg { grid-area: seg; }
+.objsite .seg button:disabled { opacity: 0.4; cursor: default; }
+.objsite-state { grid-area: state; font-size: 11.5px; color: var(--text3); }
+.objsite-state.on { color: var(--green, #3c9a5f); }
+.objsite-state.waiting, .objsite-state.removing { color: var(--blue); }
+.objsite-state.held { color: var(--amber, #c98a1b); }
+.objsite-note { grid-area: note; font-size: 11px; color: var(--text4); }
+.st-row.picked { background: color-mix(in srgb, var(--blue) 14%, transparent); }
+.where-line { display: grid; grid-template-columns: minmax(80px, 1fr) 62px minmax(120px, 2fr) auto; gap: 6px; align-items: center; font-size: 12px; padding: 2px 0; }
+.where-site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.where-choice { color: var(--text2); }
+.held-notice { border: 1px solid color-mix(in srgb, var(--amber, #c98a1b) 45%, transparent); background: color-mix(in srgb, var(--amber, #c98a1b) 9%, transparent); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 12.5px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* ---- 0.14: posters you can see and place (Words view, Text box, length guides) ---- */
+.io-words .w-over { opacity: .35; }
+.io-tbox { position: absolute; container-type: inline-size; display: flex; flex-direction: column; justify-content: center; gap: 2.4cqw; padding: 5cqw; box-sizing: border-box; overflow: visible; }
+.io-tbox.rounded { border-radius: 4cqw; }
+.io-tbox.shorten { overflow: hidden; }
+.io-tbox .w-h { font-weight: 700; line-height: 1.1; }
+.io-tbox.sz-s .w-h, .io-tbox.sz-s .w-c { font-size: clamp(7px, 8cqw, 34px); }
+.io-tbox.sz-m .w-h, .io-tbox.sz-m .w-c { font-size: clamp(8px, 10.5cqw, 44px); }
+.io-tbox.sz-l .w-h, .io-tbox.sz-l .w-c { font-size: clamp(9px, 13.5cqw, 56px); }
+.io-tbox .w-c { font-weight: 500; line-height: 1.25; }
+.io-tbox .w-d { font-size: clamp(6px, 5.2cqw, 20px); line-height: 1.3; }
+.io-tbox .w-d.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.io-tbox .w-b { align-self: inherit; font-size: clamp(6px, 4.4cqw, 15px); padding: 1.4cqw 4cqw; border-radius: 99px; white-space: nowrap; margin-top: 1cqw; }
+.io-stage > svg.io-boxes { pointer-events: none; }
+.io-stage > svg.io-boxes rect, .io-stage > svg.io-boxes path { pointer-events: auto; }
+.io-text { fill: rgba(255, 255, 255, .04); stroke: #ffd34d; stroke-width: 2px; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; cursor: move; }
+.io-text.on { stroke-width: 3px; }
+.io-tag.text { background: rgba(140, 110, 10, .9); transform: translateY(-100%); }
+.io-tag, .io-handle, .io-num { z-index: 3; }
+.io-len { font-size: 11px; color: var(--text4); margin-left: 6px; }
+.io-len.over { color: var(--amber, #c98a1b); font-weight: 600; }
+/* 0.14 D.2: the job status line shortens with "…" on a narrow window; the numbers always stay in view. */
+.pub-orders.jobs { table-layout: fixed; }
+.pub-orders.jobs th:nth-child(1) { width: 150px; }
+.pub-orders.jobs th:nth-child(2) { width: 112px; }
+.pub-orders.jobs th:nth-child(4) { width: 58px; }
+.pub-orders.jobs th:nth-child(5), .pub-orders.jobs th:nth-child(6) { width: 76px; white-space: normal; }
+.pub-orders.jobs td:nth-child(1), .pub-orders.jobs td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+.pub-orders.jobs td:nth-child(3) { overflow: hidden; }
+.pub-orders.jobs .pub-jline { width: auto; min-width: 0; }
+.where-line .objsite-state { grid-area: auto; }

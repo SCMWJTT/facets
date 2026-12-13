@@ -31,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultTimeZone: '-04:00',
   suggestDistanceM: 2000,
   editorialFolder: '',
+  newObjectSites: 'none',
   houseStyle: { language: 'en-GB', tone: 'Plain and knowledgeable, like a local writing for visitors', avoid: 'stunning, breathtaking, nestled, vibrant', lengths: '', example: '' },
   tiles: {
     street: {
@@ -124,6 +125,77 @@ export function migrateV8(db: Database.Database): void {
   const upS = db.prepare('UPDATE series SET stage = ? WHERE id = ?')
   for (const s of db.prepare('SELECT s.id, (SELECT COUNT(*) FROM series_members m WHERE m.series_id = s.id) AS n FROM series s').all() as { id: number; n: number }[])
     upS.run(s.n === 0 ? 'seed' : live.has(s.id) ? 'mature' : 'growing', s.id)
+}
+
+/** What the format 12 upgrade (0.14) set, kept in meta `v12_report`, shown once and under Publish › Warnings. */
+export interface V12Report {
+  at: string
+  stories: { site: string; story: string; state: 'publish' | 'hold' | 'remove' }[]
+  ios: { site: string; io: string; state: 'publish' | 'hold' }[]
+  cancelled: { site: string; label: string }[]
+}
+
+export const V12_CANCEL_NOTE = 'Not removed: from 0.14 a Collection tick is permission only. Choose Remove on the Story if you want it off this site.'
+
+/**
+ * Format 12 (0.14, spec §B.2): every Story and Image Object gets its own site choices from what was ticked and what is
+ * live. Stories: published + Collection ticked → publish; live where the Collection is no longer ticked → hold (the
+ * owner's Mot Mot on Fotografia); live, not published, Collection ticked → remove (the order the owner already had).
+ * Ready Image Objects → publish on sites that take them and allow their Collection (home-page ones: their own site);
+ * live ones elsewhere → hold. Waiting Remove orders that came from unticking a Collection are cancelled. [test]
+ */
+export function migrateV12(db: Database.Database): V12Report {
+  const rep: V12Report = { at: nowIso(), stories: [], ios: [], cancelled: [] }
+  const now = rep.at
+  const sites = db.prepare('SELECT id, name, config, retired FROM sites').all() as { id: number; name: string; config: string; retired: number }[]
+  const siteName = new Map(sites.map((x) => [x.id, x.name]))
+  const takesIO = new Set(sites.filter((x) => { try { return !!JSON.parse(x.config).imageObjects } catch { return false } }).map((x) => x.id))
+  const allowed = new Set((db.prepare('SELECT series_id AS s, site_id AS t FROM series_sites WHERE ticked = 1').all() as { s: number; t: number }[]).map((r) => `${r.s}:${r.t}`))
+  // What each site holds (the last records Facets published).
+  const liveStory = new Set<string>() // `${siteId}:${SER-…}/p3`
+  const liveSeries = new Set<string>()
+  for (const r of db.prepare("SELECT site_id AS t, public_id AS id, record FROM published_records WHERE kind = 'series'").all() as { t: number; id: string; record: string }[]) {
+    liveSeries.add(`${r.t}:${r.id}`)
+    try { for (const p of (JSON.parse(r.record) as { parts?: { id: string }[] }).parts ?? []) liveStory.add(`${r.t}:${r.id}/${p.id}`) } catch { /* unreadable record */ }
+  }
+  const liveIO = new Set((db.prepare("SELECT site_id AS t, public_id AS id FROM published_records WHERE kind = 'io'").all() as { t: number; id: string }[]).map((r) => `${r.t}:${r.id}`))
+  const ins = db.prepare('INSERT OR IGNORE INTO object_sites (obj_kind, obj_id, site_id, state, updated_at) VALUES (?,?,?,?,?)')
+  const parts = db.prepare('SELECT sp.id, sp.series_id, sp.part_no, sp.published, sp.label, s.public_id, s.title FROM series_parts sp JOIN series s ON s.id = sp.series_id WHERE sp.deleted = 0 AND COALESCE(s.deleted, 0) = 0').all() as { id: number; series_id: number; part_no: number; published: number; label: string; public_id: string; title: string }[]
+  for (const p of parts) {
+    for (const st of sites) {
+      const ok = allowed.has(`${p.series_id}:${st.id}`)
+      const live = liveStory.has(`${st.id}:${p.public_id}/p${p.part_no}`)
+      const state = ok && p.published ? 'publish' : live && !ok ? 'hold' : live && ok && !p.published ? 'remove' : null
+      if (!state) continue
+      ins.run('story', p.id, st.id, state, now)
+      rep.stories.push({ site: st.name, story: `${p.label} · ${p.title}`, state })
+    }
+  }
+  const ios = db.prepare('SELECT io.id, io.io_id, io.type, io.owner_kind, io.series_id, io.site_id, io.status FROM image_objects io').all() as { id: number; io_id: string; type: string; owner_kind: string; series_id: number | null; site_id: number | null; status: string }[]
+  for (const o of ios) {
+    for (const st of sites) {
+      const ok = o.owner_kind === 'site' ? o.site_id === st.id : o.series_id !== null && allowed.has(`${o.series_id}:${st.id}`)
+      const live = liveIO.has(`${st.id}:${o.io_id}`)
+      const state = o.status === 'ready' && ok && takesIO.has(st.id) ? 'publish' : live ? 'hold' : null
+      if (!state) continue
+      ins.run('io', o.id, st.id, state, now)
+      rep.ios.push({ site: st.name, io: `${o.type} ${o.io_id.slice(0, 11)}…`, state })
+    }
+  }
+  // Waiting Remove orders that came from unticking a Collection (not the owner's own Remove or Withdraw): cancelled.
+  const orders = db.prepare("SELECT o.id, o.site_id, o.label, o.series_id FROM publish_orders o LEFT JOIN series s ON s.id = o.series_id WHERE o.job_id IS NULL AND o.status NOT IN ('cancelled','sent') AND o.action = 'remove' AND o.source = 'collection' AND o.kind = 'collection' AND o.urgent = 0 AND s.id IS NOT NULL AND COALESCE(s.deleted, 0) = 0 AND s.privacy = 'public'").all() as { id: number; site_id: number; label: string }[]
+  const cancel = db.prepare("UPDATE publish_orders SET status = 'cancelled', result = ?, updated = ? WHERE id = ?")
+  for (const o of orders) { cancel.run(V12_CANCEL_NOTE, now, o.id); rep.cancelled.push({ site: siteName.get(o.site_id) ?? `site ${o.site_id}`, label: o.label }) }
+  void liveSeries
+  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('v12_report', ?)").run(JSON.stringify(rep))
+  return rep
+}
+
+/** The format 12 upgrade report, or null. */
+export function readV12Report(lib: { db: Database.Database }): V12Report | null {
+  const r = lib.db.prepare("SELECT value FROM meta WHERE key = 'v12_report'").get() as { value: string } | undefined
+  if (!r) return null
+  try { return JSON.parse(r.value) as V12Report } catch { return null }
 }
 
 export function migrateV7(db: Database.Database): V7Report {
@@ -497,6 +569,8 @@ export class Library {
       if (current > 0 && current < 7) migrateV7(this.db)
       // Format 8: the Living Story Tree (0.10.0): stages.
       if (current > 0 && current < 8) migrateV8(this.db)
+      // Format 12: each Story and Image Object chooses its own sites (0.14.0).
+      if (current > 0 && current < 12) migrateV12(this.db)
     })
     run()
     this.log(`Library format upgraded from ${current} to ${SCHEMA_VERSION}`)

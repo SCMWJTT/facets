@@ -595,13 +595,15 @@ export function publishBlock(p: PhotoRow): string | null {
 }
 
 /** Is the photo in a published Story of this Collection whose parent Stories are all published (0.9)? */
-export function inPublishedStory(s: Series, photoId: number): boolean {
+export function inPublishedStory(s: Series, photoId: number, siteId?: number): boolean {
   const i = s.members.indexOf(photoId)
   if (i < 0) return false
   const by = new Map(s.parts.map((x) => [x.id, x]))
+  // 0.14: on one site, a Story counts when its own choice for that site is Publish.
+  const on = (x: Series['parts'][number]): boolean => (siteId === undefined ? x.published : (x.siteChoice ?? {})[siteId] === 'publish')
   return (s.memberParts[i] ?? []).some((id) => {
     let x = by.get(id)
-    while (x) { if (!x.published) return false; x = x.parentId !== null ? by.get(x.parentId) : undefined }
+    while (x) { if (!on(x)) return false; x = x.parentId !== null ? by.get(x.parentId) : undefined }
     return true
   })
 }
@@ -613,7 +615,7 @@ export function siteState(p: PhotoRow, siteId: number, ctx: Pick<Ctx, 'series'>)
   const via: Series[] = []
   for (const id of p.series) {
     const x = ctx.series.get(id)
-    if (x && x.privacy === 'public' && x.sites.includes(siteId) && inPublishedStory(x, p.id)) via.push(x)
+    if (x && x.privacy === 'public' && x.sites.includes(siteId) && inPublishedStory(x, p.id, siteId)) via.push(x)
   }
   const chosen = via.length > 0
   const live = p.sites.includes(siteId)

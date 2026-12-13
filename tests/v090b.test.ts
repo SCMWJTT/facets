@@ -82,7 +82,7 @@ describe('selection buffer (Overhaul 2 §6.2)', () => {
 // A small context with one Facet, Location, a Shoot, a Collection with a published Story.
 const trees = [{ id: 1, key: 'subject', name: 'Subject' }, { id: 2, key: 'location', name: 'Location' }] as unknown as Tree[]
 const nodes = [{ id: 11, treeId: 1, label: 'Birds' }, { id: 21, treeId: 2, label: 'Trinidad' }] as unknown as TNode[]
-const part = { id: 5, parentId: null, name: 'Hummingbirds', published: true, members: [100], keyPhotos: [], cover: 100 } as unknown as SeriesPart
+const part = { id: 5, parentId: null, name: 'Hummingbirds', published: true, siteChoice: { 1: 'publish' }, members: [100], keyPhotos: [], cover: 100 } as unknown as SeriesPart
 const series = { id: 3, publicId: 'SER-000003', shortName: 'Birds', title: 'Birds', privacy: 'public', sites: [1], members: [100, 101], memberParts: [[5], []], parts: [part], featured: [100] } as unknown as Series
 const ctx: Ctx = {
   nodeById: new Map(nodes.map((n) => [n.id, n])), children: new Map(), trees, hByKey: new Map(trees.map((t) => [t.key, t])),
@@ -138,7 +138,7 @@ describe('thumbnail display (Overhaul 2 §2)', () => {
     const p100 = { ...full, privacy: 'public', fileOffline: false } as PhotoRow
     const ids = willPublishIds([series], new Map([[100, p100], [101, p101]]))
     expect([...ids]).toEqual([100]) // 101 is "Not in a Story"
-    const unpub = { ...series, parts: [{ ...part, published: false }] } as Series
+    const unpub = { ...series, parts: [{ ...part, published: false, siteChoice: { 1: 'hold' } }] } as Series
     expect(willPublishIds([unpub], new Map([[100, p100]])).size).toBe(0)
   })
 })

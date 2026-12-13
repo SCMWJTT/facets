@@ -11,7 +11,7 @@ import { readPhotos, readNodes, readTrees, readShoots } from '../catalog'
 import { readSeriesFull } from '../series'
 import { updateNotes } from '../story'
 import { checkPackage, readArticle, type Article } from '../articles'
-import { readV7Report } from '../../db/library'
+import { readV7Report, readV12Report } from '../../db/library'
 import { holdsPhoto, type Rules } from './rules'
 import { buildIORecords, takesIO, type IOCheck, type IORecord } from './io'
 
@@ -227,6 +227,16 @@ export interface Content {
   isPublicNode: (id: number) => boolean
   primaryOf: Map<number, number> // 0.10.3: Collection row id → the Primary Facet node used (its own, or its first Story's)
   clean: (t: string, tally?: CleanTally) => string // 0.10.3: camera names → Photo IDs, [VERIFY…] removed
+  held?: { series: SeriesRecord[]; photos: Set<string> } // 0.14: what the site holds (set by syncOrders): a page there counts for an Image Object
+}
+
+/**
+ * 0.14: the Collections as one site sees them: a Story counts as published only where its own choice for that site is
+ * Publish (object_sites); the Collection's tick (`sites`) is the permission. [test]
+ */
+export function forSite(all: Series[], siteId: number): Series[] {
+  for (const s of all) for (const p of s.parts) p.published = (p.siteChoice ?? {})[siteId] === 'publish'
+  return all
 }
 
 /** 0.10.3: what cleaning a text did (for the job log). */
@@ -337,7 +347,7 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
 
   const all = readPhotos(lib).filter((p) => p.publicId || p.siteTicks.includes(site.id) || p.series.length)
   const byId = new Map(all.map((p) => [p.id, p]))
-  const allSeries = readSeriesFull(lib)
+  const allSeries = forSite(readSeriesFull(lib), site.id)
   const chosenSeries = allSeries.filter((s) => s.sites.includes(site.id))
   const blocked: Blocked[] = []
   const blockedSeries: BlockedSeries[] = []
@@ -439,6 +449,11 @@ export function selectContent(lib: Library, site: Site, fileExists: (f: string) 
   if (rep) {
     for (const c of rep.coversChanged) notes.push({ kind: 'migration', text: `Upgrade to 0.9: the cover of ${c.title} was changed to a photo in one of its Stories`, photos: [] })
     for (const f of rep.features) if (f.listed.length) notes.push({ kind: 'migration', text: `Upgrade to 0.9: the Feature "${f.title}" uses ${f.listed.length} photo${f.listed.length > 1 ? 's' : ''} from other Collections (${f.listed.slice(0, 6).join(', ')}${f.listed.length > 6 ? '…' : ''}); add them to its Feature Story`, photos: [] })
+  }
+  const rep12 = readV12Report(lib)
+  if (rep12) {
+    for (const x of rep12.stories) if (x.site === site.name && x.state === 'hold') notes.push({ kind: 'migration', text: `Upgrade to 0.14: ${x.story} is Held on this site (its Collection is no longer allowed here); nothing new is sent and nothing is removed`, photos: [] })
+    for (const x of rep12.cancelled) if (x.site === site.name) notes.push({ kind: 'migration', text: `Upgrade to 0.14: ${x.label}: not removed (a Collection tick is now permission only; choose Remove on the Story if you want it off this site)`, photos: [] })
   }
   return { site, photos: eligible, series, members, stories: storiesOut, blocked, blockedSeries, notes, articles, trees, nodes, treeOf, included, locationTree, isPublicNode, primaryOf, clean: makeCleaner(lib) }
 }

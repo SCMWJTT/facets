@@ -64,6 +64,54 @@ export interface IOData {
   source?: IORef | null
   anchor?: IOAnchor | null
   options: IOOptions
+  textBox?: IOTextBox | null // 0.14 (IO Standard 0.3 §2): where the words go, drawn by the author
+}
+
+/** 0.14 (IO Standard 0.3 §2): the text box. `box` is in fractions of the CROP (it moves with the crop). */
+export interface IOTextBox {
+  box: Box
+  align: 'left' | 'center' | 'right'
+  size: 's' | 'm' | 'l'
+  deck: 'full' | 'shorten'
+  panel: { colour: 'none' | 'dark' | 'light'; opacity: number; corners: 'square' | 'rounded' }
+}
+
+export const TEXTBOX_DEFAULTS: Omit<IOTextBox, 'box'> = { align: 'left', size: 'm', deck: 'full', panel: { colour: 'none', opacity: 0.6, corners: 'square' } }
+
+/** A stored or incoming text box made safe (known values, box inside the crop), or null. */
+export function cleanTextBox(x: unknown): IOTextBox | null {
+  const t = x as Partial<IOTextBox> | null | undefined
+  if (!t || !Array.isArray(t.box) || t.box.length !== 4 || !t.box.every((v) => typeof v === 'number')) return null
+  const pick = <T extends string>(v: unknown, ok: readonly T[], d: T): T => (ok.includes(v as T) ? (v as T) : d)
+  const p = (t.panel ?? {}) as Partial<IOTextBox['panel']>
+  const op = typeof p.opacity === 'number' && isFinite(p.opacity) ? Math.max(0, Math.min(1, Math.round(p.opacity * 100) / 100)) : 0.6
+  return {
+    box: clampBox(t.box as Box, 0.01),
+    align: pick(t.align, ['left', 'center', 'right'] as const, 'left'),
+    size: pick(t.size, ['s', 'm', 'l'] as const, 'm'),
+    deck: pick(t.deck, ['full', 'shorten'] as const, 'full'),
+    panel: { colour: pick(p.colour, ['none', 'dark', 'light'] as const, 'none'), opacity: op, corners: pick(p.corners, ['square', 'rounded'] as const, 'square') }
+  }
+}
+
+/** Are the words on the photo (a poster with words over it, or a full-width image with the caption on it)? */
+export function wordsOnImage(type: string, o: IOOptions): boolean {
+  const d = ioType(type)
+  if (!d) return false
+  const v = (k: string): string | number | undefined => { const def = d.options.find((x) => x.key === k); return def ? optVal(o, def) : undefined }
+  if (type === 'gallery-poster') return v('layout') === 'overlay'
+  if (type === 'full-width') return v('captionOn') === 'image'
+  return false
+}
+
+/** A box (fractions of the crop) as fractions of the whole photo, and back. */
+export function cropToPhoto(b: Box, crop?: Box): Box {
+  const c = crop ?? [0, 0, 1, 1]
+  return [c[0] + b[0] * c[2], c[1] + b[1] * c[3], b[2] * c[2], b[3] * c[3]]
+}
+export function photoToCrop(b: Box, crop?: Box): Box {
+  const c = crop ?? [0, 0, 1, 1]
+  return clampBox([(b[0] - c[0]) / c[2], (b[1] - c[1]) / c[3], b[2] / c[2], b[3] / c[3]], 0.01)
 }
 
 export interface ImageObject extends IOData {
@@ -76,10 +124,11 @@ export interface ImageObject extends IOData {
   siteId: number | null
   slot: IOSlot
   order: number
-  status: 'draft' | 'ready'
+  status: 'draft' | 'ready' | 'kept' // 0.14: kept = stays with its Story, sent nowhere
   revision: number
   created: string
   updated: string
+  siteChoice: Record<number, 'publish' | 'hold' | 'remove'> // 0.14: its own choice per site
   live: number[] // site ids that hold it (as last published)
   waiting: number[] // site ids with an order for it in the queue
 }

@@ -5,6 +5,7 @@ import path from 'path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import sharp from 'sharp'
 import { ExifTool } from 'exiftool-vendored'
+import * as OS from '../src/main/services/objectsites'
 import { Library } from '../src/main/db/library'
 import * as C from '../src/main/services/catalog'
 import * as S from '../src/main/services/series'
@@ -597,6 +598,8 @@ describe('0.11: orders and jobs (spec §12)', () => {
     const pub = publisherFor(fx, world)
     const test = fx.lib.action('site2', (tx) => W.createSite(tx, fx.lib, 'Test folder', { config: { url: 'https://test.example', imageStore: 'repository' } as never })).value
     fx.lib.action('tick2', (tx) => W.tickSeries(tx, fx.lib, test, [fx.ser], true))
+    expect(pub.syncOrders(test).orders).toEqual([]) // 0.14: allowing a site sends nothing by itself
+    fx.lib.action('story2', (tx) => OS.setChoice(tx, fx.lib, 'story', [storyId(fx)], test, 'publish'))
     // Blocked for the test destination only (its rule PUB-042 is Block: the Story has no Primary Facet).
     const { setRule } = await import('../src/main/services/publish/rules')
     setRule(fx.lib, test, 'PUB-042', 'block')

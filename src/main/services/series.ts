@@ -2,7 +2,7 @@
 // A Series is independent of Shoots: it never stores a shoot link, and changing its members
 // never changes a Photo's Shoot or Photo ID. Series IDs are issued outside the undo log.
 import type { Library, Tx } from '../db/library'
-import { queueJob } from './publish/jobs'
+import { publishOnAllowed, readChoices, startSites } from './objectsites'
 import { PART_MAX_DEPTH, STAGES, type OverlapWarning, type Series, type SeriesPatch, type Stage, type StorySource } from '@shared/types'
 import { slugify } from '@shared/naming'
 import { SHORT_MAX, suggestShortName } from '@shared/shortname'
@@ -79,6 +79,7 @@ function partTree(rows: PartRow[]): { row: PartRow; depth: number }[] {
 export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
   const where = ids ? `WHERE retired = 0 AND deleted = 0 AND id IN (${ids.join(',') || '0'})` : 'WHERE retired = 0 AND deleted = 0'
   const rows = lib.db.prepare(`SELECT * FROM series ${where} ORDER BY public_id`).all() as Record<string, unknown>[]
+  const choices = readChoices(lib)
   const group = (sql: string): Map<number, number[]> => {
     const m = new Map<number, number[]>()
     for (const r of lib.db.prepare(sql).all() as { s: number; v: number }[]) {
@@ -165,6 +166,7 @@ export function readSeriesFull(lib: Library, ids?: number[]): Series[] {
         slug: row.slug ?? '',
         keyPhotos: (keyMembers.get(row.id) ?? []).filter((p) => photos.includes(p)),
         published: b(row.published),
+        siteChoice: choices.get(`story:${row.id}`) ?? {},
         slugFrozen: b(row.slug_frozen),
         secondary: storySecondary.get(row.id) ?? [],
         supporting: storySupporting.get(row.id) ?? [],
@@ -624,6 +626,7 @@ export function createPart(tx: Tx, lib: Library, sid: number, parentId: number |
   })
   sibs.forEach((p, i) => tx.set('series_parts', p, 'sort_order', i + 2))
   noteChangeBelow(tx, lib, sid, parentId)
+  startSites(tx, lib, 'story', id) // 0.14: no sites, or (Settings › Sites) the sites the Collection is allowed on
   tx.touchedTables.add('series')
   return id
 }
@@ -756,24 +759,12 @@ export function collectionPublished(lib: Library, sid: number): boolean {
 }
 
 /**
- * Publish a Story, or not. Needs its Collection published (ticked for a website) [test]. A Story being published gets
- * its first photo as cover when it has none (a published Story must have a cover, spec D1).
+ * "Publish on all allowed sites" (0.14; was "Publish this Story"): on = Publish on every site the Collection is
+ * allowed on; off = Hold wherever it was set to Publish. A Story set to Publish gets its first photo as cover. [test]
  */
 export function setStoryPublished(tx: Tx, lib: Library, sid: number, partIds: number[], on: boolean): number {
-  let n = 0
-  for (const partId of partIds) {
-    partRow(lib, sid, partId)
-    if (on && !collectionPublished(lib, sid)) throw new Error('Publish the Collection first: tick it for a website (Collection tab › Websites). A Story is shown on the site inside its Collection.')
-    if (tx.set('series_parts', partId, 'published', on ? 1 : 0)) { n++; queueJob(tx, lib, sid, partId, on) }
-    if (on) {
-      const cov = (lib.db.prepare('SELECT cover_photo_id AS c FROM series_parts WHERE id = ?').get(partId) as { c: number | null }).c
-      if (cov === null) {
-        const inside = [partId, ...descendants(lib, partId)]
-        const first = lib.db.prepare(`SELECT photo_id FROM series_part_members WHERE part_id IN (${inside.join(',')}) ORDER BY part_id = ${partId} DESC, sort_order, id LIMIT 1`).get() as { photo_id: number } | undefined
-        if (first) tx.set('series_parts', partId, 'cover_photo_id', first.photo_id)
-      }
-    }
-  }
+  for (const partId of partIds) partRow(lib, sid, partId)
+  const n = publishOnAllowed(tx, lib, sid, partIds, on)
   tx.touchedTables.add('series')
   return n
 }

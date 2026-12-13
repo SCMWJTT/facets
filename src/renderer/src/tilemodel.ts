@@ -69,7 +69,7 @@ export function willPublishIds(series: Iterable<Series>, photos: Map<number, Pho
     const by = new Map(s.parts.map((x) => [x.id, x]))
     const open = (id: number): boolean => {
       let x = by.get(id)
-      while (x) { if (!x.published) return false; x = x.parentId !== null ? by.get(x.parentId) : undefined }
+      while (x) { if (!Object.entries(x.siteChoice ?? {}).some(([k, v]) => v === 'publish' && s.sites.includes(Number(k)))) return false; x = x.parentId !== null ? by.get(x.parentId) : undefined }
       return true
     }
     s.members.forEach((m, i) => {

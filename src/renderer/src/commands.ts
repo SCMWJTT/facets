@@ -468,8 +468,8 @@ export function seriesSitesMenu(seriesId: number): MenuItem[] {
     { sep: true },
     ...sites.map((w) =>
       x.sites.includes(w.id)
-        ? { label: `Stop publishing on ${w.name}`, icon: 'globe', onClick: () => void tickCollection(w.id, seriesId, false) }
-        : { label: `Publish on ${w.name}`, icon: 'globe', onClick: () => void act('tickSeries', w.id, [seriesId], true) }
+        ? { label: `Stop allowing on ${w.name}`, icon: 'globe', onClick: () => void tickCollection(w.id, seriesId, false) }
+        : { label: `Allow on ${w.name}`, icon: 'globe', onClick: () => void act('tickSeries', w.id, [seriesId], true) }
     )
   ]
 }
@@ -560,23 +560,34 @@ export function goTo(t: PublishTarget): void {
   }
 }
 
-/** Tick or untick "Publish this Story"; unticking a Story that may be live asks first (it queues a removal). */
+/** 0.14: "Publish on all allowed sites": on = Publish wherever the Collection is allowed; off = Hold (nothing is removed). */
 export async function publishStory(seriesId: number, partIds: number[], on: boolean): Promise<void> {
-  const x = st().series.find((y) => y.id === seriesId)
-  if (!on && x?.sitesLive.length) {
-    const names = x.parts.filter((p) => partIds.includes(p.id)).map((p) => p.name).join(', ')
-    const sites = activeSites().filter((w) => x.sitesLive.includes(w.id)).map((w) => w.name).join(', ')
-    if (!(await confirm(`Take ${names} off ${sites || 'the website'}?`, 'A "Remove from site" order goes into the publishing queue; nothing leaves the site until you press Publish. Unticking a Story that is not on the site yet just cancels its order.', 'Untick and queue the removal'))) return
-  }
   void act('setStoryPublished', seriesId, partIds, on)
 }
 
-/** Tick or untick a Collection for a site; unticking a live one asks first (it queues a removal). */
+/** 0.14: set one site's choice for several Stories or Image Objects (Sites… on a selection). */
+export function chooseSitesMenu(kind: 'story' | 'io', ids: number[]): MenuItem[] {
+  const sites = activeSites()
+  if (!sites.length || !ids.length) return [{ label: 'Add a website in Settings › Sites…', icon: 'globe', onClick: () => openSites() }]
+  const what = kind === 'story' ? (ids.length === 1 ? 'this Story' : `${ids.length} Stories`) : ids.length === 1 ? 'this Image Object' : `${ids.length} Image Objects`
+  return [
+    { head: `Sites for ${what}` },
+    ...sites.map((w) => ({
+      label: w.name, icon: 'globe',
+      sub: () => [
+        { label: 'Publish', icon: 'globe', onClick: () => void act('setObjectSites', kind, ids, w.id, 'publish') },
+        { label: 'Hold', icon: 'lock', onClick: () => void act('setObjectSites', kind, ids, w.id, 'hold') },
+        { label: 'Remove…', icon: 'x', onClick: async () => { if (await confirm(`Remove ${what} from ${w.name}?`, 'Remove orders go into the publishing queue; nothing leaves the site until you press Publish.', 'Remove', true)) void act('setObjectSites', kind, ids, w.id, 'remove') } },
+        { label: 'Not sent (clear the choice)', icon: 'reset', onClick: () => void act('setObjectSites', kind, ids, w.id, null) }
+      ]
+    }))
+  ]
+}
+
+/**
+ * 0.14: allow or stop allowing a Collection on a site. Neither sends nor removes anything: what is on the site stays
+ * there, held, and the Publish queue shows a notice with "Choose what to remove…".
+ */
 export async function tickCollection(siteId: number, seriesId: number, on: boolean): Promise<void> {
-  const x = st().series.find((y) => y.id === seriesId)
-  const w = activeSites().find((y) => y.id === siteId)
-  if (!on && x?.sitesLive.includes(siteId)) {
-    if (!(await confirm(`Take ${x.title} off ${w?.name ?? 'the website'}?`, 'A "Remove from site" order goes into the publishing queue for the Collection and all its Stories; nothing leaves the site until you press Publish.', 'Untick and queue the removal'))) return
-  }
   void act('tickSeries', siteId, [seriesId], on)
 }

@@ -6,7 +6,7 @@ import { BrowserWindow, clipboard, dialog, shell, app, net, safeStorage } from '
 import fs from 'fs'
 import path from 'path'
 import type { ActionResult, AppInfo, DuplicateChoice, FieldEdit, LocationState, TNode, Tree, PasteSpec, SeriesPatch, Settings, Shoot } from '@shared/types'
-import { Library, readV7Report, type ActionOutcome, type OpOptions, type Tx } from './db/library'
+import { Library, readV7Report, readV12Report, type ActionOutcome, type OpOptions, type Tx } from './db/library'
 import * as A from './services/articles'
 import * as C from './services/catalog'
 import { runImport, readFilterManifest, rereadMetadata, type RereadField } from './services/importer'
@@ -35,6 +35,8 @@ import { setPhotoEditorial } from './services/editorial/notes'
 import { exportPhotos, type ExportSpec } from './services/exporter'
 import { hasGps } from './services/exif'
 import * as IO from './services/imageobjects'
+import * as OS from './services/objectsites'
+import { loadPublished } from './services/publish/published'
 import { ioType, type IOType } from '@shared/io-types'
 import { keyWarning } from '@shared/keycheck'
 
@@ -819,6 +821,14 @@ export class Api {
     if (markShown) lib.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('v7_report_shown', ?)").run(new Date().toISOString())
     return rep ? { ...rep, shown } : null
   }
+  /** 0.14: what the upgrade to library format 12 set (each Story's and Image Object's sites), once; then under Publish › Warnings. */
+  upgradeReport14(markShown = false) {
+    const lib = this.need()
+    const rep = readV12Report(lib)
+    const shown = !!lib.db.prepare("SELECT 1 FROM meta WHERE key = 'v12_report_shown'").get()
+    if (markShown) lib.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('v12_report_shown', ?)").run(new Date().toISOString())
+    return rep ? { ...rep, shown } : null
+  }
   deleteSeries(id: number): ActionResult {
     return this.act('Delete Collection', (tx, lib) => S.deleteSeries(tx, lib, id), () => 'Collection deleted (Undo works until the library is closed)')
   }
@@ -1218,9 +1228,56 @@ export class Api {
     return this.act('Edit Image Object', (tx, lib) => IO.updateIO(tx, lib, id, patch), (v) => (v ? 'Image Object saved' : 'No change'))
   }
 
-  ioSetStatus(id: number, status: 'ready' | 'draft') {
-    return this.act(status === 'ready' ? 'Mark Image Object Ready' : 'Image Object back to Draft', (tx, lib) => IO.setIOStatus(tx, lib, id, status),
-      () => (status === 'ready' ? 'Ready: it goes with the next publish to sites that take Image Objects' : 'Back to Draft: it is not sent (what the site has stays)'))
+  /** 0.14: Kept = stays with its Story, sent nowhere; `kept` says what happens where it is on a site (Remove or Hold). */
+  ioSetStatus(id: number, status: 'ready' | 'draft' | 'kept', kept: 'remove' | 'hold' = 'hold') {
+    const label = status === 'ready' ? 'Mark Image Object Ready' : status === 'kept' ? 'Keep Image Object with its Story' : 'Image Object back to Draft'
+    const msg = status === 'ready' ? 'Ready: it goes to the sites it is set to Publish on' : status === 'kept' ? (kept === 'remove' ? 'Kept with its Story; it will be removed from its sites' : 'Kept with its Story; it is sent nowhere') : 'Back to Draft: it is not sent (what the site has stays)'
+    return this.act(label, (tx, lib) => IO.setIOStatus(tx, lib, id, status, kept), () => msg)
+  }
+
+  // ---------------------------------------------------------------- 0.14: each Story and Image Object chooses its sites
+
+  /** Set one site's choice (Publish / Hold / Remove, or null = not sent) for several Stories or Image Objects, as one step. */
+  setObjectSites(kind: 'story' | 'io', ids: number[], siteId: number, state: 'publish' | 'hold' | 'remove' | null) {
+    const site = W.readSites(this.need()).find((x) => x.id === siteId)?.name ?? 'the site'
+    const what = kind === 'story' ? (ids.length === 1 ? 'Story' : `${ids.length} Stories`) : ids.length === 1 ? 'Image Object' : `${ids.length} Image Objects`
+    const word = state === 'publish' ? 'Publish' : state === 'hold' ? 'Hold' : state === 'remove' ? 'Remove' : 'Not sent'
+    return this.act(`${what}: ${word} on ${site}`, (tx, lib) => OS.setChoice(tx, lib, kind, ids, siteId, state), (n) => (n ? `${what}: ${word} on ${site}` : 'No change'))
+  }
+
+  /** "Where is it": one line per site for a Collection (and its Stories and Image Objects), a Story or an Image Object. */
+  whereIs(ref: { kind: 'collection' | 'story' | 'io'; id: number }) {
+    return OS.whereIs(this.need(), ref)
+  }
+
+  /** Collections no longer allowed on a site that still have Stories or Image Objects on it (spec §A.3). */
+  heldNotices(siteId: number, all = false) {
+    const lib = this.need()
+    return OS.heldNotices(lib, siteId, loadPublished(lib, siteId), all)
+  }
+
+  /** "Leave them": the notice goes away until what it counts changes. */
+  leaveHeld(siteId: number, key: string) {
+    OS.leaveHeld(this.need(), siteId, key)
+    return this.heldNotices(siteId)
+  }
+
+  /** "Choose what to remove…": the ticked Stories and Image Objects become Remove orders on that site (one step). */
+  removeHeld(siteId: number, items: { kind: 'story' | 'io'; id: number }[]) {
+    const res = this.act('Remove from the site', (tx, lib) => {
+      let n = 0
+      for (const k of ['story', 'io'] as const) { const ids = items.filter((i) => i.kind === k).map((i) => i.id); if (ids.length) n += OS.setChoice(tx, lib, k, ids, siteId, 'remove') }
+      return n
+    }, (n) => `${n} set to Remove; the orders are in the queue`)
+    this.publisher.syncOrders(siteId)
+    return res
+  }
+
+  /** PUB-070's fix: "Publish its Story on <site> too". */
+  publishStoryOn(storyId: number, siteId: number) {
+    const res = this.setObjectSites('story', [storyId], siteId, 'publish')
+    this.publisher.syncOrders(siteId)
+    return res
   }
 
   ioDuplicate(id: number) {
@@ -1228,7 +1285,7 @@ export class Api {
   }
 
   ioDelete(ids: number[]) {
-    return this.act('Delete Image Object', (tx) => IO.deleteIO(tx, ids), (n) => `${n} Image Object${n === 1 ? '' : 's'} deleted (Undo brings ${n === 1 ? 'it' : 'them'} back)`)
+    return this.act('Delete Image Object', (tx, lib) => IO.deleteIO(tx, ids, lib), (n) => `${n} Image Object${n === 1 ? '' : 's'} deleted (Undo brings ${n === 1 ? 'it' : 'them'} back)`)
   }
 
   ioReorder(ids: number[]) {
